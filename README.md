@@ -14,6 +14,9 @@ Edge Functions (one shared edge-runtime) and a cron/pg_net shim run on top.
 
 Status: early. All six services, the web panel, the CLI and the e2e suite work, and it runs one production server. Expect rough edges.
 
+Auth can run inside the kilerstack process instead of one GoTrue container per project (`KILERSTACK_AUTH=builtin`, off by default):
+[`docs/auth-builtin.md`](docs/auth-builtin.md).
+
 Panel: open the listen address (for example `http://127.0.0.1:8000/`) and sign in with `KILERSTACK_ADMIN_PASSWORD`.
 
 ## Web panel

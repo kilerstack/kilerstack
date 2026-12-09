@@ -8,7 +8,7 @@
 import { spawn, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { ROOT, BIN, DATA_DIR, ORIGIN, BASE_DOMAIN, DB_CONTAINER, INSTANCE } from './env.mjs'
+import { ROOT, BIN, DATA_DIR, ORIGIN, BASE_DOMAIN, DB_CONTAINER, INSTANCE, PREFIX } from './env.mjs'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -112,6 +112,21 @@ export async function createProject(srv, name, extra = {}) {
     serviceKey: k.json.service_role_key,
     jwtSecret: k.json.jwt_secret,
   }
+}
+
+/**
+ * The GOTRUE_* settings of a project's auth service, as `KEY=value` lines (what `env` prints in a
+ * container). Container mode reads the container. Builtin mode (GoTrue inside the server) has no
+ * container, so the admin API gives the same settings, with secrets blanked.
+ */
+export async function authEnvText(srv, ref) {
+  const d = await srv.admin.request('GET', `/projects/${ref}`)
+  if (d.json?.auth_mode === 'builtin') {
+    const r = await srv.admin.request('GET', `/projects/${ref}/auth-env`)
+    if (r.status !== 200) throw new Error(`auth-env: ${r.status} ${r.text}`)
+    return Object.entries(r.json.env).map(([k, v]) => `${k}=${v}`).join('\n') + '\n'
+  }
+  return execFileSync('docker', ['exec', `${PREFIX}-${INSTANCE}-${ref}-auth`, 'env'], { encoding: 'utf8' })
 }
 
 export async function deleteProject(srv, ref) {

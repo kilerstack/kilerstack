@@ -56,6 +56,7 @@ type Config struct {
 	// It applies when an instance is created. A cluster that already exists keeps the data
 	// layout of the image that made it: do not change the image of a running instance.
 	PostgresImage string
+	AuthMode      string // KILERSTACK_AUTH: container (default) or builtin; the default for projects with no mode of their own
 }
 
 // Load reads the environment and fills defaults. Secrets that are not set are
@@ -75,6 +76,10 @@ func Load() (*Config, error) {
 		InternalURL:   strings.TrimRight(names.Getenv("KILERSTACK_INTERNAL_URL"), "/"),
 		DockerBin:     env("KILERSTACK_DOCKER", "docker"),
 		PostgresImage: env("KILERSTACK_POSTGRES_IMAGE", ImagePostgres),
+		AuthMode:      strings.ToLower(env("KILERSTACK_AUTH", "container")),
+	}
+	if c.AuthMode != "container" && c.AuthMode != "builtin" {
+		return nil, fmt.Errorf("KILERSTACK_AUTH %q: use container or builtin", c.AuthMode)
 	}
 	if !instanceRe.MatchString(c.Instance) {
 		return nil, fmt.Errorf("KILERSTACK_INSTANCE %q: use 1-16 chars, a-z and 0-9, start with a letter", c.Instance)
@@ -198,6 +203,19 @@ func (c *Config) ContainerDSN(role, db string) string {
 		User:   url.UserPassword(role, c.DBPassword),
 		Host:   net.JoinHostPort(c.DBHost(), "5432"),
 		Path:   "/" + db,
+	}
+	return u.String()
+}
+
+// LoopbackDSN builds a DSN for a role from the host, through the published
+// Postgres port. The in-process GoTrue uses it.
+func (c *Config) LoopbackDSN(role, db string) string {
+	u := url.URL{
+		Scheme:   "postgres",
+		User:     url.UserPassword(role, c.DBPassword),
+		Host:     net.JoinHostPort("127.0.0.1", strconv.Itoa(c.DBPort())),
+		Path:     "/" + db,
+		RawQuery: "sslmode=disable",
 	}
 	return u.String()
 }

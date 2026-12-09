@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kilerstack/kilerstack/internal/admin"
+	"github.com/kilerstack/kilerstack/internal/project"
 )
 
 // ---- infrastructure card (CPU, RAM, disk, connections) ----
@@ -134,6 +135,10 @@ func (c *Ctx) infraFor(ref string) *infraView {
 			continue
 		}
 		v.Ctrs = append(v.Ctrs, cv)
+	}
+	if p := c.Proj; p != nil && p.Ref == ref && p.AuthMode == project.AuthBuiltin {
+		// Built-in auth has no container: it runs in the kilerstack process.
+		v.Ctrs = append(v.Ctrs, ctrView{Service: "auth", Name: "kilerstack (in process)", State: c.P.a.Manager.AuthState(p)})
 	}
 	order := map[string]int{"postgres": 0, "auth": 1, "rest": 2, "realtime": 3, "functions": 4}
 	sort.SliceStable(v.Ctrs, func(i, j int) bool { return order[v.Ctrs[i].Service] < order[v.Ctrs[j].Service] })

@@ -23,6 +23,8 @@ internal/server/       `kilerstack serve`
 internal/panel/        web UI: html/template + htmx (embedded), no business logic
 internal/dbadmin/      admin API: SQL editor, table viewer, extensions
 internal/authadmin/    admin API: auth users, SMTP test mail
+internal/authbuiltin/  GoTrue inside this process, one API per project (KILERSTACK_AUTH=builtin); code in third_party/auth
+third_party/           source of other projects (supabase/auth fork), see third_party/README.md
 internal/monitor/      admin API: stats, health, container logs, instance facts
 internal/logbuf/       last log lines of the kilerstack process (Logs > kilerstack)
 e2e/                   supabase-js acceptance tests (Node, node:test)
@@ -47,6 +49,7 @@ Several agents or developers share one machine and one Docker daemon. Each works
 | `KILERSTACK_ADMIN_PASSWORD` | admin login | generated, stored in `<data>/.admin_password` |
 | `KILERSTACK_DB_PASSWORD` | Postgres and role password | generated, stored in `<data>/.db_password` |
 | `KILERSTACK_SHARED_BUFFERS` | Postgres `shared_buffers` | `256MB` |
+| `KILERSTACK_AUTH` | where GoTrue runs for projects with no mode of their own: `container` or `builtin` | `container` |
 | `KILERSTACK_INTERNAL_URL` | how containers reach kilerstack | `host.docker.internal:<port>` on macOS, bridge IP on Linux |
 | `KILERSTACK_LEGACY_NAMES` | `growbase`: use the names of the code base before the rename (see below) | empty |
 | `KILERSTACK_POSTGRES_IMAGE` | Postgres image; applies when the instance is created (see below) | pinned `ghcr.io/supabase/postgres` tag in `internal/config` |
