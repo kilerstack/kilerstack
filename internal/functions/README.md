@@ -1,6 +1,13 @@
 # functions
 
-Supabase Edge Functions for kilerstack.
+Supabase Edge Functions for kilerstack. Two runtimes, one contract (`/functions/v1/<slug>`, `verify_jwt`, secrets, `SUPABASE_*` env, admin API, panel):
+
+| `KILERSTACK_FUNCTIONS` | Runtime |
+|---|---|
+| `container` (default) | One shared `supabase/edge-runtime` container; one V8 isolate per function. Described first below. |
+| `builtin` | Plain Deno (MIT) under the kilerstack supervisor, one process per function. See [Builtin runtime](#builtin-runtime-kilerstack_functionsbuiltin). |
+
+With the switch off, nothing changes. The gateway code, the admin API, the panel and the metrics are the same in both modes.
 
 ```
 supabase-js ── /functions/v1/<slug> ──> gateway
@@ -118,3 +125,114 @@ A function that hits a limit gets 546 `WORKER_LIMIT`; the runtime and other func
 | `GET /functions/secrets/meta` | Secret names, SHA-256 digest (first 12 hex digits) and last update. Values are never returned. |
 
 The deploy route also takes a `.zip` (same checks as the tar.gz: no links, no `..`, same size limits).
+
+## Builtin runtime (`KILERSTACK_FUNCTIONS=builtin`)
+
+```
+supabase-js ── /functions/v1/<slug> ──> gateway (verify_jwt in handler.ServeProject)
+                                          │
+                       127.0.0.1:<port> ── /<ref>/<slug>/<rest> ──> container ks-<instance>-functions
+                                                                      kilerstack-fnd (Go supervisor, internal/functions/runner)
+                                                                        └─ deno run worker.js   one process per ref/slug
+                                                                              └─ your index.ts  (Deno.serve is captured by worker.js)
+```
+
+### Where Deno runs, and why
+
+Deno runs in a container (`ghcr.io/kilerstack/functions`: Deno + `kilerstack-fnd`), not on the host. Reasons:
+
+1. A server needs only Docker. kilerstack already needs it for Postgres. Nobody has to install or update Deno on the host.
+2. The Deno version is pinned in `images/functions/Dockerfile`, like every other image. The e2e suite runs against the version a server runs.
+3. The container is an outer wall (read-only root, no capabilities, no new privileges, memory limit, pids limit) around the Deno permissions.
+4. The supervisor reads `/proc` for CPU time and memory. That works the same on Linux servers and on macOS development machines (Docker Desktop, OrbStack).
+5. Same name, port, health path and log stream as the edge-runtime container: gateway, panel logs, `instance-clean.sh` and the Docker restart policy need no change.
+
+The cost: one more image (211 MB, against 685 MB for edge-runtime) and a pull on first use. Build it from a checkout with
+`scripts/build-functions-image.sh`, or set `KILERSTACK_FUNCTIONS_IMAGE`. GitHub Actions (`.github/workflows/functions-image.yml`)
+builds `linux/amd64` and `linux/arm64`.
+
+### The supervisor (`internal/functions/runner`, binary `cmd/kilerstack-fnd`)
+
+| Duty | How |
+|---|---|
+| Start on demand | The first request for `<ref>/<slug>` starts `deno run worker.js`. Requests that arrive during the start wait for it. The wait counts against the wall clock limit. |
+| Stop when idle | A process without requests stops after `KILERSTACK_FN_IDLE_SEC` (120). The next request starts it again. |
+| Replace on deploy or secret change | The version token (deploy + env hash) changes. The old process finishes its running requests and stops. The new one takes the next request. |
+| Restart after a crash | A process that exits leaves the table. The next request starts a new one. Five fast exits (under 3 s) within 10 s trigger a 3 s cool-down with `503` and `Retry-After`. |
+| Limits | See below. |
+| Parallelism | `KILERSTACK_FN_MAX_PARALLELISM` (32) processes at once. At the cap the idle process that was used longest ago stops. If none is idle: `503`. |
+| Logs | Output of a process goes to the container log, one tagged line each: `[<ref>/<slug>] <line>`. Supervisor events are `[fnd] start|stop|idle|limit|crash ...`. Secrets are never logged. |
+
+`worker.js` replaces `Deno.serve` before it imports the function, so code written for Supabase Edge Functions runs unchanged
+(`Deno.serve(handler)`, `Deno.serve(options, handler)`, `export default { fetch }`). `EdgeRuntime.waitUntil(promise)` is a shim: the
+process keeps running after the response, so the promise runs on (until the idle stop). The Supabase-only APIs `Supabase.ai` and the
+`EdgeRuntime.userWorkers` API are not available.
+
+### Limits (builtin)
+
+| Variable | Default | What happens |
+|---|---|---|
+| `KILERSTACK_FN_MEMORY_MB` | 256 | V8 old space (`--v8-flags=--max-old-space-size`). The supervisor also kills a process whose resident memory passes `1.5 x limit + 96 MB` (buffers and wasm are outside the V8 heap). Answer: `546 WORKER_LIMIT`. |
+| `KILERSTACK_FN_TIMEOUT_MS` | 150000 | Wall clock of one request (also of a start). The client gets `546`. The supervisor then pings the process. A process stuck in a loop does not answer and is killed. A process that only waits stays alive. |
+| `KILERSTACK_FN_CPU_HARD_MS` | 0 (off) | CPU time of a busy period (the time with at least one request), per parallel request. The process is killed. The CPU time of the start (loading modules) does not count. The check runs every 250 ms. |
+| `KILERSTACK_FN_CPU_SOFT_MS` | 0 (off) | Same measure; the supervisor only writes a warning to the log. |
+| `KILERSTACK_FN_IDLE_SEC` | 120 | Idle time before a process stops. |
+| `KILERSTACK_FN_MAX_PARALLELISM` | 32 | Processes alive at once. |
+| `KILERSTACK_FN_CONTAINER_MEMORY` | `1g` | Docker `--memory` of the whole runtime. |
+
+A limit stops one function process. Other functions and projects keep running. CPU time is a per-process measure: if one process
+serves many requests at once, a CPU hog among them stops all of them.
+
+### Isolation: how it differs from edge-runtime
+
+| | edge-runtime (`container`) | builtin |
+|---|---|---|
+| Unit of isolation | V8 isolate inside one shared process | One OS process per function (own V8, own heap) |
+| A crash, an out-of-memory error or a stuck loop in one function | Can stop the shared runtime and every project until Docker restarts it | Stops that one process. The supervisor and all other functions run on. |
+| Memory limit | Per isolate (V8 heap) | Per process: V8 heap limit and a resident memory cap |
+| CPU limit | Per request (isolate CPU timer) | Per busy period, measured from `/proc`, checked every 250 ms |
+| Network | Allowed | Allowed (the project gateway and the internet). Not filtered. |
+| Files | Host files not visible; `/tmp` of the shared container is writable | Read: the project's own directory (code, `_shared`, import map), the module cache, its socket. Write: its own socket only. |
+| Subprocesses, FFI | Refused | Refused (`--allow-run`, `--allow-ffi` are not given) |
+| Environment | Only what the function gets | Only what the function gets. The process env holds nothing of the supervisor. |
+| Other projects | Separate isolates in one process | Separate processes. The module cache is shared (public code). |
+| Root filesystem | Writable | Read-only, tmpfs for sockets, no capabilities |
+
+What stays the same in both modes (and is a limit of both): `SUPABASE_DB_URL` carries the cluster-wide `postgres` password and the
+container sits on the instance Docker network, so a function can open any project database. kilerstack is for your own projects, not
+for untrusted tenants. Network access is not filtered. The Deno sandbox is weaker than a VM: a bug in Deno or V8 could reach the
+supervisor process and the files it can read (the functions directory, read-only).
+
+Deno permissions of a worker: `--allow-net --allow-env --allow-sys --allow-import`, `--allow-read=<project dir>,<module cache>,<socket>`,
+`--allow-write=<socket>`, `--no-prompt`. `--allow-sys` is on because Node-compatible npm packages ask for host information.
+`--allow-import` lets `https:` imports from any host, like the old runtime.
+
+### Files, ports, lifecycle (builtin)
+
+- The container, its port (first free of `PortStart+5..+9, +3, +2`) and its health path are the same as in `container` mode.
+  A mode switch recreates the container (the label `kilerstack.cfg` changes). The container's image id is part of that label,
+  so a rebuilt local image recreates it too.
+- The functions directory is mounted read-only at `/home/deno/functions`. The module cache is the volume `ks-<instance>-fndeno`
+  (`/deno-dir`). It is separate from the edge-runtime cache, because the owner differs (user `deno`, not root).
+- No main worker file is written in `builtin` mode.
+- Tests: `go test ./internal/functions/runner` runs unit tests and, when `deno` is on the PATH, integration tests with real Deno
+  processes (limits, permissions, crash restart, streaming). Without Deno on the host, run the tests inside the image:
+  `GOOS=linux GOARCH=arm64 go test -c -o /tmp/runner.test ./internal/functions/runner` and
+  `docker run --rm --user deno -v /tmp/runner.test:/runner.test:ro --tmpfs /tmp:exec,uid=1993,gid=1993 --entrypoint /runner.test denoland/deno:debian-2.5.6 -test.v`
+  (use `GOARCH=amd64` on an Intel machine).
+  The e2e files `functions.test.mjs`, `panel-functions.test.mjs` and `functions-extra.test.mjs` run in both modes.
+
+### Measured (one machine, arm64, OrbStack, warm module cache, 2026-12-09)
+
+| | edge-runtime (`container`) | builtin |
+|---|---|---|
+| Image size | 685 MB | 211 MB |
+| Container idle (up, no function called), `docker stats` | 19 MiB | 2 MiB |
+| 3 functions warm (hello, echo, one with supabase-js) | 87-91 MiB | 65-88 MiB |
+| 1 function warm after a restart | 33 MiB | 17 MiB |
+| First request of a function, runtime already up (hello / echo / supabase-js) | 68 / 47 / 127 ms | 103 / 41 / 116 ms |
+| Container removed, first 200 after that (runtime start + one cold function) | 0.91-0.96 s | 0.34-0.62 s |
+
+A process costs more to start than an isolate (about +30 ms for a plain function) and each warm process holds its own V8
+(about 15-25 MiB for a small function). The shared edge-runtime container holds a fixed 19 MiB base. Builtin wins when functions are idle
+(idle processes stop; the base is 2 MiB) and loses a little when many functions are warm at once.

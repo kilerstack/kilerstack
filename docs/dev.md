@@ -4,6 +4,8 @@
 
 ```
 cmd/kilerstack/          CLI: serve, project create|list|keys|start|stop|delete, token create|list|revoke
+cmd/kilerstack-fnd/      supervisor of the builtin Edge Functions runtime (runs inside the functions image, not on the host)
+images/functions/        Dockerfile of ghcr.io/kilerstack/functions (Deno + kilerstack-fnd); scripts/build-functions-image.sh builds it locally
 internal/cli/          HTTP CLI commands: db push|import, functions deploy|list, backup (register themselves)
 internal/config/       env settings, pinned image tags
 internal/names/        every name derived from the product name; KILERSTACK_LEGACY_NAMES; GROWBASE_* env fallback
@@ -48,6 +50,8 @@ Several agents or developers share one machine and one Docker daemon. Each works
 | `KILERSTACK_INTERNAL_URL` | how containers reach kilerstack | `host.docker.internal:<port>` on macOS, bridge IP on Linux |
 | `KILERSTACK_LEGACY_NAMES` | `growbase`: use the names of the code base before the rename (see below) | empty |
 | `KILERSTACK_POSTGRES_IMAGE` | Postgres image; applies when the instance is created (see below) | pinned `ghcr.io/supabase/postgres` tag in `internal/config` |
+| `KILERSTACK_FUNCTIONS` | Edge Functions runtime: `container` (shared edge-runtime) or `builtin` (Deno under the kilerstack supervisor) | `container` |
+| `KILERSTACK_FUNCTIONS_IMAGE` | image of the builtin runtime (a local build or a mirror) | pinned `ghcr.io/kilerstack/functions` tag |
 
 Rules:
 

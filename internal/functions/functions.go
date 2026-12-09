@@ -73,6 +73,9 @@ type Service struct {
 	m      *project.Manager
 	dir    string // $KILERSTACK_DATA_DIR/functions
 	limits limits
+	// builtin is KILERSTACK_FUNCTIONS=builtin: Deno workers under the kilerstack
+	// supervisor (runtime_builtin.go) instead of the shared edge-runtime container.
+	builtin bool
 
 	envMu   sync.Mutex // serializes projectEnv: read DB, fill cache
 	rtMu    sync.Mutex // serializes container create/start
@@ -115,6 +118,7 @@ func shared(m *project.Manager) *Service {
 			m:       m,
 			dir:     filepath.Join(m.Cfg.DataDir, "functions"),
 			limits:  loadLimits(),
+			builtin: builtinMode(m),
 			fns:     map[string]fnEntry{},
 			envs:    map[string]envEntry{},
 			gen:     map[string]uint64{},

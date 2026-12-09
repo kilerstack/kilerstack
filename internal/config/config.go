@@ -23,6 +23,9 @@ const (
 	ImageGoTrue      = "ghcr.io/supabase/gotrue:v2.199.0"
 	ImagePostgREST   = "public.ecr.aws/supabase/postgrest:v16.6"
 	ImageEdgeRuntime = "public.ecr.aws/supabase/edge-runtime:v1.77.9"
+	// ImageFunctions is the builtin Edge Functions runtime (Deno + supervisor),
+	// built from images/functions. Used when KILERSTACK_FUNCTIONS=builtin.
+	ImageFunctions = "ghcr.io/kilerstack/functions:0.1.0"
 )
 
 // Connection budget per project.

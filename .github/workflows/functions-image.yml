@@ -1,0 +1,64 @@
+name: functions image
+# Builds ghcr.io/kilerstack/functions (Deno + kilerstack-fnd) for linux/amd64 and linux/arm64.
+# Pull requests only build the image. Pushes to main and version tags also publish it.
+on:
+  push:
+    branches: [main]
+    tags: ['v*', 'functions-v*']
+    paths:
+      - 'images/functions/**'
+      - 'cmd/kilerstack-fnd/**'
+      - 'internal/functions/runner/**'
+      - '.github/workflows/functions-image.yml'
+  pull_request:
+    paths:
+      - 'images/functions/**'
+      - 'cmd/kilerstack-fnd/**'
+      - 'internal/functions/runner/**'
+      - '.github/workflows/functions-image.yml'
+permissions:
+  contents: read
+jobs:
+  runner-tests:
+    # The supervisor tests start real Deno processes.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.5.6
+      - run: go test -count=1 ./internal/functions/runner
+  image:
+    needs: runner-tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: tag
+        id: tag
+        run: |
+          # the tag pinned in internal/config/config.go is the image tag
+          t="$(sed -n 's/.*ImageFunctions *= *"\(.*\)".*/\1/p' internal/config/config.go)"
+          test -n "$t"
+          echo "tag=$t" >> "$GITHUB_OUTPUT"
+      - name: login
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: images/functions/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.tag.outputs.tag }}
