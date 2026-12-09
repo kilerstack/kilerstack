@@ -30,3 +30,24 @@ func TestInternalURL(t *testing.T) {
 		t.Fatal("env override ignored")
 	}
 }
+
+func TestPostgresImageSwitch(t *testing.T) {
+	t.Setenv("KILERSTACK_INSTANCE", "tst")
+	t.Setenv("KILERSTACK_DATA_DIR", t.TempDir())
+	t.Setenv("KILERSTACK_POSTGRES_IMAGE", "")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PostgresImage != ImagePostgres {
+		t.Fatalf("default image = %q, want the pinned Supabase image %q", c.PostgresImage, ImagePostgres)
+	}
+	t.Setenv("KILERSTACK_POSTGRES_IMAGE", "  ghcr.io/kilerstack/postgres:17.12-ks1 ")
+	c, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PostgresImage != "ghcr.io/kilerstack/postgres:17.12-ks1" {
+		t.Fatalf("env image = %q", c.PostgresImage)
+	}
+}
