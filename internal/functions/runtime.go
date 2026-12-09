@@ -28,6 +28,7 @@ type limits struct {
 	CPUHardMS      int    // CPU time hard limit, 0 = none (KILERSTACK_FN_CPU_HARD_MS)
 	MaxParallelism int    // workers alive at once (KILERSTACK_FN_MAX_PARALLELISM)
 	ContainerMem   string // docker --memory of the whole runtime (KILERSTACK_FN_CONTAINER_MEMORY)
+	IdleSec        int    // builtin only: stop a function process after this many idle seconds (KILERSTACK_FN_IDLE_SEC)
 }
 
 func loadLimits() limits {
@@ -44,6 +45,7 @@ func loadLimits() limits {
 		CPUHardMS:      num("KILERSTACK_FN_CPU_HARD_MS", 0),
 		MaxParallelism: num("KILERSTACK_FN_MAX_PARALLELISM", 32),
 		ContainerMem:   strings.TrimSpace(os.Getenv("KILERSTACK_FN_CONTAINER_MEMORY")),
+		IdleSec:        num("KILERSTACK_FN_IDLE_SEC", 120),
 	}
 	if l.MemoryMB < 16 {
 		l.MemoryMB = 16
@@ -75,6 +77,9 @@ func (s *Service) pickPort() (int, error) {
 }
 
 func (s *Service) spec(port int) dockerx.Spec {
+	if s.builtin {
+		return s.builtinSpec(port)
+	}
 	cfg := s.m.Cfg
 	l := s.limits
 	env := map[string]string{
@@ -145,14 +150,19 @@ func (s *Service) EnsureRuntime(ctx context.Context) error {
 	}
 	ctx = context.WithoutCancel(ctx)
 
-	mainDir := filepath.Join(s.dir, ".main")
-	if err := os.MkdirAll(mainDir, 0o755); err != nil {
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return err
 	}
-	mainFile := filepath.Join(mainDir, "index.ts")
-	if cur, err := os.ReadFile(mainFile); err != nil || string(cur) != string(edge.MainIndexTS) {
-		if err := writeFileAtomic(mainFile, edge.MainIndexTS, 0o644); err != nil {
+	if !s.builtin { // the builtin runtime has no main worker file
+		mainDir := filepath.Join(s.dir, ".main")
+		if err := os.MkdirAll(mainDir, 0o755); err != nil {
 			return err
+		}
+		mainFile := filepath.Join(mainDir, "index.ts")
+		if cur, err := os.ReadFile(mainFile); err != nil || string(cur) != string(edge.MainIndexTS) {
+			if err := writeFileAtomic(mainFile, edge.MainIndexTS, 0o644); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -172,6 +182,9 @@ func (s *Service) EnsureRuntime(ctx context.Context) error {
 		}
 	}
 	spec := s.spec(port)
+	if s.builtin {
+		spec.Labels["kilerstack.cfg"] = s.builtinCfgHash(ctx, spec)
+	}
 	if info != nil && info.Labels["kilerstack.cfg"] != spec.Labels["kilerstack.cfg"] {
 		s.m.Log.Info("functions runtime config changed; recreating", "name", name)
 		if err := d.Remove(ctx, name); err != nil {
