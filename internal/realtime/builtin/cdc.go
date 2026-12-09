@@ -513,20 +513,14 @@ func insertSubscription(ctx context.Context, conn *pgx.Conn, b *pgBinding, cl *c
 		sel = b.selected
 	}
 	for _, tb := range tables {
-		var pub bool
-		if err := conn.QueryRow(ctx, `select exists(select 1 from pg_publication_tables where pubname = $1 and schemaname = $2 and tablename = $3)`,
-			publication, b.schema, tb).Scan(&pub); err != nil {
-			return "", err
-		}
-		if !pub {
-			return notEnabled, &subError{"not published"}
-		}
-		_, err := conn.Exec(ctx, `insert into realtime.subscription (subscription_id, entity, filters, claims, action_filter, selected_columns)
-			values ($1::uuid, format('%I.%I', $2::text, $3::text)::regclass,
+		// One statement: the row is only inserted when the table is in the publication.
+		tag, err := conn.Exec(ctx, `insert into realtime.subscription (subscription_id, entity, filters, claims, action_filter, selected_columns)
+			select $1::uuid, format('%I.%I', $2::text, $3::text)::regclass,
 				coalesce((select array_agg(row(f->>'c', (f->>'o')::realtime.equality_op, f->>'v', coalesce((f->>'n')::boolean, false))::realtime.user_defined_filter)
 					from jsonb_array_elements($4::jsonb) f), '{}'::realtime.user_defined_filter[]),
-				$5::jsonb, $6, $7::text[])`,
-			b.subID, b.schema, tb, string(fj), string(cl.Raw), b.event, sel)
+				$5::jsonb, $6, $7::text[]
+			where exists (select 1 from pg_publication_tables where pubname = $8 and schemaname = $2 and tablename = $3)`,
+			b.subID, b.schema, tb, string(fj), string(cl.Raw), b.event, sel, publication)
 		if err != nil {
 			if isConnErr(err) {
 				return "", err
@@ -537,6 +531,9 @@ func insertSubscription(ctx context.Context, conn *pgx.Conn, b *pgBinding, cl *c
 				msg += fmt.Sprintf(". Exception: ERROR %s %s", pe.Code, pe.Message)
 			}
 			return msg, err
+		}
+		if tag.RowsAffected() == 0 {
+			return notEnabled, &subError{"not published"}
 		}
 	}
 	return "", nil

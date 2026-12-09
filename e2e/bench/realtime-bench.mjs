@@ -77,7 +77,7 @@ try {
 
   // Latency on a measuring socket (also one of the N, in a topic of its own).
   const meter = await open(N + 1)
-  const lat = { cdc: [], broadcast: [] }
+  const lat = { cdc: [], broadcast: [], insert: [] }
   const seen = new Map()
   meter.ws.addEventListener('message', (e) => {
     if (typeof e.data !== 'string') return
@@ -92,15 +92,26 @@ try {
     seen.set(i, performance.now())
     const r = await fetch(`${proj.url}/rest/v1/bench_t`, { method: 'POST', headers: key, body: JSON.stringify({ id: i, sent_at: Date.now() }) })
     if (r.status !== 201) throw new Error(`insert ${i}: ${r.status}`)
+    lat.insert.push(performance.now() - seen.get(i))
     await sleep(120)
   }
   await sleep(1500)
   // Broadcast latency over REST to the meter's topic.
   const bcast = new Map()
   meter.ws.addEventListener('message', (e) => {
-    if (typeof e.data !== 'string') return
-    const m = JSON.parse(e.data)
-    if (m[3] === 'broadcast' && bcast.has(m[4]?.payload?.i)) lat.broadcast.push(performance.now() - bcast.get(m[4].payload.i))
+    let payload
+    if (typeof e.data === 'string') {
+      const m = JSON.parse(e.data)
+      if (m[3] !== 'broadcast') return
+      payload = m[4]?.payload
+    } else {
+      // vsn 2.0.0 user broadcast: [4, topicLen, eventLen, metaLen, enc, topic, event, meta, payload]
+      const v = new DataView(e.data)
+      if (v.getUint8(0) !== 4 || v.getUint8(4) !== 1) return
+      const off = 5 + v.getUint8(1) + v.getUint8(2) + v.getUint8(3)
+      payload = JSON.parse(new TextDecoder().decode(e.data.slice(off)))
+    }
+    if (bcast.has(payload?.i)) lat.broadcast.push(performance.now() - bcast.get(payload.i))
   })
   for (let i = 1; i <= SAMPLES; i++) {
     bcast.set(i, performance.now())
@@ -112,7 +123,7 @@ try {
   const stat = (a) => ({ n: a.length, p50_ms: q(a, 0.5), p95_ms: q(a, 0.95), max_ms: q(a, 1) })
   // Fan-out check: every subscriber on the meter's topic and the others got the insert events.
   const got = socks.filter((s) => s.events.some((e) => e.kind === 'postgres_changes')).length
-  console.log(JSON.stringify({ mode, subscribers: N, join_seconds: +joinSeconds.toFixed(1), idle, loaded, subscribers_with_events: got, latency: { postgres_changes: stat(lat.cdc), broadcast: stat(lat.broadcast) } }, null, 1))
+  console.log(JSON.stringify({ mode, subscribers: N, join_seconds: +joinSeconds.toFixed(1), idle, loaded, subscribers_with_events: got, latency: { insert_request: stat(lat.insert), postgres_changes_from_request: stat(lat.cdc), broadcast_rest_to_socket: stat(lat.broadcast) } }, null, 1))
   for (const s of [...socks, meter]) try { s.ws.close() } catch { /* ignore */ }
 } finally {
   await deleteProject(srv, proj.ref).catch(() => {})
