@@ -61,8 +61,14 @@ func (h *handler) ServeProject(w http.ResponseWriter, r *http.Request, p *projec
 		h.objects(w, r, p, segs[1:])
 	case "render":
 		h.render(w, r, p, segs[1:])
-	case "upload", "s3":
-		writeError(w, newErr(http.StatusNotImplemented, "not_implemented", "This storage feature is not supported by kilerstack (no resumable uploads or S3 API)"))
+	case "upload":
+		if len(segs) >= 2 && segs[1] == "resumable" {
+			h.tus(w, r, p, segs[2:])
+			return
+		}
+		writeError(w, newErr(http.StatusNotFound, "not_found", "Route not found"))
+	case "s3":
+		writeError(w, newErr(http.StatusNotImplemented, "not_implemented", "The S3 protocol is not supported by kilerstack"))
 	default:
 		writeError(w, newErr(http.StatusNotFound, "not_found", "Route not found"))
 	}

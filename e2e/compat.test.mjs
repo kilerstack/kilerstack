@@ -1075,12 +1075,13 @@ test('storage: RLS policies with storage.foldername() and owner (per-user folder
   await service.storage.deleteBucket('compat-user')
 })
 
-test('storage: image transformation URLs answer 501 with a message, not a key error', async () => {
+test('storage: image transformation URLs need no key and answer with a message when the object is no image', async () => {
   assert.ifError((await service.storage.createBucket('compat-img', { public: true })).error)
   await service.storage.from('compat-img').upload('a.png', Buffer.from('x'), { contentType: 'image/png' })
   const u = service.storage.from('compat-img').getPublicUrl('a.png', { transform: { width: 10 } }).data.publicUrl
   const r = await fetch(u)
-  assert.equal(r.status, 501, `public render URL answers ${r.status}`)
+  assert.equal(r.status, 400, `public render URL of a non-image answers ${r.status}`)
+  assert.match(await r.text(), /not an image/)
   await service.storage.emptyBucket('compat-img')
   await service.storage.deleteBucket('compat-img')
 })

@@ -13,7 +13,7 @@
 // impossible. Upserts write a new version and delete the old file after the
 // commit.
 //
-// Image transforms are in transform.go. Not implemented (answers 501): TUS resumable uploads, S3 API.
+// Image transforms are in transform.go, resumable uploads (TUS) in tus.go. Not implemented (answers 501): S3 API.
 package storage
 
 import (

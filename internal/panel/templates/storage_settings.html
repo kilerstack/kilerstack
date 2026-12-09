@@ -5,7 +5,7 @@
 {{template "banner" $.Banner}}
 {{with .S}}{{template "st-limit-card" .}}{{end}}
 <section class="scard"><div class="scard-body"><div class="scard-head"><h3>Signed URLs</h3><p>Signed URLs for private files are signed with the JWT secret of this project (HS256). Rotating the JWT secret invalidates every signed URL that was already handed out.</p></div></div></section>
-<section class="scard"><div class="scard-body"><div class="scard-head"><h3>Not available in kilerstack</h3><p>These features of hosted storage services have no counterpart here: the S3 protocol, resumable uploads, analytics and vector buckets, object versioning.</p></div></div></section>
+<section class="scard"><div class="scard-body"><div class="scard-head"><h3>Not available in kilerstack</h3><p>These features of hosted storage services have no counterpart here: the S3 protocol, analytics and vector buckets, object versioning.</p></div></div></section>
 {{end}}{{end}}
 
 {{define "st-limit-card"}}{{template "scard-open" (dict "ID" "limit-card" "Title" "Global file size limit" "Desc" "The largest file an upload may have, for every bucket and every project of this instance. A bucket may set a lower limit." "Action" (printf "/projects/%s/storage/settings" .Ref))}}

@@ -28,7 +28,8 @@ Supabase Storage API subset, written in Go. Served at `/storage/v1/*` through th
 | `POST /object/upload/sign/...`, `PUT /object/upload/sign/...?token=` | signed upload |
 | `GET /render/image/public/...`, `/render/image/authenticated/...`, `/render/image/sign/...?token=` | image transform (`width`, `height`, `resize` cover/contain/fill, `quality`); see `transform.go` |
 | `POST /object/sign/{bucket}/{path}` with `transform` | signed URL for a transformed image; the options are in the token |
-| `/upload/resumable`, `/s3/*` | 501 |
+| `OPTIONS/POST /upload/resumable`, `HEAD/PATCH/DELETE /upload/resumable/<id>` | TUS 1.0.0 resumable uploads (`tus.go`); RLS is checked at creation and at the last chunk; chunks wait in `<storage>/<ref>/.tus`, 24 h |
+| `/s3/*` | 501 |
 
 Signed-URL tokens carry `url`, `kind` (download or upload) and `exp`, and no `role`. The gateway never accepts them as an API key.
 
