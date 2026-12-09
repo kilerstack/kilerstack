@@ -18,3 +18,11 @@ official container images at run time; each keeps its own license:
 
 The SQL schemas in internal/*/sql follow the public table layout of Supabase
 Storage, Realtime and pg_cron so that existing clients and migrations work.
+
+The built-in Realtime server (KILERSTACK_REALTIME=builtin) contains SQL taken from
+Supabase Realtime: internal/realtime/builtin/sql/realtime_schema.sql is the
+`realtime` schema that Realtime v2.181.0 creates in a tenant database (functions
+apply_rls, list_changes_sync, settled_changes, authorize, send, broadcast_changes
+and the tables subscription and messages). Source: https://github.com/supabase/realtime,
+version v2.181.0, Apache License 2.0, Copyright Supabase, Inc. The Go code of the
+server is original work of the kilerstack authors.

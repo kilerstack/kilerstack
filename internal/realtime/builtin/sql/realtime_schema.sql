@@ -1,10 +1,18 @@
 -- Realtime schema for kilerstack's built-in Realtime server.
 --
 -- Source: the `realtime` schema that Supabase Realtime v2.181.0 creates in a
--- tenant database (https://github.com/supabase/realtime, Apache License 2.0,
--- Copyright Supabase, Inc.). The functions, types and tables below are taken
--- from that schema, made idempotent, and left otherwise unchanged. See NOTICE
--- and third_party/README.md.
+-- tenant database (https://github.com/supabase/realtime).
+-- Copyright Supabase, Inc.
+-- Licensed under the Apache License, Version 2.0 (the "License"); you may not
+-- use this file except in compliance with the License. You may obtain a copy of
+-- the License at http://www.apache.org/licenses/LICENSE-2.0. Unless required by
+-- applicable law or agreed to in writing, software distributed under the License
+-- is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+-- KIND, either express or implied.
+--
+-- Changes by kilerstack: the objects were dumped from a tenant database and made
+-- idempotent (create or replace, if not exists, guarded constraints); the
+-- statements are otherwise unchanged. See NOTICE and third_party/README.md.
 --
 -- The builtin server installs this only when the Elixir server did not. It
 -- records the same migration versions in realtime.schema_migrations, so the
