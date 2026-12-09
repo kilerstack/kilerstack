@@ -16,5 +16,10 @@ official container images at run time; each keeps its own license:
 - supabase/realtime   Apache License 2.0
 - supabase/edge-runtime MIT License
 
+The optional builtin Edge Functions runtime (KILERSTACK_FUNCTIONS=builtin) uses the image
+ghcr.io/kilerstack/functions, which this project builds from images/functions/Dockerfile.
+The image contains Deno (denoland/deno, MIT License, pinned in the Dockerfile) and the
+kilerstack-fnd supervisor, which is original kilerstack code. No Supabase code is in it.
+
 The SQL schemas in internal/*/sql follow the public table layout of Supabase
 Storage, Realtime and pg_cron so that existing clients and migrations work.

@@ -31,6 +31,8 @@ It is plain `html/template` and htmx, embedded in the binary. No Node build, no 
 
 Needs Go 1.27, Docker and these images (pinned in `internal/config`): `supabase/postgres`, `supabase/gotrue`,
 `supabase/postgrest`, `supabase/realtime`, `supabase/edge-runtime`.
+Edge Functions can run on plain Deno instead of `supabase/edge-runtime`: set `KILERSTACK_FUNCTIONS=builtin`
+(see [`internal/functions/README.md`](internal/functions/README.md)).
 
 ```sh
 export KILERSTACK_INSTANCE=dev KILERSTACK_PORT_RANGE=8000-8999
