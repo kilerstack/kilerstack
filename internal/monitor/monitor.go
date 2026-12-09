@@ -372,7 +372,7 @@ func (s *svc) instance(w http.ResponseWriter, r *http.Request) {
 		"internal_url": c.InternalBaseURL(s.a.Cluster.GatewayIP(r.Context())),
 		"disk_free":    free, "disk_total": total,
 		"admin_password": src,
-		"images": map[string]string{"postgres": tag(config.ImagePostgres), "gotrue": tag(config.ImageGoTrue),
+		"images": map[string]string{"postgres": tag(c.PostgresImage), "gotrue": tag(config.ImageGoTrue),
 			"postgrest": tag(config.ImagePostgREST), "edge_runtime": tag(config.ImageEdgeRuntime)},
 	})
 }

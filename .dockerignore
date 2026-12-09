@@ -1,0 +1,7 @@
+# The Postgres image build uses the repository root as its context. Keep it small.
+.git
+bin
+data
+e2e/node_modules
+**/node_modules
+docs

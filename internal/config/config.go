@@ -47,6 +47,10 @@ type Config struct {
 	SharedBuffers string // KILERSTACK_SHARED_BUFFERS
 	InternalURL   string // KILERSTACK_INTERNAL_URL: how containers reach kilerstack
 	DockerBin     string // KILERSTACK_DOCKER
+	// PostgresImage is the Postgres container image (KILERSTACK_POSTGRES_IMAGE, default ImagePostgres).
+	// It applies when an instance is created. A cluster that already exists keeps the data
+	// layout of the image that made it: do not change the image of a running instance.
+	PostgresImage string
 }
 
 // Load reads the environment and fills defaults. Secrets that are not set are
@@ -62,6 +66,7 @@ func Load() (*Config, error) {
 		SharedBuffers: env("KILERSTACK_SHARED_BUFFERS", "256MB"),
 		InternalURL:   strings.TrimRight(os.Getenv("KILERSTACK_INTERNAL_URL"), "/"),
 		DockerBin:     env("KILERSTACK_DOCKER", "docker"),
+		PostgresImage: env("KILERSTACK_POSTGRES_IMAGE", ImagePostgres),
 	}
 	if !instanceRe.MatchString(c.Instance) {
 		return nil, fmt.Errorf("KILERSTACK_INSTANCE %q: use 1-16 chars, a-z and 0-9, start with a letter", c.Instance)

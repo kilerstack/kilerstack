@@ -36,6 +36,17 @@ var coreMetaSQL string
 //go:embed sql/0000_core_template.sql
 var coreTemplateSQL string
 
+// imageBaseSQL is the Supabase image's init, rebuilt for the images that do not have it
+// (KILERSTACK_POSTGRES_IMAGE). images/postgres/init runs the same file.
+//
+//go:embed sql/image_base.sql
+var imageBaseSQL string
+
+// ImageBaseSQL returns the base layer SQL (roles, schemas, grants, event triggers).
+func ImageBaseSQL() string { return imageBaseSQL }
+
+var baseRoles = []string{"anon", "authenticated", "service_role", "authenticator", "supabase_auth_admin", "supabase_storage_admin"}
+
 func init() {
 	dbschema.Register(dbschema.Migration{ID: "0000_core_meta", Target: dbschema.Meta, SQL: coreMetaSQL})
 	dbschema.Register(dbschema.Migration{ID: "0000_core_template", Target: dbschema.Template, SQL: coreTemplateSQL})
@@ -137,10 +148,10 @@ func (c *Cluster) postgresSpec() dockerx.Spec {
 	}
 	ports := []string{fmt.Sprintf("127.0.0.1:%d:5432", cfg.DBPort())}
 	extra := []string{"--shm-size=256m"}
-	h := sha256.Sum256([]byte(strings.Join(append(append(append([]string{config.ImagePostgres}, args...), ports...), extra...), "\x00")))
+	h := sha256.Sum256([]byte(strings.Join(append(append(append([]string{cfg.PostgresImage}, args...), ports...), extra...), "\x00")))
 	return dockerx.Spec{
 		Name:    cfg.DBHost(),
-		Image:   config.ImagePostgres,
+		Image:   cfg.PostgresImage,
 		Network: cfg.Network(),
 		// PGOPTIONS reaches the psql calls of the image init scripts. They run
 		// ALTER USER ... PASSWORD, and the server must not log that statement.
@@ -191,15 +202,17 @@ func (c *Cluster) waitForCluster(ctx context.Context) error {
 		logs, _ := c.Docker.Logs(ctx, c.Cfg.DBHost(), 20)
 		return fmt.Errorf("%w\n--- last postgres log lines ---\n%s", err, logs)
 	}
+	if err := c.ensureBaseLayer(ctx); err != nil {
+		return fmt.Errorf("base layer: %w", err)
+	}
 	deadline := time.Now().Add(2 * time.Minute)
 	for {
 		conn, err := pg.Connect(ctx, dsn)
 		if err == nil {
 			var n int
-			err = conn.QueryRow(ctx, `select count(*) from pg_roles where rolname in
-				('anon','authenticated','service_role','authenticator','supabase_auth_admin','supabase_storage_admin')`).Scan(&n)
+			err = conn.QueryRow(ctx, rolesQuery).Scan(&n)
 			conn.Close(ctx)
-			if err == nil && n == 6 {
+			if err == nil && n == len(baseRoles) {
 				return nil
 			}
 		}
@@ -212,6 +225,38 @@ func (c *Cluster) waitForCluster(ctx context.Context) error {
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+const rolesQuery = `select count(*) from pg_roles where rolname in
+	('anon','authenticated','service_role','authenticator','supabase_auth_admin','supabase_storage_admin')`
+
+// ensureBaseLayer creates the roles and schemas that the Supabase image makes at init, when
+// the image is not the default one and its own init did not do it (a plain Postgres with
+// extensions, for example). The kilerstack image runs the same SQL at init, so for it this
+// finds the roles and does nothing. With the default image it never runs.
+func (c *Cluster) ensureBaseLayer(ctx context.Context) error {
+	if c.Cfg.PostgresImage == config.ImagePostgres {
+		return nil
+	}
+	conn, err := pg.Connect(ctx, c.Cfg.HostDSN("postgres"))
+	if err != nil {
+		return err
+	}
+	defer conn.Close(ctx)
+	var n int
+	if err := conn.QueryRow(ctx, rolesQuery).Scan(&n); err != nil {
+		return err
+	}
+	if n == len(baseRoles) {
+		return nil
+	}
+	c.Log.Info("applying the kilerstack base layer (roles, schemas, grants)", "image", c.Cfg.PostgresImage)
+	// Keep role statements out of the server log, and serialise parallel bootstraps.
+	if _, err := conn.Exec(ctx, "set log_statement = 'none'"); err != nil {
+		return err
+	}
+	_, err = conn.Exec(ctx, "select pg_advisory_xact_lock(727274)\n;\n"+imageBaseSQL)
+	return err
 }
 
 func (c *Cluster) setRolePasswords(ctx context.Context) error {
