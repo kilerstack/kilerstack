@@ -168,7 +168,7 @@ func (c *Conn) enqueue(f frame) {
 	}
 	if !c.out.push(f) {
 		c.t.log().Warn("realtime: slow client closed")
-		go c.closeWith(closeTryAgain, "client too slow")
+		c.abort()
 	}
 }
 
@@ -187,6 +187,15 @@ func (c *Conn) closeWith(code int, reason string) {
 			time.Sleep(50 * time.Millisecond)
 			c.ws.Close()
 		}()
+	})
+}
+
+// abort ends the connection at once, without a close frame: the writer may be
+// stuck in a write to a client that does not read, and holds the write lock.
+func (c *Conn) abort() {
+	c.once.Do(func() {
+		close(c.done)
+		c.ws.Close()
 	})
 }
 

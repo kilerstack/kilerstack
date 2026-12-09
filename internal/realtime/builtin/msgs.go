@@ -74,6 +74,13 @@ func (l *msgListener) session() error {
 	if _, err := conn.Exec(l.ctx, "listen "+notifyChannel); err != nil {
 		return err
 	}
+	// A database broadcast inserts into today's partition of realtime.messages.
+	if err := EnsurePartitions(l.ctx, conn); err != nil {
+		l.t.log().Warn("realtime: cannot create message partitions", "err", err)
+	}
+	l.t.db.partsMu.Lock()
+	l.t.db.partsAt = time.Now()
+	l.t.db.partsMu.Unlock()
 	l.once.Do(func() { close(l.ready) })
 	// Partitions: keep today's and the next days' tables around.
 	lastPart := time.Now()

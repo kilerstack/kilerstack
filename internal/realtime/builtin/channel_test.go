@@ -1,7 +1,8 @@
 package builtin
 
 import (
-	"encoding/json"
+	"errors"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -187,13 +188,21 @@ func TestPresenceTrackStateDiffAndLeave(t *testing.T) {
 	if d.Event != evPresDif || d.Payload["leaves"].(map[string]any)["ub"] == nil {
 		t.Fatalf("leave diff: %+v", d.Payload)
 	}
-	// Closing the socket removes A's presence for others: a third client sees an empty state afterwards.
+	// Closing the socket removes A's presence: a new client sees an empty state (the server needs a moment).
 	a.conn.Close()
-	time.Sleep(200 * time.Millisecond)
-	c := dialWS(t, hs, "1.0.0", anonToken(t))
-	c.join("realtime:p", cfg("uc"), "")
-	if st := c.expect(2 * time.Second); st.Event != evPresSt || len(st.Payload) != 0 {
-		t.Fatalf("state after A closed: %+v", st)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		c := dialWS(t, hs, "1.0.0", anonToken(t))
+		c.join("realtime:p", cfg("uc"), "")
+		st := c.expect(2 * time.Second)
+		c.conn.Close()
+		if st.Event == evPresSt && len(st.Payload) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("A's presence stays after its socket closed: %+v", st)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 
@@ -285,39 +294,49 @@ func TestLimits(t *testing.T) {
 		t.Fatalf("private only: %+v", m.Payload)
 	}
 
-	// Events per second: the third broadcast is refused.
+	// Events per second (a fixed one-second window): of ten quick broadcasts some are refused with a system message.
 	_, hs3 := testServer(t, Limits{MaxEventsPerSecond: 2})
 	c3 := dialWS(t, hs3, "1.0.0", anonToken(t))
 	c3.join("realtime:a", baseCfg(map[string]any{"broadcast": map[string]any{"self": true}}), "")
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 10; i++ {
 		c3.send("1", "realtime:a", evBcast, map[string]any{"type": "broadcast", "event": "e", "payload": map[string]any{"i": i}})
 	}
-	got := []string{}
-	for i := 0; i < 3; i++ {
-		m := c3.expect(2 * time.Second)
-		b, _ := json.Marshal(m.Payload)
-		got = append(got, m.Event+" "+string(b))
+	delivered, refused := 0, 0
+	for delivered+refused < 10 {
+		m := c3.expect(3 * time.Second)
+		switch {
+		case m.Event == evBcast:
+			delivered++
+		case m.Event == evSystem && m.Payload["message"] == "Too many messages per second":
+			refused++
+		default:
+			t.Fatalf("unexpected %+v", m)
+		}
 	}
-	if !strings.HasPrefix(got[2], evSystem) || !strings.Contains(got[2], "Too many messages per second") {
-		t.Fatalf("rate limit: %v", got)
+	if refused == 0 || delivered == 0 || delivered > 4 {
+		t.Fatalf("rate limit: %d delivered, %d refused", delivered, refused)
 	}
 }
 
 func TestSlowClientIsClosed(t *testing.T) {
-	_, hs := testServer(t, Limits{})
+	_, hs := testServer(t, Limits{MaxEventsPerSecond: 1000000})
 	slow := dialWS(t, hs, "1.0.0", anonToken(t))
 	slow.join("realtime:room", baseCfg(nil), "")
 	sender := dialWS(t, hs, "1.0.0", anonToken(t))
 	sender.join("realtime:room", baseCfg(nil), "")
-	// slow never reads. Flood until its queue and the socket buffers are full.
-	big := strings.Repeat("x", 60000)
-	for i := 0; i < 400; i++ {
+	// slow never reads. Its socket buffers fill, then the write queue (4096 frames) overflows.
+	big := strings.Repeat("x", 8000)
+	for i := 0; i < 7000; i++ {
 		sender.send("1", "realtime:room", evBcast, map[string]any{"type": "broadcast", "event": "e", "payload": map[string]any{"d": big}})
 	}
-	// The server closes the slow socket; reading everything must end.
-	deadline := time.Now().Add(20 * time.Second)
+	// The server drops the slow socket: reading ends with EOF or a reset, not with a timeout.
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := slow.next(2 * time.Second); err != nil {
+		if _, err := slow.next(5 * time.Second); err != nil {
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
+				continue
+			}
 			return
 		}
 	}

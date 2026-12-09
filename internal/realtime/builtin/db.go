@@ -27,9 +27,11 @@ const schemaVersion = "20261111120000"
 const notifyChannel = "kilerstack_realtime"
 
 // EnsureSchema makes sure the realtime schema of a project database is ready:
-// the Elixir-compatible objects, the NOTIFY trigger and the message
-// partitions. It is idempotent and cheap when everything is in place. conn
-// must be supabase_admin on the project database.
+// the Elixir-compatible objects and the NOTIFY trigger. It is idempotent and
+// cheap when everything is in place. conn must be supabase_admin on the project
+// database. The day partitions of realtime.messages are created later, when a
+// tenant becomes active (EnsurePartitions): a project nobody connects to keeps
+// no partition tables, so pg_restore --clean of its backup works.
 func EnsureSchema(ctx context.Context, conn *pgx.Conn) error {
 	var have bool
 	err := conn.QueryRow(ctx, `select to_regclass('realtime.schema_migrations') is not null
@@ -62,7 +64,7 @@ func EnsureSchema(ctx context.Context, conn *pgx.Conn) error {
 			return fmt.Errorf("install realtime notify trigger: %w", err)
 		}
 	}
-	return EnsurePartitions(ctx, conn)
+	return nil
 }
 
 // inTx runs a multi-statement script in one transaction (simple protocol).
@@ -121,9 +123,35 @@ func pgIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + 
 
 // tenantDB is a small pool of supabase_admin connections to the project database.
 type tenantDB struct {
-	t    *Tenant
-	mu   sync.Mutex
-	pool *pgxpool.Pool
+	t       *Tenant
+	mu      sync.Mutex
+	pool    *pgxpool.Pool
+	partsAt time.Time  // last EnsurePartitions
+	partsMu sync.Mutex // one creator at a time
+}
+
+// ensurePartitions makes sure realtime.messages has its day partitions. It
+// does the work at most every 6 hours per tenant.
+func (d *tenantDB) ensurePartitions(ctx context.Context) error {
+	d.partsMu.Lock()
+	defer d.partsMu.Unlock()
+	if time.Since(d.partsAt) < 6*time.Hour {
+		return nil
+	}
+	pool, err := d.get(ctx)
+	if err != nil {
+		return err
+	}
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if err := EnsurePartitions(ctx, conn.Conn()); err != nil {
+		return err
+	}
+	d.partsAt = time.Now()
+	return nil
 }
 
 func newTenantDB(t *Tenant) *tenantDB { return &tenantDB{t: t} }
@@ -181,6 +209,10 @@ func (d *tenantDB) authorize(ctx context.Context, cl *claims, name string) (poli
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	// The check inserts probe rows into today's partition.
+	if err := d.ensurePartitions(ctx); err != nil {
+		return policies{}, err
+	}
 	var read, write []bool
 	exts := []string{"broadcast", "presence"}
 	err = pool.QueryRow(ctx, `select

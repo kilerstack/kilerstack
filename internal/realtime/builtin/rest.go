@@ -164,6 +164,9 @@ func (t *Tenant) sendViaDB(ctx context.Context, topic, event string, payload []b
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	if err := t.db.ensurePartitions(ctx); err != nil {
+		return err
+	}
 	_, err = pool.Exec(ctx, `select realtime.send($1::jsonb, $2, $3, true)`, string(payload), event, topic)
 	return err
 }
