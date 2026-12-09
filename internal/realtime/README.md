@@ -169,6 +169,23 @@ supabase-js ── /p/<ref>/realtime/v1/websocket ──> gateway (apikey check,
 - **Memory** shown by `GET /api/admin/realtime` is the heap of the whole kilerstack process, because there is no container.
   `mode`, `sockets` and `channels` are new fields.
 
+### Measured (2026-12-09, Mac arm64, 16 cores, Docker 29, `e2e/bench/realtime-bench.mjs`)
+
+1000 WebSockets, each in a channel with a `postgres_changes` binding, broadcast and presence; fresh server per row.
+Memory is RSS of the kilerstack process, and for the container its `docker stats` value (the container only exists in `container` mode).
+
+| | `container` | `builtin` |
+|---|---|---|
+| Idle, one project registered | container 186 MiB + kilerstack 53 MiB | kilerstack 36 MiB |
+| 1000 subscribers | container 314 MiB + kilerstack 151 MiB (the gateway holds 2000 proxied sockets) | kilerstack 94 MiB |
+| Row insert (PostgREST) to `postgres_changes` event, 1 subscriber, p50 / p95 | 275 ms / 430 ms | 20 ms / 68 ms |
+| Same with 1000 subscribers on the table, p50 / p95 | 355 ms / 615 ms | 43 ms / 78 ms |
+| REST broadcast to socket, p50 / p95 | 4 ms / 14 ms | 1.5 ms / 4.6 ms |
+| Time to join 1000 sockets | 3 s | 4.5-7 s |
+
+The times include the HTTP insert (about 6 ms). With 1000 subscribers on one table `apply_rls` runs its loop 1000 times per
+change; that cost is the same SQL in both modes. The built-in numbers need `max_concurrent_users` raised: the default is 500.
+
 ### Not implemented (open)
 
 - `/realtime/v1/longpoll` answers 404. realtime-js uses WebSocket only.

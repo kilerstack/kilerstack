@@ -46,7 +46,7 @@ async function phase(mode) {
     if (!proj) proj = await createProject(srv, `e2e-rt-diff-${stamp}`)
     const st = await srv.admin.request('GET', '/realtime')
     assert.equal(st.json.mode, mode, `server runs in ${mode} mode`)
-    results[mode] = await realtimeScenarios({ srv, proj, mode, stamp, createClient, psql, sleep, first: !fs.existsSync(cacheFile('container')) && mode === 'container' || process.env.RT_DIFF_REUSE === 'container' && mode === 'builtin' })
+    results[mode] = await realtimeScenarios({ srv, proj, mode, stamp, createClient, psql, sleep })
     if (process.env.RT_DIFF_SAVE) fs.writeFileSync(cacheFile(mode), JSON.stringify(results[mode]))
   } finally {
     await srv.stop()

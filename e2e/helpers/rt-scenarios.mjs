@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 
 const password = 'Passw0rd!e2e-rt-diff'
 
-export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, psql, sleep, first }) {
+export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, psql, sleep }) {
   const out = {}
   const clients = []
   const names = new Map() // uuid -> label, for normalisation
@@ -30,6 +30,21 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
     s = s.replace(/expired \d+ seconds ago/g, 'expired N seconds ago')
     s = s.replace(/x{200,}/g, (m) => `<x*${m.length}>`)
     return JSON.parse(s)
+  }
+
+  /**
+   * Run a scenario on a row level security table again when it times out. The Elixir server reads the slot with
+   * realtime.list_changes (not the settled variant), so a row that is still invisible while its commit is being
+   * finished can be dropped by the policy check; the built-in server uses list_changes_sync and does not.
+   */
+  async function retried(label, fn) {
+    for (let attempt = 1; ; attempt++) {
+      try { return await fn() } catch (e) {
+        if (attempt >= 3) throw e
+        console.log(`# ${label}: attempt ${attempt} failed (${String(e.message).slice(0, 120)}); again`)
+        psql(proj.ref, 'truncate public.d_rls')
+      }
+    }
   }
 
   function inbox() {
@@ -79,9 +94,10 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
     })
   }
 
+  let nonce = 0
   const user = async (label) => {
     const c = mk()
-    const email = `diff-${label}-${mode}-${stamp}@example.com`
+    const email = `diff-${label}-${mode}-${stamp}-${++nonce}@example.com`
     const { data, error } = await c.auth.signUp({ email, password })
     if (error) throw error
     names.set(data.user.id, `<${label}>`)
@@ -90,7 +106,7 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
   }
 
   // ---- schema (once) and warm-up ------------------------------------------------------------
-  if (first) {
+  if (psql(proj.ref, "select to_regclass('public.d_items') is not null").trim() !== 't') {
     psql(proj.ref, `
       create table public.d_items (id int primary key, v text, n int, tags text[], j jsonb);
       create table public.d_full (id int primary key, a text, b text);
@@ -196,22 +212,28 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
   }
 
   // 5. RLS per subscriber: A and B see their own rows, anon sees nothing, service sees all.
-  {
+  await retried('cdcRls', async () => {
     const A = await user('A'); const B = await user('B')
     const seen = { A: inbox(), B: inbox(), anon: inbox(), service: inbox() }
     const sub = async (client, who, key) => subscribe(client.channel(`cdc-rls-${who}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'd_rls' }, (p) => seen[who].push(`${p.eventType}:${p.new?.id ?? p.old?.id}:${p.new?.owner ?? ''}:${p.new?.v ?? ''}`)), { cdc: true })
     const anon = mk()
     const chans = await Promise.all([sub(A.client, 'A'), sub(B.client, 'B'), sub(anon, 'anon'), sub(svc, 'service')])
-    psql(proj.ref, `insert into public.d_rls values (1, '${A.id}', 'a1'), (2, '${B.id}', 'b1'), (3, '${A.id}', 'a2');`)
-    psql(proj.ref, `update public.d_rls set v = 'a1x' where id = 1;`)
-    psql(proj.ref, `delete from public.d_rls where id = 3;`)
-    await seen.service.count(5)
-    await seen.A.count(4); await seen.B.count(2)
-    await sleep(800)
-    out.cdcRls = norm(Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.items])))
-    for (const { ch } of chans) await ch.unsubscribe()
-  }
+    try {
+      // One statement at a time, each seen before the next. The server checks the policy when it reads the
+      // slot, so a row that is deleted again meanwhile would be dropped; that depends on timing, not on the mode.
+      psql(proj.ref, `insert into public.d_rls values (1, '${A.id}', 'a1'), (2, '${B.id}', 'b1'), (3, '${A.id}', 'a2');`)
+      await seen.service.count(3); await seen.A.count(2); await seen.B.count(1)
+      psql(proj.ref, `update public.d_rls set v = 'a1x' where id = 1;`)
+      await seen.service.count(4); await seen.A.count(3)
+      psql(proj.ref, `delete from public.d_rls where id = 3;`)
+      await seen.service.count(5); await seen.A.count(4); await seen.B.count(2)
+      await sleep(800)
+      out.cdcRls = norm(Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.items])))
+    } finally {
+      for (const { ch } of chans) await ch.unsubscribe()
+    }
+  })
 
   // 6. a table without primary key, and tables that are not published.
   {
@@ -405,7 +427,7 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
   }
 
   // 11. a refreshed token changes who is "me" for row level security.
-  {
+  await retried('cdcTokenRefresh', async () => {
     const A = await user('RA'); const B = await user('RB')
     const got = inbox()
     const c = mk()
@@ -430,7 +452,7 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
     // Probes (ids 2xx) only tell when the switch happened; they are not part of the comparison.
     out.cdcTokenRefresh = norm({ before, switched, after: got.items.slice(before.length).filter((x) => !x.startsWith('2')) })
     await c.removeChannel(ch)
-  }
+  })
 
   // 12. leave and rejoin the same topic: no duplicate events.
   {
@@ -445,6 +467,20 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
     await sleep(800)
     out.cdcRejoin = got.items
     await svc.removeChannel(second)
+  }
+
+  // 13. a column list (select) on the binding, and a schema-wide binding without a table.
+  {
+    psql(proj.ref, 'truncate public.d_items, public.d_full')
+    const sel = inbox(); const wide = inbox()
+    const { ch } = await subscribe(svc.channel('cdc-select')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'd_items', select: ['v'] }, (p) => sel.push({ type: p.eventType, new: p.new, old: p.old }))
+      .on('postgres_changes', { event: 'INSERT', schema: 'public' }, (p) => wide.push(`${p.table}:${p.new.id}`)), { cdc: true })
+    psql(proj.ref, `insert into public.d_items(id, v, n) values (400, 'sel', 5); update public.d_items set v = 'sel2', n = 6 where id = 400; insert into public.d_full values (401, 'a', 'b');`)
+    await sel.count(2); await wide.count(2)
+    await sleep(500)
+    out.cdcSelectAndSchemaWide = norm({ select: sel.items, wide: wide.items.sort() })
+    await svc.removeChannel(ch)
   }
 
   for (const c of clients) {
