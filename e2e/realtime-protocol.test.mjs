@@ -372,7 +372,7 @@ test('builtin: the first row after SUBSCRIBED is delivered on a cold tenant, no 
   }
 })
 
-test('builtin: realtime.messages has its day partitions before the first private join; admin status shows the mode', { skip: !BUILTIN && 'builtin only' }, async () => {
+test('builtin: realtime.messages has its day partitions once the tenant is active; admin status shows the mode', { skip: !BUILTIN && 'builtin only' }, async () => {
   const parts = psql(proj.ref, `select count(*) from pg_inherits where inhparent = 'realtime.messages'::regclass`).trim()
   assert.ok(Number(parts) >= 4, `partitions: ${parts}`)
   const st = (await srv.admin.request('GET', '/realtime')).json
