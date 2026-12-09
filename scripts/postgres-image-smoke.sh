@@ -32,6 +32,8 @@ check() { # description, sql, expected
 check "version" "select current_setting('server_version_num')::int / 10000" "17"
 check "wal_level" "show wal_level" "logical"
 check "preload" "show shared_preload_libraries" "pg_stat_statements, pgaudit, auto_explain"
+check "output plugins" "show output_plugin_libraries" "pgoutput, test_decoding, wal2json"
+check "wal2json slot" "select count(*) from pg_create_logical_replication_slot('smoke_w2j', 'wal2json'); select pg_drop_replication_slot('smoke_w2j')" "1"
 check "base roles" "select count(*) from pg_roles where rolname in ('anon','authenticated','service_role','authenticator','supabase_auth_admin','supabase_storage_admin','supabase_realtime_admin','supabase_admin','postgres','dashboard_user')" "10"
 check "postgres is not a superuser" "select rolsuper from pg_roles where rolname = 'postgres'" "f"
 check "service_role bypasses RLS" "select rolbypassrls from pg_roles where rolname = 'service_role'" "t"

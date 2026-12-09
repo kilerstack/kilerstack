@@ -30,7 +30,7 @@ after(async () => {
 test('image: the container runs the configured image and the panel API reports its tag', async () => {
   const image = execFileSync('docker', ['inspect', DB_CONTAINER, '--format', '{{.Config.Image}}'], { encoding: 'utf8' }).trim()
   assert.equal(image, wantImage)
-  const info = await srv.admin.request('GET', '/info')
+  const info = await srv.admin.request('GET', '/instance')
   assert.equal(info.status, 200)
   assert.equal(info.json.images.postgres, wantImage.slice(wantImage.lastIndexOf('/') + 1))
   const ver = sql('select version()')
@@ -39,22 +39,22 @@ test('image: the container runs the configured image and the panel API reports i
 })
 
 test('base layer: roles and their attributes', () => {
-  const got = Object.fromEntries(rows(`select rolname || '|' || rolsuper || '|' || rolcreaterole || '|' || rolcanlogin || '|' || rolbypassrls
+  const got = Object.fromEntries(rows(`select rolname || '|' || (rolsuper::int)::text || '|' || (rolcreaterole::int)::text || '|' || (rolcanlogin::int)::text || '|' || (rolbypassrls::int)::text
     from pg_roles where rolname in ('supabase_admin','postgres','anon','authenticated','service_role','authenticator',
       'supabase_auth_admin','supabase_storage_admin','supabase_realtime_admin','dashboard_user')`)
     .map((l) => { const [n, ...r] = l.split('|'); return [n, r.join('|')] }))
   //                         super  createrole login bypassrls
   assert.deepEqual(got, {
-    supabase_admin: 't|t|t|t',
-    postgres: 'f|t|t|t', // demoted, as in the Supabase image
-    anon: 'f|f|f|f',
-    authenticated: 'f|f|f|f',
-    service_role: 'f|f|f|t',
-    authenticator: 'f|f|t|f',
-    supabase_auth_admin: 'f|t|t|f',
-    supabase_storage_admin: 'f|t|t|f',
-    supabase_realtime_admin: 'f|f|f|f',
-    dashboard_user: 'f|t|f|f',
+    supabase_admin: '1|1|1|1',
+    postgres: '0|1|1|1', // demoted, as in the Supabase image
+    anon: '0|0|0|0',
+    authenticated: '0|0|0|0',
+    service_role: '0|0|0|1',
+    authenticator: '0|0|1|0',
+    supabase_auth_admin: '0|1|1|0',
+    supabase_storage_admin: '0|1|1|0',
+    supabase_realtime_admin: '0|0|0|0',
+    dashboard_user: '0|1|0|0',
   })
   // authenticator may become each API role, and postgres may too (the panel's role switch).
   const members = rows(`select r.rolname || '>' || m.rolname from pg_auth_members a
@@ -98,17 +98,30 @@ test('base layer: server settings that Realtime and GoTrue need', () => {
   assert.ok(Number(sql('show max_replication_slots')) >= 32)
   assert.equal(sql('show password_encryption'), 'scram-sha-256')
   assert.match(sql('show shared_preload_libraries'), /pg_stat_statements/)
+  // Realtime reads changes with wal2json. Postgres 17.12 refuses an output plugin that is not on this list.
+  assert.match(sql('show output_plugin_libraries'), /wal2json/)
+  assert.match(sql('show output_plugin_libraries'), /pgoutput/)
+  assert.equal(sql(`select count(*) from pg_create_logical_replication_slot('img_probe_w2j', 'wal2json')`), '1')
+  sql(`select pg_drop_replication_slot('img_probe_w2j')`)
+  assert.equal(sql(`select count(*) from pg_create_logical_replication_slot('img_probe_pgo', 'pgoutput')`), '1')
+  sql(`select pg_drop_replication_slot('img_probe_pgo')`)
 })
 
-test('base layer: grants reach the API roles for tables made by supabase_admin and by postgres', () => {
-  sql(`create table public.img_admin (id int primary key);
-    set role postgres; create table public.img_pg (id int primary key); reset role;`)
-  for (const t of ['img_admin', 'img_pg']) {
+test('base layer: default privileges give the API roles access to new tables, functions and sequences', () => {
+  sql(`create table public.img_admin (id serial primary key);
+    create function public.img_fn() returns int language sql as 'select 1';`)
+  try {
     for (const role of ['anon', 'authenticated', 'service_role', 'postgres']) {
-      assert.equal(sql(`select has_table_privilege('${role}', 'public.${t}', 'select, insert, update, delete')`), 't', `${role} on ${t}`)
+      assert.equal(sql(`select has_table_privilege('${role}', 'public.img_admin', 'select, insert, update, delete')`), 't', `${role} table`)
+      assert.equal(sql(`select has_sequence_privilege('${role}', 'public.img_admin_id_seq', 'usage')`), 't', `${role} sequence`)
+      assert.equal(sql(`select has_function_privilege('${role}', 'public.img_fn()', 'execute')`), 't', `${role} function`)
     }
+  } finally {
+    sql('drop table public.img_admin; drop function public.img_fn()')
   }
-  sql('drop table public.img_admin, public.img_pg')
+  // The same rules exist for objects that the postgres role creates.
+  assert.equal(sql(`select count(*) from pg_default_acl d join pg_namespace n on n.oid = d.defaclnamespace
+    where n.nspname = 'public' and pg_get_userbyid(d.defaclrole) = 'postgres'`), '3')
 })
 
 test('extensions: pgvector, pg_trgm, pgjwt, PostGIS install in the extensions schema and work', () => {
