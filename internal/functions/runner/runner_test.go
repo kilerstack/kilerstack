@@ -119,3 +119,16 @@ func TestLoadConfigMinimums(t *testing.T) {
 		t.Fatal("rss cap must be above the heap limit")
 	}
 }
+
+func TestIsNotFound(t *testing.T) {
+	for line, want := range map[string]bool{
+		`Import 'file:///f/p/deno.json' failed, not found.`:             true,
+		`[fnd-boot-error] Module not found "file:///x/_shared/cors.ts"`: true,
+		`error: No such file or directory (os error 2)`:                 true,
+		`SyntaxError: Unexpected token ';'`:                             false,
+	} {
+		if got := isNotFound([]string{line}); got != want {
+			t.Errorf("isNotFound(%q) = %v, want %v", line, got, want)
+		}
+	}
+}

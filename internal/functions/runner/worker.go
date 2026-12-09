@@ -236,7 +236,8 @@ func (w *worker) start(env map[string]string, dir, entry string) {
 func isNotFound(lines []string) bool {
 	for _, l := range lines {
 		ll := strings.ToLower(l)
-		if strings.Contains(ll, "module not found") || strings.Contains(ll, "no such file") ||
+		// e.g. "Module not found ...", "Import '...deno.json' failed, not found."
+		if strings.Contains(ll, "not found") || strings.Contains(ll, "no such file") ||
 			strings.Contains(ll, "notfound") || strings.Contains(ll, "enoent") {
 			return true
 		}
