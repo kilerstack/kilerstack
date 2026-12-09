@@ -38,6 +38,15 @@ function captureServe(...args) {
 }
 Object.defineProperty(Deno, 'serve', { value: captureServe, configurable: true, writable: true })
 
+// Supabase functions use EdgeRuntime.waitUntil(promise) for work after the response.
+// The process lives on after the response (it stops after the idle time), so the
+// promise runs on; this only keeps its errors out of the crash path.
+globalThis.EdgeRuntime = {
+  waitUntil(p) {
+    Promise.resolve(p).catch((e) => console.error('waitUntil:', e?.stack ?? e))
+  },
+}
+
 // A stray rejection or timer error must not kill the worker (the supervisor
 // restarts it, but in-flight requests would fail).
 globalThis.addEventListener('unhandledrejection', (e) => {
