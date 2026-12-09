@@ -82,7 +82,7 @@ kilerstack checks that each schema exists. A bad value is refused and the old on
 
 ## Known differences
 
-- No rate limit on password sign-in (cloud: 30 per 5 minutes per IP). Put a limit in front (Caddy) if the endpoint is public.
+- Sign-in, OTP and mail endpoints are rate limited per IP and project (30 or 10 per minute, anon key only). The count is per IP, not per account.
 - Realtime: the first seconds after a cold tenant subscribes can miss rows. Subscribe early, or retry the first read.
 - Storage image transforms (`render/image`) answer 501.
 - All projects share Postgres roles. Isolation rests on the JWT secret and the gateway. It does not hold against hostile tenants. kilerstack is for your own projects, not for untrusted tenants.

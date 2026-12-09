@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/kilerstack/kilerstack/discussions
+    about: Ask questions and share ideas in Discussions.
+  - name: Security problem
+    url: https://github.com/kilerstack/kilerstack/security/advisories/new
+    about: Report it privately, not as an issue.

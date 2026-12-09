@@ -1,0 +1,29 @@
+name: Bug report
+description: Something does not work as described.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Steps to reproduce, what you expected and what you got. Include the supabase-js call if it is a compatibility bug.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: kilerstack commit
+      placeholder: "git rev-parse --short HEAD"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS, architecture and Docker version
+      placeholder: "Debian 13 arm64, Docker 28"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Panel > Logs or `journalctl -u kilerstack`. Remove keys, passwords and personal data first.
+      render: text

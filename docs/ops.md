@@ -103,5 +103,5 @@ cd e2e && node --test --test-concurrency=1 ops.test.mjs
 scripts/instance-clean.sh op
 ```
 
-`ops.test.mjs` needs the sibling projects (recallly, orbit, sayitup) under `APPS_DIR` (default `/Users/burakhan/www/growly`).
+Some `ops.test.mjs` cases need real app migrations under `APPS_DIR`. Without it they are skipped.
 It starts a fake cloud (`ks-<instance>-cloud-db`, `ks-<instance>-cloud-auth`) and removes it at the end.

@@ -65,3 +65,8 @@ Moving a project from Supabase cloud: [`docs/migrate-from-supabase.md`](docs/mig
 Backups, `db push`, `db import`: [`docs/ops.md`](docs/ops.md).
 Running it on a server: [`docs/deploy.md`](docs/deploy.md).
 Developer guide, instance and port rules: [`docs/dev.md`](docs/dev.md).
+
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+Security problems: [SECURITY.md](SECURITY.md). Documentation site: https://kilerstack.github.io
