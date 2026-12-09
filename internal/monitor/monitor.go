@@ -12,7 +12,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -23,6 +22,7 @@ import (
 	"github.com/kilerstack/kilerstack/internal/app"
 	"github.com/kilerstack/kilerstack/internal/config"
 	"github.com/kilerstack/kilerstack/internal/logbuf"
+	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
 
@@ -44,7 +44,7 @@ type svc struct{ a *app.App }
 
 // containerStates returns name -> state for every container of the instance.
 func (s *svc) containerStates(ctx context.Context) (map[string]string, error) {
-	out, err := s.a.Manager.Docker.Run(ctx, "ps", "-a", "--filter", "label=kilerstack.instance="+s.a.Cfg.Instance,
+	out, err := s.a.Manager.Docker.Run(ctx, "ps", "-a", "--filter", "label="+names.Current().Label("instance")+"="+s.a.Cfg.Instance,
 		"--format", "{{.Names}}\t{{.State}}")
 	if err != nil {
 		return nil, err
@@ -292,7 +292,7 @@ func (s *svc) logs(w http.ResponseWriter, r *http.Request) {
 	container := ""
 	switch service {
 	case "kilerstack":
-		container = "kilerstack"
+		container = names.Current().Product
 		text = logbuf.Default.String(fetch)
 	default:
 		cfg := s.a.Cfg
@@ -363,7 +363,7 @@ func (s *svc) instance(w http.ResponseWriter, r *http.Request) {
 		mode = "host"
 	}
 	src := "generated, stored in the data directory"
-	if os.Getenv("KILERSTACK_ADMIN_PASSWORD") != "" {
+	if names.Getenv("KILERSTACK_ADMIN_PASSWORD") != "" {
 		src = "env"
 	}
 	admin.WriteJSON(w, http.StatusOK, map[string]any{

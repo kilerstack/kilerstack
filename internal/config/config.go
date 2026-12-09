@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/kilerstack/kilerstack/internal/names"
 )
 
 // Pinned container images. Change them only together with an e2e run.
@@ -52,15 +54,18 @@ type Config struct {
 // Load reads the environment and fills defaults. Secrets that are not set are
 // generated once and stored under DataDir (mode 0600).
 func Load() (*Config, error) {
+	if err := names.Check(); err != nil {
+		return nil, err
+	}
 	c := &Config{
 		Instance:      env("KILERSTACK_INSTANCE", "dev"),
-		BaseDomain:    strings.TrimSpace(os.Getenv("KILERSTACK_BASE_DOMAIN")),
-		PublicURL:     strings.TrimRight(os.Getenv("KILERSTACK_PUBLIC_URL"), "/"),
+		BaseDomain:    strings.TrimSpace(names.Getenv("KILERSTACK_BASE_DOMAIN")),
+		PublicURL:     strings.TrimRight(names.Getenv("KILERSTACK_PUBLIC_URL"), "/"),
 		URLScheme:     env("KILERSTACK_URL_SCHEME", "https"),
-		AdminPassword: os.Getenv("KILERSTACK_ADMIN_PASSWORD"),
-		DBPassword:    os.Getenv("KILERSTACK_DB_PASSWORD"),
+		AdminPassword: names.Getenv("KILERSTACK_ADMIN_PASSWORD"),
+		DBPassword:    names.Getenv("KILERSTACK_DB_PASSWORD"),
 		SharedBuffers: env("KILERSTACK_SHARED_BUFFERS", "256MB"),
-		InternalURL:   strings.TrimRight(os.Getenv("KILERSTACK_INTERNAL_URL"), "/"),
+		InternalURL:   strings.TrimRight(names.Getenv("KILERSTACK_INTERNAL_URL"), "/"),
 		DockerBin:     env("KILERSTACK_DOCKER", "docker"),
 	}
 	if !instanceRe.MatchString(c.Instance) {
@@ -74,7 +79,7 @@ func Load() (*Config, error) {
 	if c.PortEnd-c.PortStart < 20 {
 		return nil, fmt.Errorf("KILERSTACK_PORT_RANGE needs at least 20 ports")
 	}
-	c.DataDir = os.Getenv("KILERSTACK_DATA_DIR")
+	c.DataDir = names.Getenv("KILERSTACK_DATA_DIR")
 	if c.DataDir == "" {
 		c.DataDir = filepath.Join("data", c.Instance)
 	}
@@ -109,8 +114,9 @@ func (c *Config) EnsureSecrets() error {
 }
 
 // Name builds a resource name: ks-<instance>-<parts...>.
+// The prefix is "gb" when KILERSTACK_LEGACY_NAMES=growbase (see package names).
 func (c *Config) Name(parts ...string) string {
-	return strings.Join(append([]string{"ks", c.Instance}, parts...), "-")
+	return names.Current().Resource(c.Instance, parts...)
 }
 
 // Network is the Docker network of this instance.
@@ -172,7 +178,7 @@ func (c *Config) HostDSN(db string) string {
 		User:     url.UserPassword("supabase_admin", c.DBPassword),
 		Host:     net.JoinHostPort("127.0.0.1", strconv.Itoa(c.DBPort())),
 		Path:     "/" + db,
-		RawQuery: "sslmode=disable&application_name=kilerstack",
+		RawQuery: "sslmode=disable&application_name=" + names.Current().AppName,
 	}
 	return u.String()
 }
@@ -189,7 +195,7 @@ func (c *Config) ContainerDSN(role, db string) string {
 }
 
 func env(k, def string) string {
-	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+	if v := strings.TrimSpace(names.Getenv(k)); v != "" {
 		return v
 	}
 	return def

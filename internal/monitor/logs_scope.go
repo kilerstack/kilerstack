@@ -11,7 +11,7 @@ var (
 	// the "user@db " part of the Postgres line prefix
 	pgSessionRe = regexp.MustCompile(`\[\d+\] (\S+)@(\S+) (?:LOG|ERROR|WARNING|FATAL|PANIC|NOTICE|INFO|DEBUG\d?|STATEMENT|DETAIL|HINT|CONTEXT):`)
 	// a project ref (20 letters) after ref=, p_, /p/ or in a container name
-	refMentionRe = regexp.MustCompile(`(?:\bref=|\bp_|/p/|\bks-[a-z0-9]{1,16}-)([a-z]{20})\b`)
+	refMentionRe = regexp.MustCompile(`(?:\bref=|\bp_|/p/|\b(?:ks|gb)-[a-z0-9]{1,16}-)([a-z]{20})\b`)
 )
 
 // scoper decides, line by line in time order, whether a line may be shown for ref.

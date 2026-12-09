@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kilerstack/kilerstack/internal/migrate"
+	"github.com/kilerstack/kilerstack/internal/names"
 )
 
 const dbUsage = `  kilerstack db push <ref> <dir|file>... [--dry-run] [--json]
@@ -156,7 +157,7 @@ func runImport(args []string) error {
 		return errors.New("usage: kilerstack db import <ref> [<postgres-url>] [--dry-run] [--clean]  (url may come from KILERSTACK_SOURCE_DB_URL)")
 	}
 	ref := pos[0]
-	src := os.Getenv("KILERSTACK_SOURCE_DB_URL")
+	src := names.Getenv("KILERSTACK_SOURCE_DB_URL")
 	if len(pos) == 2 {
 		src = pos[1]
 	}

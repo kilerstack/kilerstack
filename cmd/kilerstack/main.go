@@ -20,6 +20,7 @@ import (
 	"github.com/kilerstack/kilerstack/internal/config"
 	_ "github.com/kilerstack/kilerstack/internal/features"
 	"github.com/kilerstack/kilerstack/internal/logbuf"
+	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/project"
 	"github.com/kilerstack/kilerstack/internal/server"
 )
@@ -79,7 +80,7 @@ func run(args []string) error {
 
 func logger() *slog.Logger {
 	lvl := slog.LevelInfo
-	if os.Getenv("KILERSTACK_LOG") == "debug" {
+	if names.Getenv("KILERSTACK_LOG") == "debug" {
 		lvl = slog.LevelDebug
 	}
 	return slog.New(slog.NewTextHandler(logbuf.Writer(), &slog.HandlerOptions{Level: lvl}))
@@ -207,7 +208,7 @@ func cmdProject(args []string) error {
 	case "create":
 		secret := *secretFlag
 		if secret == "" {
-			secret = os.Getenv("KILERSTACK_JWT_SECRET")
+			secret = names.Getenv("KILERSTACK_JWT_SECRET")
 		}
 		p, err := a.Manager.Create(ctx, project.CreateOptions{Name: pos[0], Ref: *ref, JWTSecret: secret, ConfirmEmail: *confirm,
 			SiteURL: *siteURL, RedirectURLs: *redirectURL})

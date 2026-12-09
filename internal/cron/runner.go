@@ -15,10 +15,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kilerstack/kilerstack/internal/config"
+	"github.com/kilerstack/kilerstack/internal/names"
 )
 
+// notifyChannel is "kilerstack_cron" ("growbase_cron" with legacy names).
+var notifyChannel = names.Current().CronChannel
+
 const (
-	notifyChannel    = "kilerstack_cron"
 	maxConcurrent    = 8                // jobs running at once per project
 	reloadEvery      = 30 * time.Second // full reload of cron.job even without a notification
 	cleanEvery       = 10 * time.Minute
@@ -163,7 +166,7 @@ func (r *runner) session(ctx context.Context) error {
 
 	// One kilerstack process per project runs the jobs. The lock lives as long as this connection.
 	var got bool
-	if err := conn.QueryRow(ctx, `select pg_try_advisory_lock(hashtext('kilerstack_cron'))`).Scan(&got); err != nil {
+	if err := conn.QueryRow(ctx, `select pg_try_advisory_lock(hashtext($1))`, names.Current().CronLock).Scan(&got); err != nil {
 		return err
 	}
 	if !got {
@@ -433,7 +436,7 @@ func (r *runner) dial(ctx context.Context, role string) (*pgx.Conn, error) {
 	}
 	u.User = url.UserPassword(role, r.cfg.DBPassword)
 	q := u.Query()
-	q.Set("application_name", "kilerstack_cron")
+	q.Set("application_name", names.Current().CronAppName)
 	u.RawQuery = q.Encode()
 	cc, err := pgx.ParseConfig(u.String())
 	if err != nil {

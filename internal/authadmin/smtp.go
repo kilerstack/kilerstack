@@ -7,12 +7,12 @@ import (
 	"net/http"
 	"net/smtp"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/kilerstack/kilerstack/internal/admin"
+	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
 
@@ -151,19 +151,19 @@ func SendTestMail(host string, port int, user, pass, from, fromName, to, project
 // A local development instance may (a mail catcher on 127.0.0.1 is normal there). A production
 // instance may not, unless KILERSTACK_SMTP_ALLOW_PRIVATE=1 says so.
 func allowPrivateSMTP() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("KILERSTACK_SMTP_ALLOW_PRIVATE"))) {
+	switch strings.ToLower(strings.TrimSpace(names.Getenv("KILERSTACK_SMTP_ALLOW_PRIVATE"))) {
 	case "1", "true", "yes":
 		return true
 	case "0", "false", "no":
 		return false
 	}
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("KILERSTACK_ENV"))) {
+	switch strings.ToLower(strings.TrimSpace(names.Getenv("KILERSTACK_ENV"))) {
 	case "production", "prod":
 		return false
 	case "local", "dev", "development":
 		return true
 	}
-	if u, err := url.Parse(os.Getenv("KILERSTACK_PUBLIC_URL")); err == nil && u.Scheme == "https" {
+	if u, err := url.Parse(names.Getenv("KILERSTACK_PUBLIC_URL")); err == nil && u.Scheme == "https" {
 		return false
 	}
 	return true

@@ -13,6 +13,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/kilerstack/kilerstack/internal/config"
+	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/pg"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
@@ -48,7 +49,7 @@ var svc = &service{
 func apiToken(cfg *config.Config) (string, error) {
 	now := time.Now()
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"iss": "kilerstack",
+		"iss": names.Current().RealtimeIssuer,
 		"iat": now.Unix(),
 		"exp": now.Add(5 * time.Minute).Unix(),
 	}).SignedString([]byte(apiSecret(cfg)))

@@ -13,6 +13,7 @@ import (
 
 	"github.com/kilerstack/kilerstack/internal/config"
 	"github.com/kilerstack/kilerstack/internal/dockerx"
+	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/pg"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
@@ -62,9 +63,9 @@ func containerSpec(cfg *config.Config) dockerx.Spec {
 		Env:     env,
 		Ports:   ports,
 		Labels: map[string]string{
-			"kilerstack.instance": cfg.Instance,
-			"kilerstack.role":     "realtime",
-			"kilerstack.cfg":      hex.EncodeToString(h.Sum(nil)[:8]),
+			names.Current().Label("instance"): cfg.Instance,
+			names.Current().Label("role"):     "realtime",
+			names.Current().Label("cfg"):      hex.EncodeToString(h.Sum(nil)[:8]),
 		},
 	}
 }
@@ -81,7 +82,7 @@ func (s *service) ensureRuntime(ctx context.Context, m *project.Manager) error {
 	if err != nil {
 		return err
 	}
-	if info != nil && info.Labels["kilerstack.cfg"] != spec.Labels["kilerstack.cfg"] {
+	if info != nil && info.Labels[names.Current().Label("cfg")] != spec.Labels[names.Current().Label("cfg")] {
 		m.Log.Info("realtime settings changed; recreating container")
 		if err := m.Docker.Remove(ctx, spec.Name); err != nil {
 			return err

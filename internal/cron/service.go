@@ -23,13 +23,13 @@ import (
 	"context"
 	_ "embed"
 	"net/http"
-	"os"
 	"sync"
 	"time"
 
 	"github.com/kilerstack/kilerstack/internal/admin"
 	"github.com/kilerstack/kilerstack/internal/app"
 	"github.com/kilerstack/kilerstack/internal/dbschema"
+	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
 
@@ -73,7 +73,7 @@ func (s *service) activate(a *app.App) {
 	s.app = a
 	s.ctx = context.Background()
 	s.timeout = DefaultJobTimeout
-	if d, err := time.ParseDuration(os.Getenv("KILERSTACK_CRON_JOB_TIMEOUT")); err == nil && d >= time.Second {
+	if d, err := time.ParseDuration(names.Getenv("KILERSTACK_CRON_JOB_TIMEOUT")); err == nil && d >= time.Second {
 		s.timeout = d
 	}
 	s.mu.Unlock()

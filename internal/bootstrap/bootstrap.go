@@ -21,14 +21,19 @@ import (
 	"github.com/kilerstack/kilerstack/internal/config"
 	"github.com/kilerstack/kilerstack/internal/dbschema"
 	"github.com/kilerstack/kilerstack/internal/dockerx"
+	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/pg"
 )
 
-const (
-	MetaDB     = "kilerstack"
-	TemplateDB = "kilerstack_template"
-	sourceDB   = "postgres" // the image creates the Supabase base schema here
+// MetaDB and TemplateDB come from package names: "kilerstack" and
+// "kilerstack_template", or "growbase" and "growbase_template" with
+// KILERSTACK_LEGACY_NAMES=growbase.
+var (
+	MetaDB     = names.Current().MetaDB
+	TemplateDB = names.Current().TemplateDB
 )
+
+const sourceDB = "postgres" // the image creates the Supabase base schema here
 
 //go:embed sql/0000_core_meta.sql
 var coreMetaSQL string
@@ -146,9 +151,9 @@ func (c *Cluster) postgresSpec() dockerx.Spec {
 		// ALTER USER ... PASSWORD, and the server must not log that statement.
 		Env: map[string]string{"POSTGRES_PASSWORD": cfg.DBPassword, "PGOPTIONS": "-c log_statement=none -c log_min_error_statement=panic"},
 		Labels: map[string]string{
-			"kilerstack.instance": cfg.Instance,
-			"kilerstack.role":     "db",
-			"kilerstack.cfg":      hex.EncodeToString(h[:8]),
+			names.Current().Label("instance"): cfg.Instance,
+			names.Current().Label("role"):     "db",
+			names.Current().Label("cfg"):      hex.EncodeToString(h[:8]),
 		},
 		Ports:   ports,
 		Volumes: []string{cfg.Name("pgdata") + ":/var/lib/postgresql/data"},
@@ -163,7 +168,7 @@ func (c *Cluster) ensurePostgres(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if info != nil && info.Labels["kilerstack.cfg"] != spec.Labels["kilerstack.cfg"] {
+	if info != nil && info.Labels[names.Current().Label("cfg")] != spec.Labels[names.Current().Label("cfg")] {
 		c.Log.Info("postgres settings changed; recreating container (data is kept)")
 		if err := c.Docker.Remove(ctx, spec.Name); err != nil {
 			return err

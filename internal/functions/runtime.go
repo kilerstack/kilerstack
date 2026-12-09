@@ -17,6 +17,7 @@ import (
 	"github.com/kilerstack/kilerstack/edge"
 	"github.com/kilerstack/kilerstack/internal/config"
 	"github.com/kilerstack/kilerstack/internal/dockerx"
+	"github.com/kilerstack/kilerstack/internal/names"
 )
 
 // limits are the resource limits of the runtime. Environment variables
@@ -32,7 +33,7 @@ type limits struct {
 
 func loadLimits() limits {
 	num := func(k string, def int) int {
-		if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(k))); err == nil && n >= 0 {
+		if n, err := strconv.Atoi(strings.TrimSpace(names.Getenv(k))); err == nil && n >= 0 {
 			return n
 		}
 		return def
@@ -43,7 +44,7 @@ func loadLimits() limits {
 		CPUSoftMS:      num("KILERSTACK_FN_CPU_SOFT_MS", 0),
 		CPUHardMS:      num("KILERSTACK_FN_CPU_HARD_MS", 0),
 		MaxParallelism: num("KILERSTACK_FN_MAX_PARALLELISM", 32),
-		ContainerMem:   strings.TrimSpace(os.Getenv("KILERSTACK_FN_CONTAINER_MEMORY")),
+		ContainerMem:   strings.TrimSpace(names.Getenv("KILERSTACK_FN_CONTAINER_MEMORY")),
 	}
 	if l.MemoryMB < 16 {
 		l.MemoryMB = 16
@@ -123,10 +124,10 @@ func (s *Service) spec(port int) dockerx.Spec {
 		Args:    args,
 		Extra:   extra,
 		Labels: map[string]string{
-			"kilerstack.instance": cfg.Instance,
-			"kilerstack.role":     "functions",
-			"kilerstack.port":     strconv.Itoa(port),
-			"kilerstack.cfg":      hex.EncodeToString(h.Sum(nil)[:8]),
+			names.Current().Label("instance"): cfg.Instance,
+			names.Current().Label("role"):     "functions",
+			names.Current().Label("port"):     strconv.Itoa(port),
+			names.Current().Label("cfg"):      hex.EncodeToString(h.Sum(nil)[:8]),
 		},
 	}
 }
@@ -164,7 +165,7 @@ func (s *Service) EnsureRuntime(ctx context.Context) error {
 	}
 	port := 0
 	if info != nil {
-		port, _ = strconv.Atoi(info.Labels["kilerstack.port"])
+		port, _ = strconv.Atoi(info.Labels[names.Current().Label("port")])
 	}
 	if port == 0 {
 		if port, err = s.pickPort(); err != nil {
@@ -172,7 +173,7 @@ func (s *Service) EnsureRuntime(ctx context.Context) error {
 		}
 	}
 	spec := s.spec(port)
-	if info != nil && info.Labels["kilerstack.cfg"] != spec.Labels["kilerstack.cfg"] {
+	if info != nil && info.Labels[names.Current().Label("cfg")] != spec.Labels[names.Current().Label("cfg")] {
 		s.m.Log.Info("functions runtime config changed; recreating", "name", name)
 		if err := d.Remove(ctx, name); err != nil {
 			return err

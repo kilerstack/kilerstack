@@ -18,23 +18,27 @@ import (
 	"fmt"
 
 	"github.com/kilerstack/kilerstack/internal/config"
+	"github.com/kilerstack/kilerstack/internal/names"
 )
 
 // Image is the pinned Realtime image. Change it only together with an e2e run.
 const Image = "public.ecr.aws/supabase/realtime:v2.181.0"
 
-const (
+var (
 	// MetaDB is Realtime's own database in the kilerstack cluster. It holds the
 	// tenant list. It is separate from the kilerstack meta DB and from projects.
-	MetaDB = "kilerstack_realtime"
+	MetaDB = names.Current().RealtimeMetaDB
+
+	// tenantHostSuffix is the Host the gateway sends: <ref>.<suffix>. Realtime
+	// takes the first label as the tenant's external id.
+	tenantHostSuffix = names.Current().RealtimeTenantSuffix
+)
+
+const (
 
 	// portOffset: the container publishes 127.0.0.1:<PortStart+portOffset>.
 	// Core uses +0 (gateway) and +1 (Postgres), projects start at +10.
 	portOffset = 4
-
-	// tenantHostSuffix is the Host the gateway sends: <ref>.<suffix>. Realtime
-	// takes the first label as the tenant's external id.
-	tenantHostSuffix = "realtime.kilerstack.internal"
 
 	// containerPort is the HTTP port inside the container.
 	containerPort = 4000
@@ -62,7 +66,7 @@ func slotName(ref string) string { return "gb_rt_" + ref }
 // changes it: kilerstack re-registers every tenant at start, so that is fine.
 func derive(cfg *config.Config, label string) string {
 	mac := hmac.New(sha256.New, []byte(cfg.DBPassword))
-	mac.Write([]byte("kilerstack/realtime/" + label))
+	mac.Write([]byte(names.Current().RealtimeSecretLabel + label))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 

@@ -25,6 +25,7 @@ import (
 	"github.com/kilerstack/kilerstack/internal/admin"
 	"github.com/kilerstack/kilerstack/internal/app"
 	"github.com/kilerstack/kilerstack/internal/logbuf"
+	"github.com/kilerstack/kilerstack/internal/names"
 )
 
 func init() {
@@ -206,7 +207,7 @@ func (s *svc) logEntries(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if service == "kilerstack" {
-		container = "kilerstack"
+		container = names.Current().Product
 		for _, l := range logbuf.Default.Tail(0) {
 			if !scope.keep(l) {
 				continue

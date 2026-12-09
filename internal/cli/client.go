@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/kilerstack/kilerstack/internal/config"
+	"github.com/kilerstack/kilerstack/internal/names"
 )
 
 // Client calls /api/admin/* of a kilerstack server.
@@ -36,8 +37,8 @@ type Client struct {
 
 // NewClient reads the environment.
 func NewClient() (*Client, error) {
-	c := &Client{hc: &http.Client{Timeout: 0}, token: strings.TrimSpace(os.Getenv("KILERSTACK_TOKEN"))}
-	c.Base = strings.TrimRight(strings.TrimSpace(os.Getenv("KILERSTACK_URL")), "/")
+	c := &Client{hc: &http.Client{Timeout: 0}, token: strings.TrimSpace(names.Getenv("KILERSTACK_TOKEN"))}
+	c.Base = strings.TrimRight(strings.TrimSpace(names.Getenv("KILERSTACK_URL")), "/")
 	var cfg *config.Config
 	if c.Base == "" || c.token == "" {
 		var err error
@@ -55,7 +56,7 @@ func NewClient() (*Client, error) {
 	if c.token != "" {
 		return c, nil
 	}
-	pw := os.Getenv("KILERSTACK_ADMIN_PASSWORD")
+	pw := names.Getenv("KILERSTACK_ADMIN_PASSWORD")
 	if pw == "" {
 		if b, err := os.ReadFile(filepath.Join(cfg.DataDir, ".admin_password")); err == nil {
 			pw = strings.TrimSpace(string(b))

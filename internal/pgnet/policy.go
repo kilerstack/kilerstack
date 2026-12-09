@@ -7,11 +7,11 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/kilerstack/kilerstack/internal/config"
+	"github.com/kilerstack/kilerstack/internal/names"
 )
 
 // ErrBlocked is returned when a destination is not allowed.
@@ -144,7 +144,7 @@ func NewPolicy(cfg *config.Config, ref, gatewayIP, extraAllow string) *Policy {
 
 // PolicyFromEnv is NewPolicy with KILERSTACK_NET_ALLOW from the environment.
 func PolicyFromEnv(cfg *config.Config, ref, gatewayIP string) *Policy {
-	return NewPolicy(cfg, ref, gatewayIP, os.Getenv("KILERSTACK_NET_ALLOW"))
+	return NewPolicy(cfg, ref, gatewayIP, names.Getenv("KILERSTACK_NET_ALLOW"))
 }
 
 func gatewayDialAddr(listen string) string {

@@ -27,6 +27,7 @@ import (
 	"github.com/kilerstack/kilerstack/internal/config"
 	"github.com/kilerstack/kilerstack/internal/dbschema"
 	"github.com/kilerstack/kilerstack/internal/dockerx"
+	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/pg"
 )
 
@@ -498,16 +499,16 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		}
 	}
 	// Orphans: labelled containers whose project is gone.
-	names, err := m.Docker.ListByLabel(ctx, "kilerstack.instance", m.Cfg.Instance)
+	orphans, err := m.Docker.ListByLabel(ctx, names.Current().Label("instance"), m.Cfg.Instance)
 	if err != nil {
 		errs = append(errs, err)
 	}
-	for _, name := range names {
+	for _, name := range orphans {
 		info, err := m.Docker.Inspect(ctx, name)
 		if err != nil || info == nil {
 			continue
 		}
-		ref := info.Labels["kilerstack.ref"]
+		ref := info.Labels[names.Current().Label("ref")]
 		if ref != "" && !known[ref] {
 			m.Log.Warn("removing orphan container", "name", name)
 			if err := m.Docker.Remove(ctx, name); err != nil {
@@ -540,7 +541,7 @@ func (m *Manager) ensureContainers(ctx context.Context, p *Project) error {
 		if err != nil {
 			return err
 		}
-		if info != nil && info.Labels["kilerstack.cfg"] != spec.Labels["kilerstack.cfg"] {
+		if info != nil && info.Labels[names.Current().Label("cfg")] != spec.Labels[names.Current().Label("cfg")] {
 			m.Log.Info("container config changed; recreating", "name", spec.Name)
 			if err := m.Docker.Remove(ctx, spec.Name); err != nil {
 				return err
@@ -667,10 +668,10 @@ func (m *Manager) spec(p *Project, role, image string, env map[string]string, ho
 		Ports:   ports,
 		Args:    args,
 		Labels: map[string]string{
-			"kilerstack.instance": m.Cfg.Instance,
-			"kilerstack.role":     role,
-			"kilerstack.ref":      p.Ref,
-			"kilerstack.cfg":      hex.EncodeToString(h.Sum(nil)[:8]),
+			names.Current().Label("instance"): m.Cfg.Instance,
+			names.Current().Label("role"):     role,
+			names.Current().Label("ref"):      p.Ref,
+			names.Current().Label("cfg"):      hex.EncodeToString(h.Sum(nil)[:8]),
 		},
 	}
 }
