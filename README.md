@@ -65,6 +65,7 @@ Moving a project from Supabase cloud: [`docs/migrate-from-supabase.md`](docs/mig
 Backups, `db push`, `db import`: [`docs/ops.md`](docs/ops.md).
 Running it on a server: [`docs/deploy.md`](docs/deploy.md).
 Developer guide, instance and port rules: [`docs/dev.md`](docs/dev.md).
+Running on data from the old name (growbase): `KILERSTACK_LEGACY_NAMES=growbase`, see [`docs/dev.md`](docs/dev.md#legacy-names-kilerstack_legacy_namesgrowbase).
 
 ## Contributing
 
