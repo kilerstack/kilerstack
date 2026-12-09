@@ -4,6 +4,8 @@
 FROM golang:1.27 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
+# go.mod replaces the auth module with the local fork; go needs its go.mod to resolve the graph.
+COPY third_party/auth/go.mod third_party/auth/go.sum ./third_party/auth/
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
