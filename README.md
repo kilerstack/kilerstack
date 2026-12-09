@@ -32,8 +32,19 @@ It is plain `html/template` and htmx, embedded in the binary. No Node build, no 
 
 ## Quick start
 
-Needs Go 1.27, Docker and these images (pinned in `internal/config`): `supabase/postgres`, `supabase/gotrue`,
-`supabase/postgrest`, `supabase/realtime`, `supabase/edge-runtime`.
+Needs Go 1.27 and Docker. By default kilerstack pulls these images (pinned in `internal/config`): `supabase/postgres`,
+`supabase/gotrue`, `postgrest/postgrest`, `supabase/realtime`, `supabase/edge-runtime`.
+
+Four of them have replacements that live in this repository. Each is off by default and chosen by one setting:
+
+| Setting | Replaces | What you get |
+|---|---|---|
+| `KILERSTACK_AUTH=builtin` | one GoTrue container per project | GoTrue (a fork in `third_party/auth`) runs inside the kilerstack process, about 3 MB per project |
+| `KILERSTACK_REALTIME=builtin` | the Elixir Realtime container | a Go server: lower memory and latency, no rows lost after `SUBSCRIBED` |
+| `KILERSTACK_FUNCTIONS=builtin` | the edge-runtime container | a Go supervisor with one Deno process per function, with memory, time and permission limits |
+| `KILERSTACK_POSTGRES_IMAGE` | `supabase/postgres` | `ghcr.io/kilerstack/postgres`, built from the official Postgres image (new instances only) |
+
+Details: [docs/dev.md](docs/dev.md), [docs/auth-builtin.md](docs/auth-builtin.md), `internal/realtime/README.md`, `internal/functions/README.md`.
 Edge Functions can run on plain Deno instead of `supabase/edge-runtime`: set `KILERSTACK_FUNCTIONS=builtin`
 (see [`internal/functions/README.md`](internal/functions/README.md)).
 
