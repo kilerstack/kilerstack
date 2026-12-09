@@ -96,7 +96,17 @@ Versions are the ones in the image built on 2026-12-09; the Supabase image (17.1
 - `postgres` cannot `create extension` for an extension that is not trusted (PostGIS, pgvector). A migration that does
   this through `kilerstack db push` or the SQL editor runs that statement as `supabase_admin` (the existing elevation rule).
 - JIT is on (`llvmjit` is in the image), as on Supabase.
-- Memory and size: see the report in the pull request.
+- Size and memory, measured on 2026-12-09 (arm64, one project, 150 s idle, PostgreSQL `shared_buffers=256MB`):
+
+  | | kilerstack image | Supabase image 17.12.0.006 |
+  |---|---|---|
+  | Image size on disk | 793 MB | 1,193 MB |
+  | Compressed (`docker save` + gzip) | 278 MB | 364 MB |
+  | Container memory, `docker stats` | 85 MiB | 119 MiB |
+  | cgroup `anon` memory | 16.6 MB | 20.0 MB |
+
+  The Supabase image preloads `pg_cron`, `pg_net`, `pgsodium`, `supabase_vault`, `pg_tle`, `plan_filter` and
+  `supautils`. kilerstack does not need them, and this image loads three libraries.
 
 ## Build and test
 
