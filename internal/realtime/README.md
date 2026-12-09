@@ -168,8 +168,11 @@ The schema install creates the roles `supabase_realtime_admin` and `dashboard_us
   (the container serves one project at a time). A payload over 7 kB or binary: the server reads the row.
 - **Private channels.** `realtime.authorize` (the Supabase function) probes the RLS policies of `realtime.messages` as the
   subscriber's role: read and write rights for `broadcast` and `presence`. The check runs at join and again at `access_token`.
-  The day partitions of `realtime.messages` exist before the first join (the container creates them on demand and
-  fails the first join of a new project).
+  The day partitions of `realtime.messages` (yesterday to three days ahead) are created when the first channel of a tenant
+  joins, again before a private check or a stored message, and every hour while the tenant is active. Partitions older than
+  three days are dropped. A project nobody connects to has none, so `pg_restore --clean` of a backup into a new project works
+  (restoring over existing partitions fails with "cannot drop inherited constraint"). The container creates them on demand and
+  fails the first private join of a new project.
 - **Settings** (Realtime > Settings): concurrent users, events and joins per second, channels per client, private only,
   presence enabled. They are read when the tenant registers and apply at once when saved.
 - **Memory** shown by `GET /api/admin/realtime` is the heap of the whole kilerstack process, because there is no container.
