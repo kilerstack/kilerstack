@@ -9,6 +9,7 @@
 // Each scenario returns what the clients received. Ids, times and refs are
 // normalised; everything else must be equal. A scenario that cannot work on
 // the container (a known gap of the Elixir server) says so in KNOWN_GAPS.
+import fs from 'node:fs'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createClient } from '@supabase/supabase-js'
@@ -29,13 +30,24 @@ let skipAll = false
 
 before(async () => { skipAll = !(await portFree()) })
 
+// RT_DIFF_REUSE=container reuses the saved result of the container run (faster while you work on the
+// built-in server). The file is local; delete it to run the container again.
+const cacheFile = (mode) => new URL(`./rt-diff-${mode}.json.local`, import.meta.url)
+
 async function phase(mode) {
+  if (process.env.RT_DIFF_REUSE === mode && fs.existsSync(cacheFile(mode))) {
+    results[mode] = JSON.parse(fs.readFileSync(cacheFile(mode), 'utf8'))
+    const srv = await startServer({ mustSpawn: true, env: { KILERSTACK_REALTIME: mode } })
+    try { if (!proj) proj = await createProject(srv, `e2e-rt-diff-${stamp}`) } finally { await srv.stop() }
+    return
+  }
   const srv = await startServer({ mustSpawn: true, env: { KILERSTACK_REALTIME: mode } })
   try {
     if (!proj) proj = await createProject(srv, `e2e-rt-diff-${stamp}`)
     const st = await srv.admin.request('GET', '/realtime')
     assert.equal(st.json.mode, mode, `server runs in ${mode} mode`)
-    results[mode] = await realtimeScenarios({ srv, proj, mode, stamp, createClient, psql, sleep, first: mode === 'container' })
+    results[mode] = await realtimeScenarios({ srv, proj, mode, stamp, createClient, psql, sleep, first: !fs.existsSync(cacheFile('container')) && mode === 'container' || process.env.RT_DIFF_REUSE === 'container' && mode === 'builtin' })
+    if (process.env.RT_DIFF_SAVE) fs.writeFileSync(cacheFile(mode), JSON.stringify(results[mode]))
   } finally {
     await srv.stop()
   }

@@ -205,10 +205,15 @@ func (s *svc) logEntries(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if service == "kilerstack" {
+	// The built-in Realtime server has no container: its lines are in the kilerstack log.
+	builtinRT := service == "realtime" && s.a.Cfg.RealtimeBuiltin()
+	if service == "kilerstack" || builtinRT {
 		container = "kilerstack"
 		for _, l := range logbuf.Default.Tail(0) {
 			if !scope.keep(l) {
+				continue
+			}
+			if builtinRT && !strings.Contains(l, "realtime") {
 				continue
 			}
 			l = RedactLine(l)

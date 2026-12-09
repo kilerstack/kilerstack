@@ -16,12 +16,19 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
     return c
   }
 
-  /** Replace ids and times so two runs compare equal. */
+  /** Replace ids and times so two runs compare equal. Keys are sorted: the order of JSON keys carries no meaning. */
+  const sortKeys = (v) => {
+    if (Array.isArray(v)) return v.map(sortKeys)
+    if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])]))
+    return v
+  }
   const norm = (v) => {
-    let s = JSON.stringify(v)
+    let s = JSON.stringify(sortKeys(v))
     for (const [id, label] of names) s = s.split(id).join(label)
     s = s.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')
     s = s.replace(/\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)/g, '<ts>')
+    s = s.replace(/expired \d+ seconds ago/g, 'expired N seconds ago')
+    s = s.replace(/x{200,}/g, (m) => `<x*${m.length}>`)
     return JSON.parse(s)
   }
 
@@ -400,11 +407,21 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'd_rls' }, (p) => got.push(`${p.new.id}:${p.new.owner}`)), { cdc: true })
     psql(proj.ref, `insert into public.d_rls values (100, '${A.id}', 'for A'), (101, '${B.id}', 'for B');`)
     await got.count(1)
+    const before = [...got.items]
     await c.realtime.setAuth(B.token)
+    // The Elixir server applies the new claims a moment later (it varies from run to run).
+    // Write rows of B until one arrives: from then on the subscription belongs to B.
+    let switched = false
+    for (let i = 0; i < 30 && !switched; i++) {
+      psql(proj.ref, `insert into public.d_rls values (${200 + i}, '${B.id}', 'probe B');`)
+      try { await got.until((x) => x.startsWith(`${200 + i}:`), 700); switched = true } catch { /* not yet */ }
+    }
+    await sleep(500)
+    psql(proj.ref, `insert into public.d_rls values (300, '${A.id}', 'for A after'), (301, '${B.id}', 'for B after');`)
+    await got.until((x) => x.startsWith('301:'))
     await sleep(1500)
-    psql(proj.ref, `insert into public.d_rls values (102, '${A.id}', 'for A again'), (103, '${B.id}', 'for B again');`)
-    await sleep(2500)
-    out.cdcTokenRefresh = norm(got.items)
+    // Probes (ids 2xx) only tell when the switch happened; they are not part of the comparison.
+    out.cdcTokenRefresh = norm({ before, switched, after: got.items.slice(before.length).filter((x) => !x.startsWith('2')) })
     await c.removeChannel(ch)
   }
 

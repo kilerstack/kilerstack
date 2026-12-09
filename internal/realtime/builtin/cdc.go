@@ -62,10 +62,12 @@ type cdcWorker struct {
 	routesMu sync.RWMutex
 	routes   map[string]*pgBinding // subscription uuid -> binding
 
-	lastLSN  string
-	lastPoll time.Time
-	hot      int
-	cleaned  bool
+	lastLSN    string
+	lastPoll   time.Time
+	hot        int
+	cleaned    bool
+	failures   int       // consecutive poll errors from Postgres
+	pauseUntil time.Time // no poll before this time after an error
 }
 
 func newCDC(t *Tenant) *cdcWorker {
@@ -266,6 +268,9 @@ func (w *cdcWorker) cleanup(conn *pgx.Conn) {
 
 // tick looks at the WAL position and reads the slot when it moved.
 func (w *cdcWorker) tick(conn *pgx.Conn) error {
+	if time.Now().Before(w.pauseUntil) {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(w.ctx, 60*time.Second)
 	defer cancel()
 	var lsn string
@@ -287,6 +292,7 @@ func (w *cdcWorker) tick(conn *pgx.Conn) error {
 		if err != nil {
 			return err
 		}
+		w.failures = 0
 		if n < pollBatch {
 			return nil
 		}

@@ -388,6 +388,7 @@ func (ch *Channel) onAccessToken(m *inMsg) {
 			ch.pol.Store(&pol)
 		}
 	}
+	// Row level security of postgres_changes runs with the new claims from now on.
 	if len(ch.bindings) > 0 {
 		ch.t.updateClaimsPG(ch, cl)
 	}
