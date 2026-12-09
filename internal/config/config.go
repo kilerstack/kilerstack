@@ -265,3 +265,33 @@ func storedSecret(path string) (string, error) {
 	}
 	return s, nil
 }
+
+// SMTPDefaults returns the shared mail server for every project that has none of its own
+// (KILERSTACK_SMTP_HOST, _PORT, _USER, _PASS, _ADMIN_EMAIL, _SENDER_NAME), as GOTRUE_SMTP_* settings.
+// It returns nil when no host or no sender address is set. A project's own SMTP settings win.
+func SMTPDefaults() map[string]string {
+	host := strings.TrimSpace(names.Getenv("KILERSTACK_SMTP_HOST"))
+	from := strings.TrimSpace(names.Getenv("KILERSTACK_SMTP_ADMIN_EMAIL"))
+	if host == "" || from == "" {
+		return nil
+	}
+	port := strings.TrimSpace(names.Getenv("KILERSTACK_SMTP_PORT"))
+	if port == "" {
+		port = "587"
+	}
+	m := map[string]string{
+		"GOTRUE_SMTP_HOST":        host,
+		"GOTRUE_SMTP_PORT":        port,
+		"GOTRUE_SMTP_ADMIN_EMAIL": from,
+	}
+	if v := names.Getenv("KILERSTACK_SMTP_USER"); v != "" {
+		m["GOTRUE_SMTP_USER"] = v
+	}
+	if v := names.Getenv("KILERSTACK_SMTP_PASS"); v != "" {
+		m["GOTRUE_SMTP_PASS"] = v
+	}
+	if v := strings.TrimSpace(names.Getenv("KILERSTACK_SMTP_SENDER_NAME")); v != "" {
+		m["GOTRUE_SMTP_SENDER_NAME"] = v
+	}
+	return m
+}

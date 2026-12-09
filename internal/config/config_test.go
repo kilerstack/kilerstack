@@ -95,3 +95,26 @@ func TestRealtimeMode(t *testing.T) {
 		t.Error("an unknown mode must be refused")
 	}
 }
+
+func TestSMTPDefaults(t *testing.T) {
+	for _, k := range []string{"HOST", "PORT", "USER", "PASS", "ADMIN_EMAIL", "SENDER_NAME"} {
+		t.Setenv("KILERSTACK_SMTP_"+k, "")
+	}
+	if SMTPDefaults() != nil {
+		t.Fatal("nothing set: no default")
+	}
+	t.Setenv("KILERSTACK_SMTP_HOST", "smtp.example.com")
+	if SMTPDefaults() != nil {
+		t.Fatal("a host with no sender address must not turn the default on")
+	}
+	t.Setenv("KILERSTACK_SMTP_ADMIN_EMAIL", "noreply@example.com")
+	t.Setenv("KILERSTACK_SMTP_PASS", "secret")
+	m := SMTPDefaults()
+	if m["GOTRUE_SMTP_HOST"] != "smtp.example.com" || m["GOTRUE_SMTP_PORT"] != "587" || m["GOTRUE_SMTP_PASS"] != "secret" ||
+		m["GOTRUE_SMTP_ADMIN_EMAIL"] != "noreply@example.com" {
+		t.Fatalf("got %v", m)
+	}
+	if _, ok := m["GOTRUE_SMTP_USER"]; ok {
+		t.Fatal("empty user must stay unset")
+	}
+}

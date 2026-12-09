@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kilerstack/kilerstack/internal/config"
 )
 
 // Emails: template list, template editor (source and preview) and SMTP settings.
@@ -28,6 +30,7 @@ type emailsView struct {
 	Ref     string
 	Tab     string // templates or smtp
 	HasSMTP bool
+	Shared  bool // no SMTP of its own, but the server provides a shared one
 	Rows    []tplRow
 	Notify  *cardView
 	// editor
@@ -72,6 +75,9 @@ func (p *Panel) authTemplatesPage(c *Ctx) {
 		env = envMap{}
 	}
 	d.HasSMTP = env.has("GOTRUE_SMTP_HOST")
+	if !d.HasSMTP && config.SMTPDefaults() != nil {
+		d.HasSMTP, d.Shared = true, true
+	}
 	d.Notify = cNotify.view(c.Proj.Ref, env)
 	var out struct {
 		Templates []struct {
@@ -271,6 +277,9 @@ func (p *Panel) authSMTPPage(c *Ctx) {
 	d.SMTP = &smtpForm{Port: "587", Errors: map[string]string{}}
 	if env != nil {
 		d.HasSMTP = env.has("GOTRUE_SMTP_HOST")
+		if !d.HasSMTP && config.SMTPDefaults() != nil {
+			d.Shared = true // mails go through the server's shared mail server
+		}
 		d.SMTP = &smtpForm{Enabled: d.HasSMTP, Host: env.val("GOTRUE_SMTP_HOST"), Port: env.val("GOTRUE_SMTP_PORT"), User: env.val("GOTRUE_SMTP_USER"),
 			Email: env.val("GOTRUE_SMTP_ADMIN_EMAIL"), Name: env.val("GOTRUE_SMTP_SENDER_NAME"), HasPass: env.has("GOTRUE_SMTP_PASS"), Errors: map[string]string{}}
 		if d.SMTP.Port == "" {

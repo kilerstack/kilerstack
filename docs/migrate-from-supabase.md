@@ -51,7 +51,8 @@ Set secrets in the panel (Functions > Secrets) or with `PUT /api/admin/projects/
 
 ## 5. SMTP (required for password reset)
 
-Without SMTP, `resetPasswordForEmail` answers 200 and sends nothing. Set host, port, user, password and sender in the panel (Auth > SMTP),
+Set one shared mail server for the whole installation with `KILERSTACK_SMTP_HOST`, `_PORT`, `_USER`, `_PASS`, `_ADMIN_EMAIL` and
+`_SENDER_NAME`: every project without its own SMTP uses it, and a project's own settings (below) win. Without any SMTP, `resetPasswordForEmail` answers 200 and sends nothing. Set host, port, user, password and sender in the panel (Auth > SMTP),
 then use "Send test email". The test runs on the kilerstack server, not inside the auth container.
 New projects auto-confirm e-mail addresses. Turn that off in Auth > Settings after SMTP works, or create with `--confirm-email`.
 

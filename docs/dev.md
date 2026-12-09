@@ -54,6 +54,8 @@ Several agents or developers share one machine and one Docker daemon. Each works
 | `KILERSTACK_INTERNAL_URL` | how containers reach kilerstack | `host.docker.internal:<port>` on macOS, bridge IP on Linux |
 | `KILERSTACK_LEGACY_NAMES` | `growbase`: use the names of the code base before the rename (see below) | empty |
 | `KILERSTACK_POSTGRES_IMAGE` | Postgres image; applies when the instance is created (see below) | pinned `ghcr.io/supabase/postgres` tag in `internal/config` |
+| `KILERSTACK_SMTP_HOST`, `_PORT`, `_USER`, `_PASS`, `_ADMIN_EMAIL`, `_SENDER_NAME` | shared mail server for every project that has no SMTP of its own (host and `_ADMIN_EMAIL` are required) | unset |
+| `KILERSTACK_BACKUP_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`, `_REGION`, `_PREFIX` | off-server copies of backups to an S3-compatible bucket (see `docs/ops.md`) | unset |
 | `KILERSTACK_FUNCTIONS` | Edge Functions runtime: `container` (shared edge-runtime) or `builtin` (Deno under the kilerstack supervisor) | `container` |
 | `KILERSTACK_FUNCTIONS_IMAGE` | image of the builtin runtime (a local build or a mirror) | pinned `ghcr.io/kilerstack/functions` tag |
 | `KILERSTACK_REALTIME` | `container` (shared Supabase Realtime container) or `builtin` (Go server in this process, [details](../internal/realtime/README.md)) | `container` |

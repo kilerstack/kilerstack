@@ -10,7 +10,7 @@
 {{end}}{{end}}
 
 {{define "tpl-list"}}
-{{if not .HasSMTP}}<div class="banner warn"><b>No SMTP server is set.</b>Sign-up, invite and recovery e-mails are not sent until you set one. <a href="/projects/{{.Ref}}/auth/templates?tab=smtp">Set up SMTP</a></div>{{end}}
+{{if and (not .HasSMTP) (not .Shared)}}<div class="banner warn"><b>No SMTP server is set.</b>Sign-up, invite and recovery e-mails are not sent until you set one. <a href="/projects/{{.Ref}}/auth/templates?tab=smtp">Set up SMTP</a></div>{{end}}
 <h2 class="sec-title first">Authentication</h2>
 <p class="sec-desc">Edit the subject and the body of the messages that auth sends. Auth fetches a changed template from kilerstack, so saving restarts auth.</p>
 <div class="cardx hooks">{{$ref := .Ref}}
@@ -45,7 +45,7 @@
 
 {{/* ---- SMTP ---- */}}
 {{define "smtp-pane"}}
-{{if not .HasSMTP}}<div class="banner warn"><b>No SMTP server is set.</b>Invites, confirmations and password resets cannot be sent.</div>{{end}}
+{{if .Shared}}<div class="banner info"><b>This project uses the shared mail server of this installation.</b>Set your own SMTP below to send from your own domain.</div>{{else if not .HasSMTP}}<div class="banner warn"><b>No SMTP server is set.</b>Invites, confirmations and password resets cannot be sent.</div>{{end}}
 {{template "smtp-card" (dict "F" .SMTP "Ref" .Ref)}}
 <h2 class="sec-title">Send test email</h2>
 <form id="smtp-test" class="cardx" hx-post="/projects/{{.Ref}}/auth/smtp/test" hx-target="#smtp-test-result" hx-swap="outerHTML" hx-indicator="#smtp-test" hx-disabled-elt="find button[type=submit]">

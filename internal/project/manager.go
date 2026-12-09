@@ -700,6 +700,12 @@ func (m *Manager) authEnv(p *Project, extra map[string]string, inProcess bool) m
 		// which is the gateway for every user. "off" in project_env turns it off.
 		"GOTRUE_RATE_LIMIT_HEADER": "X-Forwarded-For",
 	}
+	// The server's shared mail server, under the project's own settings.
+	if _, own := extra["GOTRUE_SMTP_HOST"]; !own {
+		for k, v := range config.SMTPDefaults() {
+			env[k] = v
+		}
+	}
 	overlay(env, extra, ScopeAuth)
 	if env["GOTRUE_RATE_LIMIT_HEADER"] == "off" {
 		delete(env, "GOTRUE_RATE_LIMIT_HEADER")
