@@ -294,3 +294,17 @@ test('idle: builtin stops an idle function process and starts it again on demand
   }
   assert.equal((await call('envs')).status, 200, 'runs on demand')
 })
+
+test('EdgeRuntime.waitUntil: the answer comes at once, the background work finishes afterwards', async () => {
+  const m = `bg${stamp}`
+  const t0 = Date.now()
+  const res = await call('bg', { path: `?m=${m}` })
+  assert.equal(res.status, 202)
+  assert.ok(Date.now() - t0 < 350, `answered after ${Date.now() - t0} ms, before the 400 ms task`)
+  let logs = ''
+  for (let i = 0; i < 20 && !logs.includes(`e2e-bg-line ${m}`); i++) {
+    await sleep(300)
+    logs = await runtimeLogs()
+  }
+  assert.ok(logs.includes(`e2e-bg-line ${m}`), 'background task ran')
+})
