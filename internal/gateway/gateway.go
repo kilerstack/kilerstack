@@ -44,7 +44,18 @@ func New(a *app.App) (*Gateway, error) {
 	px := newProxy()
 	g.routes = append(g.routes,
 		route{prefix: "/rest/v1", h: px.service("/rest/v1", func(p *project.Project) string { return p.RestURL() })},
-		route{prefix: "/auth/v1", h: px.service("/auth/v1", func(p *project.Project) string { return p.AuthURL() }),
+		route{prefix: "/auth/v1", h: px.serviceWith("/auth/v1", func(p *project.Project) string { return p.AuthURL() },
+			func(r *http.Request, p *project.Project) (http.Handler, error) {
+				// builtin mode: GoTrue runs in this process
+				if p.AuthMode != project.AuthBuiltin {
+					return nil, nil
+				}
+				rt := a.Manager.AuthRuntime()
+				if rt == nil {
+					return nil, errors.New("builtin auth is not available in this build")
+				}
+				return rt.Handler(r.Context(), p)
+			}),
 			skip: authNeedsNoAPIKey},
 	)
 	for _, r := range Registrations() {

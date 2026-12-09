@@ -114,6 +114,21 @@ export async function createProject(srv, name, extra = {}) {
   }
 }
 
+/**
+ * The GOTRUE_* settings of a project's auth service, as `KEY=value` lines (what `env` prints in a
+ * container). Container mode reads the container. Builtin mode (GoTrue inside the server) has no
+ * container, so the admin API gives the same settings, with secrets blanked.
+ */
+export async function authEnvText(srv, ref) {
+  const d = await srv.admin.request('GET', `/projects/${ref}`)
+  if (d.json?.auth_mode === 'builtin') {
+    const r = await srv.admin.request('GET', `/projects/${ref}/auth-env`)
+    if (r.status !== 200) throw new Error(`auth-env: ${r.status} ${r.text}`)
+    return Object.entries(r.json.env).map(([k, v]) => `${k}=${v}`).join('\n') + '\n'
+  }
+  return execFileSync('docker', ['exec', `ks-${INSTANCE}-${ref}-auth`, 'env'], { encoding: 'utf8' })
+}
+
 export async function deleteProject(srv, ref) {
   const r = await srv.admin.request('DELETE', `/projects/${ref}?confirm=${ref}`)
   if (r.status !== 204 && r.status !== 404) throw new Error(`delete project: ${r.status} ${r.text}`)

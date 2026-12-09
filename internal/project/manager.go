@@ -64,6 +64,12 @@ type Project struct {
 	AuthPort   int       `json:"auth_port"`
 	Status     string    `json:"status"`
 	CreatedAt  time.Time `json:"created_at"`
+	// AuthMode is the effective auth mode: AuthBuiltin (GoTrue inside the
+	// kilerstack process) or AuthContainer (one GoTrue container). A project
+	// with no stored mode follows Config.AuthMode (KILERSTACK_AUTH).
+	AuthMode string `json:"auth_mode"`
+	// AuthModeSet reports that the project has its own stored mode.
+	AuthModeSet bool `json:"auth_mode_set"`
 }
 
 // RestURL is the loopback URL of the project's PostgREST container.
@@ -72,14 +78,15 @@ func (p *Project) RestURL() string { return "http://127.0.0.1:" + strconv.Itoa(p
 // AuthURL is the loopback URL of the project's GoTrue container.
 func (p *Project) AuthURL() string { return "http://127.0.0.1:" + strconv.Itoa(p.AuthPort) }
 
-const projectCols = `ref, name, db_name, jwt_secret, anon_key, service_key, rest_port, auth_port, status, created_at`
+const projectCols = `ref, name, db_name, jwt_secret, anon_key, service_key, rest_port, auth_port, status, created_at, coalesce(auth_mode, '')`
 
 func scan(row pgx.Row) (*Project, error) {
 	var p Project
-	err := row.Scan(&p.Ref, &p.Name, &p.DBName, &p.JWTSecret, &p.AnonKey, &p.ServiceKey, &p.RestPort, &p.AuthPort, &p.Status, &p.CreatedAt)
+	err := row.Scan(&p.Ref, &p.Name, &p.DBName, &p.JWTSecret, &p.AnonKey, &p.ServiceKey, &p.RestPort, &p.AuthPort, &p.Status, &p.CreatedAt, &p.AuthMode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
+	p.AuthModeSet = p.AuthMode != ""
 	return &p, err
 }
 
@@ -91,12 +98,17 @@ type Manager struct {
 	Runner *dbschema.Runner
 	Log    *slog.Logger
 
-	mu sync.Mutex // serializes lifecycle changes inside this process
+	mu     sync.Mutex  // serializes lifecycle changes inside this process
+	authRT AuthRuntime // in-process GoTrue; nil when not compiled in
 }
 
 // NewManager builds a manager on a bootstrapped cluster.
 func NewManager(c *bootstrap.Cluster) *Manager {
-	return &Manager{Cfg: c.Cfg, Docker: c.Docker, Meta: c.Meta, Runner: c.Runner, Log: c.Log}
+	m := &Manager{Cfg: c.Cfg, Docker: c.Docker, Meta: c.Meta, Runner: c.Runner, Log: c.Log}
+	if authRuntimeFactory != nil {
+		m.authRT = authRuntimeFactory(m)
+	}
+	return m
 }
 
 // AdminConn opens a superuser connection to a database. Close it after use.
@@ -111,7 +123,12 @@ func (m *Manager) ProjectURL(ref string) string { return m.Cfg.ProjectURL(ref) }
 
 // Get returns one project or ErrNotFound.
 func (m *Manager) Get(ctx context.Context, ref string) (*Project, error) {
-	return scan(m.Meta.QueryRow(ctx, `select `+projectCols+` from projects where ref = $1`, ref))
+	p, err := scan(m.Meta.QueryRow(ctx, `select `+projectCols+` from projects where ref = $1`, ref))
+	if err != nil {
+		return nil, err
+	}
+	m.resolveAuthMode(p)
+	return p, nil
 }
 
 // List returns all projects, oldest first.
@@ -127,6 +144,7 @@ func (m *Manager) List(ctx context.Context) ([]*Project, error) {
 		if err != nil {
 			return nil, err
 		}
+		m.resolveAuthMode(p)
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -151,6 +169,8 @@ type CreateOptions struct {
 	// to the site URL.
 	SiteURL      string
 	RedirectURLs string
+	// AuthMode is AuthBuiltin, AuthContainer or empty (follow KILERSTACK_AUTH).
+	AuthMode string
 }
 
 // Create makes a new project and returns it running.
@@ -164,6 +184,9 @@ func (m *Manager) Create(ctx context.Context, o CreateOptions) (*Project, error)
 	}
 	if o.JWTSecret != "" && len(o.JWTSecret) < 32 {
 		return nil, errors.New("jwt secret must have at least 32 chars")
+	}
+	if o.AuthMode != "" && !validAuthMode(o.AuthMode) {
+		return nil, fmt.Errorf("auth mode %q: use %s or %s", o.AuthMode, AuthBuiltin, AuthContainer)
 	}
 
 	m.mu.Lock()
@@ -203,7 +226,9 @@ func (m *Manager) create(ctx context.Context, o CreateOptions) (*Project, error)
 	if err != nil {
 		return nil, err
 	}
-	p := &Project{Ref: ref, Name: o.Name, DBName: "p_" + ref, JWTSecret: secret, AnonKey: anon, ServiceKey: service, Status: StatusCreating}
+	p := &Project{Ref: ref, Name: o.Name, DBName: "p_" + ref, JWTSecret: secret, AnonKey: anon, ServiceKey: service, Status: StatusCreating,
+		AuthMode: o.AuthMode, AuthModeSet: o.AuthMode != ""}
+	m.resolveAuthMode(p)
 
 	// Template copy, ports and the meta row form one critical section.
 	err = m.Runner.WithLock(ctx, func(ctx context.Context) error {
@@ -240,9 +265,9 @@ func (m *Manager) create(ctx context.Context, o CreateOptions) (*Project, error)
 			return err
 		}
 		defer tx.Rollback(context.WithoutCancel(ctx))
-		if err := tx.QueryRow(ctx, `insert into projects(ref,name,db_name,jwt_secret,anon_key,service_key,rest_port,auth_port,status)
-			values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning created_at`,
-			p.Ref, p.Name, p.DBName, p.JWTSecret, p.AnonKey, p.ServiceKey, p.RestPort, p.AuthPort, StatusCreating).Scan(&p.CreatedAt); err != nil {
+		if err := tx.QueryRow(ctx, `insert into projects(ref,name,db_name,jwt_secret,anon_key,service_key,rest_port,auth_port,status,auth_mode)
+			values($1,$2,$3,$4,$5,$6,$7,$8,$9,nullif($10,'')) returning created_at`,
+			p.Ref, p.Name, p.DBName, p.JWTSecret, p.AnonKey, p.ServiceKey, p.RestPort, p.AuthPort, StatusCreating, o.AuthMode).Scan(&p.CreatedAt); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `insert into project_env(ref,scope,key,value) values($1,'auth','GOTRUE_MAILER_AUTOCONFIRM',$2)`,
@@ -361,6 +386,9 @@ func (m *Manager) deleteProject(ctx context.Context, p *Project, withHooks bool)
 // teardown removes containers, DB and metadata. The caller holds m.mu.
 func (m *Manager) teardown(ctx context.Context, p *Project) error {
 	var errs []error
+	if m.authRT != nil {
+		m.authRT.Remove(p.Ref)
+	}
 	for _, name := range m.containerNames(p.Ref) {
 		if err := m.Docker.Remove(ctx, name); err != nil {
 			errs = append(errs, err)
@@ -440,6 +468,9 @@ func (m *Manager) Stop(ctx context.Context, ref string) error {
 }
 
 func (m *Manager) stopLocked(ctx context.Context, p *Project) error {
+	if m.authRT != nil {
+		m.authRT.Remove(p.Ref)
+	}
 	for _, name := range m.containerNames(p.Ref) {
 		if err := m.Docker.Stop(ctx, name); err != nil {
 			return err
@@ -476,6 +507,9 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 			}
 		case StatusStopped:
 			m.mu.Lock()
+			if m.authRT != nil {
+				m.authRT.Remove(p.Ref)
+			}
 			for _, name := range m.containerNames(p.Ref) {
 				if err := m.Docker.Stop(ctx, name); err != nil {
 					errs = append(errs, err)
@@ -524,8 +558,10 @@ func (m *Manager) containerNames(ref string) []string {
 	return []string{m.Cfg.Name(ref, "auth"), m.Cfg.Name(ref, "rest")}
 }
 
-// ensureContainers creates, recreates (after config drift) or starts the
-// project's containers.
+// ensureContainers makes the project's services match its settings: it
+// creates, recreates (after config drift) or starts the containers. In builtin
+// auth mode there is no auth container: GoTrue runs inside this process (see
+// AuthRuntime) and a leftover container is removed.
 func (m *Manager) ensureContainers(ctx context.Context, p *Project) error {
 	authEnv, err := m.ProjectEnv(ctx, p.Ref, ScopeAuth)
 	if err != nil {
@@ -535,7 +571,25 @@ func (m *Manager) ensureContainers(ctx context.Context, p *Project) error {
 	if err != nil {
 		return err
 	}
-	for _, spec := range []dockerx.Spec{m.authSpec(p, authEnv), m.restSpec(p, restEnv)} {
+	var specs []dockerx.Spec
+	if p.AuthMode == AuthBuiltin {
+		if m.authRT == nil {
+			return errors.New("auth mode builtin is not available in this build")
+		}
+		if err := m.Docker.Remove(ctx, m.Cfg.Name(p.Ref, "auth")); err != nil {
+			return err
+		}
+		if err := m.authRT.Apply(ctx, p); err != nil {
+			return fmt.Errorf("builtin auth: %w", err)
+		}
+	} else {
+		if m.authRT != nil {
+			m.authRT.Remove(p.Ref)
+		}
+		specs = append(specs, m.authSpec(p, authEnv))
+	}
+	specs = append(specs, m.restSpec(p, restEnv))
+	for _, spec := range specs {
 		info, err := m.Docker.Inspect(ctx, spec.Name)
 		if err != nil {
 			return err
@@ -587,6 +641,24 @@ func overlay(base, extra map[string]string, scope string) {
 }
 
 func (m *Manager) authSpec(p *Project, extra map[string]string) dockerx.Spec {
+	env := m.authEnv(p, extra, false)
+	return m.spec(p, "auth", config.ImageGoTrue, env, p.AuthPort, 9999, nil)
+}
+
+// AuthEnv returns the GOTRUE_* settings of a project for the in-process
+// GoTrue: the same values the container gets, except that the database URL
+// uses the host port of Postgres and URLs that point at host.docker.internal
+// use loopback.
+func (m *Manager) AuthEnv(ctx context.Context, p *Project) (map[string]string, error) {
+	extra, err := m.ProjectEnv(ctx, p.Ref, ScopeAuth)
+	if err != nil {
+		return nil, err
+	}
+	return m.authEnv(p, extra, true), nil
+}
+
+// authEnv builds the GoTrue settings. inProcess selects the host DSN.
+func (m *Manager) authEnv(p *Project, extra map[string]string, inProcess bool) map[string]string {
 	cfg := m.Cfg
 	url := m.ProjectURL(p.Ref)
 	// GoTrue builds e-mail links from GOTRUE_MAILER_URLPATHS_*, not from the
@@ -595,6 +667,10 @@ func (m *Manager) authSpec(p *Project, extra map[string]string) dockerx.Spec {
 	if u, err := neturl.Parse(url); err == nil {
 		verify = strings.TrimRight(u.Path, "/") + "/auth/v1/verify"
 		extHost = u.Host
+	}
+	dsn := cfg.ContainerDSN("supabase_auth_admin", p.DBName)
+	if inProcess {
+		dsn = cfg.LoopbackDSN("supabase_auth_admin", p.DBName)
 	}
 	env := map[string]string{
 		"GOTRUE_MAILER_URLPATHS_CONFIRMATION": verify,
@@ -607,7 +683,7 @@ func (m *Manager) authSpec(p *Project, extra map[string]string) dockerx.Spec {
 		"GOTRUE_API_PORT":                     "9999",
 		"API_EXTERNAL_URL":                    url + "/auth/v1",
 		"GOTRUE_DB_DRIVER":                    "postgres",
-		"GOTRUE_DB_DATABASE_URL":              cfg.ContainerDSN("supabase_auth_admin", p.DBName),
+		"GOTRUE_DB_DATABASE_URL":              dsn,
 		"GOTRUE_DB_MAX_POOL_SIZE":             strconv.Itoa(config.GoTruePool),
 		"GOTRUE_SITE_URL":                     url,
 		"GOTRUE_JWT_SECRET":                   p.JWTSecret,
@@ -627,7 +703,33 @@ func (m *Manager) authSpec(p *Project, extra map[string]string) dockerx.Spec {
 	if env["GOTRUE_RATE_LIMIT_HEADER"] == "off" {
 		delete(env, "GOTRUE_RATE_LIMIT_HEADER")
 	}
-	return m.spec(p, "auth", config.ImageGoTrue, env, p.AuthPort, 9999, nil)
+	if inProcess {
+		hostLoopback(env)
+	}
+	return env
+}
+
+// hostLoopback rewrites host.docker.internal to 127.0.0.1 in the settings that
+// carry a host or URL. A container reaches the host by that name; the
+// kilerstack process is the host.
+func hostLoopback(env map[string]string) {
+	for k, v := range env {
+		switch {
+		case k == "GOTRUE_SMTP_HOST":
+			if strings.EqualFold(strings.TrimSpace(v), "host.docker.internal") {
+				env[k] = "127.0.0.1"
+			}
+		case strings.HasPrefix(k, "GOTRUE_MAILER_TEMPLATES_"), strings.HasPrefix(k, "GOTRUE_HOOK_"), strings.HasPrefix(k, "GOTRUE_EXTERNAL_"):
+			if u, err := neturl.Parse(v); err == nil && u.Hostname() == "host.docker.internal" {
+				if port := u.Port(); port != "" {
+					u.Host = net.JoinHostPort("127.0.0.1", port)
+				} else {
+					u.Host = "127.0.0.1"
+				}
+				env[k] = u.String()
+			}
+		}
+	}
 }
 
 func (m *Manager) restSpec(p *Project, extra map[string]string) dockerx.Spec {
@@ -675,12 +777,19 @@ func (m *Manager) spec(p *Project, role, image string, env map[string]string, ho
 	}
 }
 
-// waitHealthy polls GoTrue and PostgREST until both answer.
+// waitHealthy polls GoTrue and PostgREST until both answer. In builtin auth
+// mode the in-process GoTrue is checked directly.
 func (m *Manager) waitHealthy(ctx context.Context, p *Project, timeout time.Duration) error {
-	checks := []struct{ container, url string }{
-		{m.Cfg.Name(p.Ref, "auth"), p.AuthURL() + "/health"},
-		{m.Cfg.Name(p.Ref, "rest"), p.RestURL() + "/"},
+	type check struct{ container, url string }
+	var checks []check
+	if p.AuthMode == AuthBuiltin {
+		if err := m.authRT.Healthy(p.Ref); err != nil {
+			return fmt.Errorf("builtin auth is not healthy: %w", err)
+		}
+	} else {
+		checks = append(checks, check{m.Cfg.Name(p.Ref, "auth"), p.AuthURL() + "/health"})
 	}
+	checks = append(checks, check{m.Cfg.Name(p.Ref, "rest"), p.RestURL() + "/"})
 	client := &http.Client{Timeout: 3 * time.Second}
 	deadline := time.Now().Add(timeout)
 	for _, c := range checks {

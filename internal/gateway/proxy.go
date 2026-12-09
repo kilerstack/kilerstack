@@ -16,6 +16,9 @@ type ctxKey struct{}
 
 // target is what the proxy needs for one request.
 type target struct {
+	// inproc, when set, serves the request in this process instead of
+	// dialing base (builtin auth).
+	inproc  http.Handler
 	base    *url.URL
 	path    string // upstream path, decoded
 	rawPath string // upstream path, encoded ("" when equal to path)
@@ -36,7 +39,7 @@ func newProxy() *proxy {
 	}
 	px := &proxy{}
 	px.rp = &httputil.ReverseProxy{
-		Transport: tr,
+		Transport: inprocTransport{next: tr},
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			t := pr.In.Context().Value(ctxKey{}).(*target)
 			pr.SetURL(t.base)
@@ -67,6 +70,14 @@ func newProxy() *proxy {
 // service returns a Handler that proxies to the container of a project. The
 // stripPrefix ("/rest/v1") is removed: PostgREST and GoTrue serve at "/".
 func (px *proxy) service(stripPrefix string, base func(*project.Project) string) Handler {
+	return px.serviceWith(stripPrefix, base, nil)
+}
+
+// serviceWith is service with an optional in-process handler per project. When
+// inproc returns a handler, the request goes to it through the same reverse
+// proxy (same headers, same CORS and X-Forwarded-* rules) and not to base.
+func (px *proxy) serviceWith(stripPrefix string, base func(*project.Project) string,
+	inproc func(*http.Request, *project.Project) (http.Handler, error)) Handler {
 	return HandlerFunc(func(w http.ResponseWriter, r *http.Request, p *project.Project) {
 		u, err := url.Parse(base(p))
 		if err != nil {
@@ -78,6 +89,14 @@ func (px *proxy) service(stripPrefix string, base func(*project.Project) string)
 			esc = "/"
 		}
 		t := &target{base: u, path: unescapePath(esc)}
+		if inproc != nil {
+			h, err := inproc(r, p)
+			if err != nil {
+				writeErr(w, http.StatusBadGateway, "Upstream service unavailable", "")
+				return
+			}
+			t.inproc = h
+		}
 		if esc != t.path {
 			t.rawPath = esc
 		}
@@ -116,4 +135,15 @@ func setForwarded(pr *httputil.ProxyRequest) {
 		return
 	}
 	pr.SetXForwarded()
+}
+
+// inprocTransport sends a request to its in-process handler when the target
+// has one, and to the network otherwise.
+type inprocTransport struct{ next http.RoundTripper }
+
+func (t inprocTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if tg, ok := req.Context().Value(ctxKey{}).(*target); ok && tg.inproc != nil {
+		return project.HandlerTransport{H: tg.inproc}.RoundTrip(req)
+	}
+	return t.next.RoundTrip(req)
 }

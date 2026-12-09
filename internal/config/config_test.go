@@ -30,3 +30,29 @@ func TestInternalURL(t *testing.T) {
 		t.Fatal("env override ignored")
 	}
 }
+
+func TestAuthModeEnv(t *testing.T) {
+	t.Setenv("KILERSTACK_DATA_DIR", t.TempDir())
+	t.Setenv("KILERSTACK_AUTH", "")
+	c, err := Load()
+	if err != nil || c.AuthMode != "container" {
+		t.Fatalf("default: %v %v", c, err)
+	}
+	t.Setenv("KILERSTACK_AUTH", "Builtin")
+	if c, err = Load(); err != nil || c.AuthMode != "builtin" {
+		t.Fatalf("builtin: %v %v", c, err)
+	}
+	t.Setenv("KILERSTACK_AUTH", "both")
+	if _, err = Load(); err == nil {
+		t.Fatal("an unknown mode must fail")
+	}
+}
+
+func TestLoopbackDSN(t *testing.T) {
+	c := &Config{PortStart: 9000, DBPassword: "p@ss/word"}
+	got := c.LoopbackDSN("supabase_auth_admin", "p_abc")
+	want := "postgres://supabase_auth_admin:p%40ss%2Fword@127.0.0.1:9001/p_abc?sslmode=disable"
+	if got != want {
+		t.Fatalf("got %s", got)
+	}
+}

@@ -6,13 +6,11 @@
 // Mail tests need a container to reach this machine. The sink listens on 0.0.0.0; the container uses
 // host.docker.internal (set SMTP_SINK_HOST for another name).
 import http from 'node:http'
-import { execFileSync } from 'node:child_process'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createClient } from '@supabase/supabase-js'
-import { startServer, createProject, deleteProject, psql } from './helpers/server.mjs'
+import { startServer, createProject, deleteProject, psql, authEnvText } from './helpers/server.mjs'
 import { startSmtpSink } from './helpers/smtp-sink.mjs'
-import { INSTANCE } from './helpers/env.mjs'
 
 let srv, proj, sink, cookie = '', csrf = ''
 const A = { email: 'alice-w4@example.com', password: 'Passw0rd!xx' }
@@ -36,7 +34,7 @@ const envOf = async () => {
   return Object.fromEntries(r.json.env.map((e) => [e.key, e]))
 }
 const client = () => createClient(proj.url, proj.anonKey, { auth: { persistSession: false, autoRefreshToken: false } })
-const authContainerEnv = () => execFileSync('docker', ['exec', `ks-${INSTANCE}-${proj.ref}-auth`, 'env'], { encoding: 'utf8' })
+const authContainerEnv = () => authEnvText(srv, proj.ref) // container env, or the same settings in builtin mode
 const jwtClaims = (t) => JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString())
 const settings = async () => (await fetch(`${proj.url}/auth/v1/settings`, { headers: { apikey: proj.anonKey } })).json()
 
@@ -85,8 +83,8 @@ test('every Authentication page opens, the sidebar has every entry and the unaut
   assert.equal(noCsrf.status, 403)
 })
 
-test('GoTrue gets the client IP header by default', () => {
-  assert.match(authContainerEnv(), /^GOTRUE_RATE_LIMIT_HEADER=X-Forwarded-For$/m)
+test('GoTrue gets the client IP header by default', async () => {
+  assert.match(await authContainerEnv(), /^GOTRUE_RATE_LIMIT_HEADER=X-Forwarded-For$/m)
 })
 
 test('users: create (auto confirm and not), search by field, sort, columns, detail sheet', async () => {
@@ -218,7 +216,7 @@ test('SMTP: the password is never shown, a test mail reaches the server, a bad s
   // now the container must reach the sink
   const real = await hx(P('/auth/smtp'), 'POST', { enabled: '1', host: sink.host, port: String(sink.port), sender_email: 'no-reply@example.com', sender_name: 'Panel Auth' })
   assert.match(real.text, /Saved/)
-  assert.match(authContainerEnv(), new RegExp(`^GOTRUE_SMTP_HOST=${sink.host}$`, 'm'))
+  assert.match(await authContainerEnv(), new RegExp(`^GOTRUE_SMTP_HOST=${sink.host}$`, 'm'))
 })
 
 test('users: invite and password recovery send real mail through auth', async () => {
@@ -454,10 +452,10 @@ test('sessions, rate limits (and the IP header), multi-factor, attack protection
   // IP forwarding: off removes the header from the container, on brings it back
   const ipOff = await hx(P('/auth/config/rate-ip'), 'POST', {})
   assert.match(ipOff.text, /Saved/)
-  assert.doesNotMatch(authContainerEnv(), /^GOTRUE_RATE_LIMIT_HEADER=/m)
+  assert.doesNotMatch(await authContainerEnv(), /^GOTRUE_RATE_LIMIT_HEADER=/m)
   const ipOn = await hx(P('/auth/config/rate-ip'), 'POST', { fwd: '1' })
   assert.match(ipOn.text, /Saved/)
-  assert.match(authContainerEnv(), /^GOTRUE_RATE_LIMIT_HEADER=X-Forwarded-For$/m)
+  assert.match(await authContainerEnv(), /^GOTRUE_RATE_LIMIT_HEADER=X-Forwarded-For$/m)
   // multi-factor
   const mfa = await hx(P('/auth/config/mfa'), 'POST', { totp: 'false', max: '5' })
   assert.match(mfa.text, /Saved/)

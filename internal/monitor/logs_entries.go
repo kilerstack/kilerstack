@@ -25,6 +25,7 @@ import (
 	"github.com/kilerstack/kilerstack/internal/admin"
 	"github.com/kilerstack/kilerstack/internal/app"
 	"github.com/kilerstack/kilerstack/internal/logbuf"
+	"github.com/kilerstack/kilerstack/internal/project"
 )
 
 func init() {
@@ -225,6 +226,7 @@ func (s *svc) logEntries(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		cfg := s.a.Cfg
+		var builtinLogs []byte
 		switch service {
 		case "db":
 			container = cfg.DBHost()
@@ -232,27 +234,35 @@ func (s *svc) logEntries(w http.ResponseWriter, r *http.Request) {
 			container = cfg.Name(service)
 		default:
 			ref := q.Get("ref")
-			if _, err := s.a.Manager.Get(ctx, ref); err != nil {
+			p, err := s.a.Manager.Get(ctx, ref)
+			if err != nil {
 				admin.WriteError(w, http.StatusNotFound, "project not found")
 				return
 			}
 			container = cfg.Name(ref, service)
+			if rt := s.a.Manager.AuthRuntime(); service == "auth" && p.AuthMode == project.AuthBuiltin && rt != nil {
+				// GoTrue runs in this process: same line format as docker logs --timestamps.
+				builtinLogs, container = []byte(rt.LogsTimed(ref)), "builtin"
+			}
 		}
-		info, err := s.a.Manager.Docker.Inspect(ctx, container)
-		if err != nil {
-			admin.WriteError(w, http.StatusServiceUnavailable, "docker is not reachable: "+err.Error())
-			return
-		}
-		if info == nil {
-			admin.WriteJSON(w, http.StatusNotFound, map[string]any{"message": "Container " + container + " does not exist.", "container": container})
-			return
-		}
-		args := []string{"logs", "--timestamps", "--since", from.UTC().Format(time.RFC3339Nano), "--until", to.UTC().Format(time.RFC3339Nano),
-			"--tail", strconv.Itoa(maxFetchLines), container}
-		b, err := exec.CommandContext(ctx, cfg.DockerBin, args...).CombinedOutput()
-		if err != nil {
-			admin.WriteError(w, http.StatusServiceUnavailable, "docker logs failed: "+strings.TrimSpace(string(b)))
-			return
+		b := builtinLogs
+		if builtinLogs == nil {
+			info, err := s.a.Manager.Docker.Inspect(ctx, container)
+			if err != nil {
+				admin.WriteError(w, http.StatusServiceUnavailable, "docker is not reachable: "+err.Error())
+				return
+			}
+			if info == nil {
+				admin.WriteJSON(w, http.StatusNotFound, map[string]any{"message": "Container " + container + " does not exist.", "container": container})
+				return
+			}
+			args := []string{"logs", "--timestamps", "--since", from.UTC().Format(time.RFC3339Nano), "--until", to.UTC().Format(time.RFC3339Nano),
+				"--tail", strconv.Itoa(maxFetchLines), container}
+			b, err = exec.CommandContext(ctx, cfg.DockerBin, args...).CombinedOutput()
+			if err != nil {
+				admin.WriteError(w, http.StatusServiceUnavailable, "docker logs failed: "+strings.TrimSpace(string(b)))
+				return
+			}
 		}
 		for _, l := range strings.Split(string(b), "\n") {
 			l = strings.TrimRight(l, "\r")

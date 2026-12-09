@@ -11,10 +11,17 @@ kilerstack does not include or redistribute the following programs. It pulls the
 official container images at run time; each keeps its own license:
 
 - supabase/postgres   PostgreSQL License and Apache License 2.0
-- supabase/gotrue     MIT License
+- supabase/gotrue     MIT License (container image; see also third_party/auth below)
 - postgrest/postgrest MIT License
 - supabase/realtime   Apache License 2.0
 - supabase/edge-runtime MIT License
 
 The SQL schemas in internal/*/sql follow the public table layout of Supabase
 Storage, Realtime and pg_cron so that existing clients and migrations work.
+
+Source code of other projects that kilerstack includes (see third_party/README.md):
+
+- third_party/auth    supabase/auth (GoTrue) v2.199.0, commit 0725a1d90cd9fbbb2a26f3baf18afd400a436f66,
+                      MIT License, Copyright (c) 2021-2025 Supabase. Modified; the changes are listed in
+                      third_party/auth/KILERSTACK.md. It contains a copy of kelseyhightower/envconfig v1.4.0
+                      (MIT, Copyright (c) 2013 Kelsey Hightower), modified, in third_party/auth/internal/forks/envconfig.

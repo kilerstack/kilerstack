@@ -77,12 +77,13 @@ type projectView struct {
 	CreatedAt  *time.Time        `json:"created_at,omitempty"`
 	Error      string            `json:"error,omitempty"`
 	Containers map[string]string `json:"containers,omitempty"`
+	AuthMode   string            `json:"auth_mode,omitempty"`
 }
 
 func (pa *projectsAPI) view(p *project.Project) projectView {
 	t := p.CreatedAt
 	return projectView{Ref: p.Ref, Name: p.Name, Status: p.Status, URL: pa.a.Manager.ProjectURL(p.Ref),
-		DBName: p.DBName, AnonKey: p.AnonKey, CreatedAt: &t}
+		DBName: p.DBName, AnonKey: p.AnonKey, CreatedAt: &t, AuthMode: p.AuthMode}
 }
 
 func (pa *projectsAPI) fail(w http.ResponseWriter, err error) {
@@ -184,6 +185,7 @@ type createBody struct {
 	ConfirmEmail bool   `json:"confirm_email"`
 	SiteURL      string `json:"site_url"`
 	RedirectURLs string `json:"redirect_urls"`
+	AuthMode     string `json:"auth_mode"` // builtin, container or empty (follow KILERSTACK_AUTH)
 }
 
 // create starts a project in the background. With ?wait=true it answers when
@@ -208,6 +210,10 @@ func (pa *projectsAPI) create(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, "jwt_secret must have at least 32 chars")
 		return
 	}
+	if b.AuthMode != "" && b.AuthMode != project.AuthBuiltin && b.AuthMode != project.AuthContainer {
+		WriteError(w, http.StatusBadRequest, "auth_mode must be builtin or container")
+		return
+	}
 	if _, err := pa.a.Manager.Get(r.Context(), b.Ref); err == nil {
 		WriteError(w, http.StatusConflict, "ref already exists")
 		return
@@ -228,7 +234,7 @@ func (pa *projectsAPI) create(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		_, err := pa.a.Manager.Create(ctx, project.CreateOptions{
 			Name: b.Name, Ref: b.Ref, JWTSecret: b.JWTSecret, ConfirmEmail: b.ConfirmEmail,
-			SiteURL: b.SiteURL, RedirectURLs: b.RedirectURLs})
+			SiteURL: b.SiteURL, RedirectURLs: b.RedirectURLs, AuthMode: b.AuthMode})
 		pa.mu.Lock()
 		j.err, j.finished = err, time.Now()
 		pa.mu.Unlock()
@@ -285,7 +291,9 @@ func (pa *projectsAPI) get(w http.ResponseWriter, r *http.Request) {
 	v.Containers = map[string]string{}
 	for _, svc := range []string{"auth", "rest"} {
 		st := "missing"
-		if info, err := pa.a.Manager.Docker.Inspect(r.Context(), pa.a.Cfg.Name(ref, svc)); err != nil {
+		if svc == "auth" && p.AuthMode == project.AuthBuiltin {
+			st = pa.a.Manager.AuthState(p) // GoTrue runs in this process
+		} else if info, err := pa.a.Manager.Docker.Inspect(r.Context(), pa.a.Cfg.Name(ref, svc)); err != nil {
 			st = "unknown"
 		} else if info != nil {
 			st = info.Status
@@ -464,6 +472,10 @@ func (pa *projectsAPI) logs(w http.ResponseWriter, r *http.Request) {
 	}
 	if tail > 2000 {
 		tail = 2000
+	}
+	if p, _ := pa.a.Manager.Get(r.Context(), ref); svc == "auth" && p != nil && p.AuthMode == project.AuthBuiltin && pa.a.Manager.AuthRuntime() != nil {
+		WriteJSON(w, http.StatusOK, map[string]any{"service": svc, "logs": pa.a.Manager.AuthRuntime().Logs(ref, tail)})
+		return
 	}
 	out, err := pa.a.Manager.Docker.Logs(r.Context(), pa.a.Cfg.Name(ref, svc), tail)
 	if err != nil {

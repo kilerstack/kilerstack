@@ -89,9 +89,23 @@ func (x *api) gotrue(ctx context.Context, p *project.Project, method, path strin
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := http.DefaultClient.Do(req)
+	client := http.DefaultClient
+	if p.AuthMode == project.AuthBuiltin {
+		// GoTrue runs in this process: call its handler directly.
+		rt := x.a.Manager.AuthRuntime()
+		if rt == nil {
+			return 0, nil, errors.New("builtin auth is not available in this build")
+		}
+		h, err := rt.Handler(ctx, p)
+		if err != nil {
+			return 0, nil, fmt.Errorf("builtin auth is not running: %w", err)
+		}
+		client = &http.Client{Transport: project.HandlerTransport{H: h}}
+		req.URL.Scheme, req.URL.Host = "http", "auth.local"
+	}
+	resp, err := client.Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("auth container is not reachable: %w", err)
+		return 0, nil, fmt.Errorf("auth is not reachable: %w", err)
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

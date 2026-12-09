@@ -93,6 +93,10 @@ func (s *svc) stats(w http.ResponseWriter, r *http.Request) {
 	for _, p := range ps {
 		ps := &projectStats{Containers: map[string]string{}}
 		for _, svc := range []string{"auth", "rest"} {
+			if svc == "auth" && p.AuthMode == project.AuthBuiltin {
+				ps.Containers[svc] = m.AuthState(p) // GoTrue runs in the kilerstack process
+				continue
+			}
 			if derr == nil {
 				st, ok := states[s.a.Cfg.Name(p.Ref, svc)]
 				if !ok {
@@ -228,6 +232,11 @@ func (s *svc) health(w http.ResponseWriter, r *http.Request) {
 	mem, merr := s.containerMem(ctx)
 	for _, svc := range []string{"auth", "rest"} {
 		c := ctr{Service: svc, Status: "unknown"}
+		if svc == "auth" && p.AuthMode == project.AuthBuiltin {
+			c.Status = s.a.Manager.AuthState(p)
+			cs = append(cs, c)
+			continue
+		}
 		if info, err := s.a.Manager.Docker.Inspect(ctx, s.a.Cfg.Name(p.Ref, svc)); err == nil {
 			c.Status = "missing"
 			if info != nil {
@@ -303,11 +312,18 @@ func (s *svc) logs(w http.ResponseWriter, r *http.Request) {
 			container = cfg.Name(service)
 		default:
 			ref := q.Get("ref")
-			if _, err := s.a.Manager.Get(r.Context(), ref); err != nil {
+			p, err := s.a.Manager.Get(r.Context(), ref)
+			if err != nil {
 				admin.WriteError(w, http.StatusNotFound, "project not found")
 				return
 			}
 			container = cfg.Name(ref, service)
+			if rt := s.a.Manager.AuthRuntime(); service == "auth" && p.AuthMode == project.AuthBuiltin && rt != nil {
+				// GoTrue runs in this process: its log lines are in memory.
+				container = "builtin"
+				text = rt.Logs(ref, fetch)
+				goto parsed
+			}
 		}
 		info, err := s.a.Manager.Docker.Inspect(r.Context(), container)
 		if err != nil {
@@ -324,6 +340,7 @@ func (s *svc) logs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+parsed:
 	lines := []string{}
 	scope := newScoper(service, q.Get("ref"))
 	if scope != nil {

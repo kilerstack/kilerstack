@@ -28,7 +28,8 @@ const usage = `kilerstack: multi-project backend, compatible with supabase-js
 
 Usage:
   kilerstack serve
-  kilerstack project create <name> [--ref REF] [--jwt-secret S] [--confirm-email] [--site-url U] [--redirect-url U,U] [--json]
+  kilerstack project create <name> [--ref REF] [--jwt-secret S] [--confirm-email] [--site-url U] [--redirect-url U,U] [--auth-mode builtin|container] [--json]
+  kilerstack project auth-mode <ref> builtin|container|default
   kilerstack project list [--json]
   kilerstack project keys <ref> [--secret] [--json]
   kilerstack project start <ref>
@@ -130,12 +131,13 @@ type projectView struct {
 	DBName     string `json:"db_name"`
 	RestPort   int    `json:"rest_port"`
 	AuthPort   int    `json:"auth_port"`
+	AuthMode   string `json:"auth_mode"`
 	JWTSecret  string `json:"jwt_secret,omitempty"`
 }
 
 func view(a *app.App, p *project.Project, secret bool) projectView {
 	v := projectView{Ref: p.Ref, Name: p.Name, Status: p.Status, URL: a.Manager.ProjectURL(p.Ref),
-		AnonKey: p.AnonKey, ServiceKey: p.ServiceKey, DBName: p.DBName, RestPort: p.RestPort, AuthPort: p.AuthPort}
+		AnonKey: p.AnonKey, ServiceKey: p.ServiceKey, DBName: p.DBName, RestPort: p.RestPort, AuthPort: p.AuthPort, AuthMode: p.AuthMode}
 	if secret {
 		v.JWTSecret = p.JWTSecret
 	}
@@ -161,6 +163,7 @@ func cmdProject(args []string) error {
 	confirm := fs.Bool("confirm-email", false, "create: require email confirmation (needs SMTP)")
 	siteURL := fs.String("site-url", "", "create: GOTRUE_SITE_URL, where e-mail links send users")
 	redirectURL := fs.String("redirect-url", "", "create: allowed redirect URLs, comma separated (mobile deep links like myapp://**)")
+	authMode := fs.String("auth-mode", "", "create: builtin (GoTrue in this process) or container; default follows KILERSTACK_AUTH")
 	showSecret := fs.Bool("secret", false, "keys: also print the JWT secret")
 	yes := fs.Bool("yes", false, "delete: confirm")
 	pos, err := parseFlags(fs, rest)
@@ -184,6 +187,10 @@ func cmdProject(args []string) error {
 		}
 	case "keys", "start", "stop", "delete":
 		if err := need(1, "<ref>"); err != nil {
+			return err
+		}
+	case "auth-mode":
+		if err := need(2, "<ref> builtin|container|default"); err != nil {
 			return err
 		}
 	default:
@@ -210,7 +217,7 @@ func cmdProject(args []string) error {
 			secret = os.Getenv("KILERSTACK_JWT_SECRET")
 		}
 		p, err := a.Manager.Create(ctx, project.CreateOptions{Name: pos[0], Ref: *ref, JWTSecret: secret, ConfirmEmail: *confirm,
-			SiteURL: *siteURL, RedirectURLs: *redirectURL})
+			SiteURL: *siteURL, RedirectURLs: *redirectURL, AuthMode: *authMode})
 		if err != nil {
 			return err
 		}
@@ -247,6 +254,12 @@ func cmdProject(args []string) error {
 			return printJSON(view(a, p, *showSecret))
 		}
 		printKeys(a, p, *showSecret)
+	case "auth-mode":
+		p, err := a.Manager.SetAuthMode(ctx, pos[0], pos[1])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("project %s: auth mode %s\n", p.Ref, p.AuthMode)
 	case "start":
 		return a.Manager.Start(ctx, pos[0])
 	case "stop":
