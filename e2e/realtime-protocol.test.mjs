@@ -13,6 +13,8 @@ const opts = { auth: { persistSession: false, autoRefreshToken: false } }
 const stamp = Date.now()
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+// The mode comes from the environment (the server started by startServer inherits it).
+const BUILTIN = process.env.KILERSTACK_REALTIME === 'builtin'
 let srv, proj, mode
 const clients = []
 const sockets = new Set()
@@ -79,6 +81,7 @@ const joinCfg = (extra = {}) => ({ config: { broadcast: { ack: false, self: fals
 before(async () => {
   srv = await startServer()
   mode = (await srv.admin.request('GET', '/realtime')).json.mode ?? 'container'
+  assert.equal(mode === 'builtin', BUILTIN, `the server runs in ${mode} mode, KILERSTACK_REALTIME=${process.env.KILERSTACK_REALTIME ?? ''}`)
   proj = await createProject(srv, `e2e-rt-proto-${stamp}`)
   await psqlReload(proj.ref, `
     create table public.items (id int primary key, v text);
@@ -196,17 +199,19 @@ test('postgres_changes: payload shape, ids and the system message (raw frames)',
   }
   assert.ok(evs.length, 'no postgres_changes event')
   psql(proj.ref, `insert into public.items values (7, 'seven'); update public.items set v = 'seven!' where id = 7; delete from public.items where id = 7;`)
+  // Three frames: the INSERT matches both bindings (one frame with both ids), UPDATE and DELETE match the first.
+  const isMine = (f) => f.event === 'postgres_changes' && !String(f.payload.data.record?.v ?? '').startsWith('probe')
   const got = []
-  while (got.length < 4) got.push(await s.next((f) => f.event === 'postgres_changes' && !String(f.payload.data.record?.v ?? '').startsWith('probe') && f.payload.data.record?.id !== undefined || (f.event === 'postgres_changes' && f.payload.data.type === 'DELETE'), 8000))
-  const bySecond = got.filter((f) => f.payload.ids.includes(pgs[1].id))
-  assert.equal(bySecond.length, 1, 'the id filter binding gets only the INSERT of id 7')
+  while (got.length < 3) got.push(await s.next(isMine, 8000))
   const ins = got.find((f) => f.payload.data.type === 'INSERT')
-  assert.deepEqual(ins.payload.ids.sort(), [pgs[0].id, pgs[1].id].sort())
+  assert.deepEqual([...ins.payload.ids].sort(), [pgs[0].id, pgs[1].id].sort(), 'the id filter binding gets the INSERT of id 7')
+  assert.equal(got.filter((f) => f.payload.ids.includes(pgs[1].id)).length, 1, 'and nothing else')
   assert.deepEqual(Object.keys(ins.payload.data).sort(), ['columns', 'commit_timestamp', 'errors', 'record', 'schema', 'table', 'type'])
   assert.deepEqual(ins.payload.data.columns, [{ name: 'id', type: 'int4' }, { name: 'v', type: 'text' }])
   assert.equal(ins.payload.data.errors, null)
   const upd = got.find((f) => f.payload.data.type === 'UPDATE')
   assert.deepEqual(upd.payload.data.old_record, { id: 7 }, 'default replica identity: the old record has the key only')
+  assert.deepEqual(upd.payload.ids, [pgs[0].id])
   const del = got.find((f) => f.payload.data.type === 'DELETE')
   assert.equal(del.payload.data.record, undefined); assert.deepEqual(del.payload.data.old_record, { id: 7 })
   s.close()
@@ -311,25 +316,43 @@ test('database broadcasts: realtime.send, realtime.broadcast_changes and direct 
   for (const c of [chPriv, chPub, chChanges]) await c.unsubscribe()
 })
 
-test('http broadcast: the one-message endpoint, private topics need a write policy', async () => {
+test('http broadcast: the batch endpoint accepts, drops private messages without a write policy, rejects bad tokens', async () => {
   const A = await userClient('http-a')
   const got = []
   const ch = A.client.channel('priv-w2', { config: { private: true } }).on('broadcast', { event: '*' }, (m) => got.push([m.event, m.payload]))
-  await subscribeOnce(ch)
+  const ro = []
+  const chRo = A.client.channel('priv-ro2', { config: { private: true } }).on('broadcast', { event: '*' }, (m) => ro.push(m.event))
+  await subscribeOnce(ch); await subscribeOnce(chRo)
   const post = (path, token, body) => fetch(`${proj.url}/realtime/v1/api/broadcast${path}`, { method: 'POST', headers: { apikey: proj.anonKey, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  const ok = await post('', A.token, { messages: [{ topic: 'priv-w2', event: 'viaHttp', payload: { x: 1 }, private: true }] })
+  const ok = await post('', A.token, { messages: [{ topic: 'priv-w2', event: 'viaHttp', payload: { x: 1 }, private: true }, { topic: 'priv-ro2', event: 'denied', payload: {}, private: true }] })
   assert.equal(ok.status, 202)
-  const refused = await post('', A.token, { messages: [{ topic: 'priv-ro', event: 'no', payload: {}, private: true }] })
-  assert.ok([401, 403].includes(refused.status), `a private message without write policy: ${refused.status}`)
   const end = Date.now() + 10000
   while (!got.length && Date.now() < end) await sleep(100)
+  await sleep(500)
   assert.deepEqual(got, [['viaHttp', { x: 1 }]])
+  assert.deepEqual(ro, [], 'a private message without a write policy is dropped')
   const bad = await post('', 'garbage', { messages: [{ topic: 'x', event: 'e', payload: {} }] })
   assert.equal(bad.status, 401)
-  await ch.unsubscribe()
+  await ch.unsubscribe(); await chRo.unsubscribe()
 })
 
-test('builtin: the first row after SUBSCRIBED is delivered on a cold tenant, no probe rows', { skip: mode !== 'builtin' && 'builtin only: the Elixir server misses rows on a cold tenant' }, async () => {
+test('builtin: the one-message http endpoint (httpSend) delivers and refuses without a write policy', { skip: !BUILTIN && 'builtin only: the container gateway has no such route' }, async () => {
+  const A = await userClient('http-b')
+  const got = []
+  const ch = A.client.channel('priv-w4', { config: { private: true } }).on('broadcast', { event: 'one' }, (m) => got.push(m.payload))
+  await subscribeOnce(ch)
+  const res = await ch.httpSend('one', { y: 2 })
+  assert.deepEqual(res, { success: true })
+  const end = Date.now() + 10000
+  while (!got.length && Date.now() < end) await sleep(100)
+  assert.deepEqual(got, [{ y: 2 }])
+  const ro = A.client.channel('priv-ro3', { config: { private: true } })
+  await subscribeOnce(ro)
+  await assert.rejects(ro.httpSend('no', {}), /Unauthorized|Forbidden|403/)
+  await ch.unsubscribe(); await ro.unsubscribe()
+})
+
+test('builtin: the first row after SUBSCRIBED is delivered on a cold tenant, no probe rows', { skip: !BUILTIN && 'builtin only: the Elixir server misses rows on a cold tenant' }, async () => {
   const p = await createProject(srv, `e2e-rt-cold-${stamp}`)
   try {
     psql(p.ref, `create table public.cold (id int primary key, v text); alter publication supabase_realtime add table public.cold; grant select on public.cold to anon;`)
@@ -349,7 +372,7 @@ test('builtin: the first row after SUBSCRIBED is delivered on a cold tenant, no 
   }
 })
 
-test('builtin: realtime.messages has its day partitions before the first private join; admin status shows the mode', { skip: mode !== 'builtin' && 'builtin only' }, async () => {
+test('builtin: realtime.messages has its day partitions before the first private join; admin status shows the mode', { skip: !BUILTIN && 'builtin only' }, async () => {
   const parts = psql(proj.ref, `select count(*) from pg_inherits where inhparent = 'realtime.messages'::regclass`).trim()
   assert.ok(Number(parts) >= 4, `partitions: ${parts}`)
   const st = (await srv.admin.request('GET', '/realtime')).json
@@ -357,7 +380,7 @@ test('builtin: realtime.messages has its day partitions before the first private
   assert.equal(st.container, '')
 })
 
-test('builtin: replay and persisted broadcasts on a private channel', { skip: mode !== 'builtin' && 'builtin only' }, async () => {
+test('builtin: replay and persisted broadcasts on a private channel', { skip: !BUILTIN && 'builtin only' }, async () => {
   const A = await userClient('replay-a')
   const post = (path, body) => fetch(`${proj.url}/realtime/v1/api/broadcast${path}`, { method: 'POST', headers: { apikey: proj.anonKey, authorization: `Bearer ${A.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const since = Date.now() - 1000
@@ -373,7 +396,7 @@ test('builtin: replay and persisted broadcasts on a private channel', { skip: mo
   await ch.unsubscribe()
 })
 
-test('builtin: settings from the panel apply at once (private only, channels per client)', { skip: mode !== 'builtin' && 'builtin only' }, async () => {
+test('builtin: settings from the panel apply at once (private only, channels per client)', { skip: !BUILTIN && 'builtin only' }, async () => {
   const put = (b) => srv.admin.request('PUT', `/projects/${proj.ref}/realtime/settings`, b)
   assert.equal((await put({ private_only: true })).status, 204)
   const s = rawSocket('1.0.0'); await s.open

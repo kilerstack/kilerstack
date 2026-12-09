@@ -107,22 +107,33 @@ func (s *Server) ServeBroadcast(w http.ResponseWriter, r *http.Request, ref, res
 		msgs = append(msgs, m)
 	}
 	// Private topics need write rights: the policies on realtime.messages decide.
+	// The batch endpoint answers 202 and drops the messages without rights, like the
+	// Elixir server. The one-message endpoint (new in builtin mode) says 403.
 	allowed := map[string]bool{}
+	kept := msgs[:0]
 	for _, m := range msgs {
-		if !m.Private || allowed[m.Topic] {
+		if !m.Private {
+			kept = append(kept, m)
 			continue
 		}
-		pol, err := t.authorize(r.Context(), cl, m.Topic)
-		if err != nil {
-			jsonErr(w, http.StatusInternalServerError, "could not check the channel policies")
-			return
+		ok, seen := allowed[m.Topic]
+		if !seen {
+			pol, err := t.authorize(r.Context(), cl, m.Topic)
+			if err != nil {
+				jsonErr(w, http.StatusInternalServerError, "could not check the channel policies")
+				return
+			}
+			ok = pol.bcastWrite
+			allowed[m.Topic] = ok
 		}
-		if !pol.bcastWrite {
+		if ok {
+			kept = append(kept, m)
+		} else if rest != "" {
 			jsonErr(w, http.StatusForbidden, "Unauthorized: You do not have permissions to write to this Channel topic: "+m.Topic)
 			return
 		}
-		allowed[m.Topic] = true
 	}
+	msgs = kept
 	for _, m := range msgs {
 		if m.Persist && m.Enc == encJSON {
 			// Stored messages go through the database: the NOTIFY from the

@@ -349,14 +349,21 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
     const sendRo = await chRo.send({ type: 'broadcast', event: 'w', payload: { ok: 0 } })
     // Presence write is refused on a channel without a presence write policy... priv-w1 allows it.
     const trackOk = await chW.track({ x: 1 })
+    // HTTP batch broadcast to private topics: allowed on priv-w1, silently dropped on priv-ro.
+    const httpPost = (messages) => fetch(`${proj.url}/realtime/v1/api/broadcast`, { method: 'POST', headers: { apikey: proj.anonKey, authorization: `Bearer ${A.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ messages }) })
+    const roGot = inbox()
+    const { ch: chRo2 } = await subscribe(reader.client.channel('priv-ro', { config: { private: true } }).on('broadcast', { event: '*' }, (m) => roGot.push(m.event)))
+    const httpStatuses = [(await httpPost([{ topic: 'priv-w1', event: 'http-ok', payload: { h: 1 }, private: true }])).status, (await httpPost([{ topic: 'priv-ro', event: 'http-denied', payload: {}, private: true }])).status]
+    await rw.until((m) => m.event === 'http-ok')
+    await sleep(500)
     out.private = norm({
       priv: priv.items.map((m) => [m.event, m.type, m.payload, m.meta ? Object.keys(m.meta) : null]),
       publicGot: pub.items.map((m) => [m.event, m.payload]),
       changes: bc.items.map((m) => [m.event, m.payload]),
-      refusals, sendOk, sendRo, trackOk,
+      refusals, sendOk, sendRo, trackOk, httpStatuses, roGot: roGot.items,
       rw: rw.items.map((m) => [m.event, m.payload]),
     })
-    for (const c of [chA, chPub, chBc, chR, chW, chRo]) await c.unsubscribe()
+    for (const c of [chA, chPub, chBc, chR, chW, chRo, chRo2]) await c.unsubscribe()
   }
 
   // 10. tokens: invalid, expired, wrong signature at join; a bad refresh closes the channel.
