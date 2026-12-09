@@ -3,6 +3,7 @@ package builtin
 import (
 	"errors"
 	"net"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,8 @@ func TestHeartbeatAndJoinReply(t *testing.T) {
 	}
 }
 
+var expiredRe = regexp.MustCompile(`^InvalidJWTToken: Token has expired [5-9] seconds ago$`)
+
 func TestJoinErrorsUseElixirTexts(t *testing.T) {
 	_, hs := testServer(t, Limits{})
 	c := dialWS(t, hs, "1.0.0", anonToken(t))
@@ -39,7 +42,15 @@ func TestJoinErrorsUseElixirTexts(t *testing.T) {
 	for tok, want := range cases {
 		m := c.join("realtime:bad", baseCfg(nil), tok)
 		resp, _ := m.Payload["response"].(map[string]any)
-		if m.Payload["status"] != "error" || resp["reason"] != want {
+		reason, _ := resp["reason"].(string)
+		if strings.HasPrefix(want, "InvalidJWTToken: Token has expired") {
+			// The seconds depend on how long the join takes on a slow machine.
+			if m.Payload["status"] != "error" || !expiredRe.MatchString(reason) {
+				t.Errorf("token %.12q: %+v want %q", tok, m.Payload, want)
+			}
+			continue
+		}
+		if m.Payload["status"] != "error" || reason != want {
 			t.Errorf("token %.12q: %+v want %q", tok, m.Payload, want)
 		}
 	}
