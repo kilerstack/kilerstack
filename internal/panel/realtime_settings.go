@@ -28,9 +28,12 @@ type rtSettingsData struct {
 	Over       map[string]any
 	Running    bool
 	Registered bool
+	Builtin    bool // the Go server inside kilerstack runs Realtime (no container)
 	Image      string
 	Memory     string
 	Tenants    int
+	Sockets    int
+	Channels   int
 	Slots      []rtSlot
 	Card       string // card that answers with a result
 	Err        string
@@ -52,13 +55,18 @@ func (p *Panel) rtLoadSettings(c *Ctx, d *rtSettingsData) *Banner {
 	}
 	d.S, d.Defaults, d.Over, d.Running, d.Registered = out.Settings, out.Defaults, out.Overrides, out.Running, out.Registered
 	var st struct {
-		Image   string   `json:"image"`
-		Memory  string   `json:"memory"`
-		Tenants int      `json:"tenants"`
-		Slots   []rtSlot `json:"slots"`
+		Mode     string   `json:"mode"`
+		Image    string   `json:"image"`
+		Memory   string   `json:"memory"`
+		Tenants  int      `json:"tenants"`
+		Sockets  int      `json:"sockets"`
+		Channels int      `json:"channels"`
+		Slots    []rtSlot `json:"slots"`
 	}
 	if c.realtimeStat(&st) == nil {
+		d.Builtin = st.Mode == "builtin"
 		d.Image, d.Memory, d.Tenants, d.Slots = st.Image, st.Memory, st.Tenants, st.Slots
+		d.Sockets, d.Channels = st.Sockets, st.Channels
 	}
 	return nil
 }

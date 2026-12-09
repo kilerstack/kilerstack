@@ -30,14 +30,15 @@ function adminPassword() {
   return fs.readFileSync(path.join(DATA_DIR, '.admin_password'), 'utf8').trim()
 }
 
-export async function startServer({ timeoutMs = 240000 } = {}) {
+export async function startServer({ timeoutMs = 240000, env = {}, mustSpawn = false } = {}) {
   let child = null
   let log = ''
+  if (mustSpawn && (await healthy())) throw new Error(`a server already answers on ${ORIGIN}; stop it first`)
   if (!(await healthy())) {
     build()
     child = spawn(BIN, ['serve'], {
       cwd: ROOT,
-      env: { ...process.env, KILERSTACK_BASE_DOMAIN: BASE_DOMAIN, KILERSTACK_URL_SCHEME: 'http' },
+      env: { ...process.env, KILERSTACK_BASE_DOMAIN: BASE_DOMAIN, KILERSTACK_URL_SCHEME: 'http', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     child.stdout.on('data', (d) => { log += d })

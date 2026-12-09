@@ -299,10 +299,23 @@ func (s *svc) logs(w http.ResponseWriter, r *http.Request) {
 	}
 	var text string
 	container := ""
-	switch service {
-	case "kilerstack":
+	switch {
+	case service == "kilerstack":
 		container = names.Current().Product
 		text = logbuf.Default.String(fetch)
+	case service == "realtime" && s.a.Cfg.RealtimeBuiltin():
+		// The built-in Realtime server has no container: its lines are in the kilerstack log.
+		container = "kilerstack"
+		var keep []string
+		for _, l := range logbuf.Default.Tail(0) {
+			if strings.Contains(l, "realtime") {
+				keep = append(keep, l)
+			}
+		}
+		if len(keep) > fetch {
+			keep = keep[len(keep)-fetch:]
+		}
+		text = strings.Join(keep, "\n")
 	default:
 		cfg := s.a.Cfg
 		switch service {

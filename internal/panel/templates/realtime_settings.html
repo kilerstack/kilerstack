@@ -9,9 +9,9 @@
 </div>
 {{end}}{{end}}
 
-{{define "rt-card-service"}}<section class="card-sec"><div class="cs-head"><h2>Service</h2><p>One Realtime container serves every project of this instance.</p></div>
+{{define "rt-card-service"}}<section class="card-sec"><div class="cs-head"><h2>Service</h2><p>{{if .Builtin}}Realtime runs inside kilerstack (built-in server). There is no container.{{else}}One Realtime container serves every project of this instance.{{end}}</p></div>
 <div class="cs-body"><dl class="kv"><dt>State</dt><dd>{{if .Running}}{{template "status" "running"}}{{else}}{{template "status" "stopped"}}{{end}}</dd><dt>This project</dt><dd>{{if .Registered}}registered as a tenant{{else}}not registered{{end}}</dd>
-<dt>Image</dt><dd class="mono small">{{.Image}}</dd>{{if .Memory}}<dt>Memory</dt><dd>{{.Memory}}</dd>{{end}}<dt>Tenants</dt><dd>{{.Tenants}}</dd></dl>
+{{if .Builtin}}<dt>Server</dt><dd>Built in (<span class="mono small">KILERSTACK_REALTIME=builtin</span>)</dd>{{else}}<dt>Image</dt><dd class="mono small">{{.Image}}</dd>{{end}}{{if .Memory}}<dt>Memory</dt><dd>{{.Memory}}</dd>{{end}}<dt>Tenants</dt><dd>{{.Tenants}}</dd>{{if .Builtin}}<dt>Connections</dt><dd>{{.Sockets}} {{if eq .Sockets 1}}socket{{else}}sockets{{end}}, {{.Channels}} {{if eq .Channels 1}}channel{{else}}channels{{end}}</dd>{{end}}</dl>
 {{if .Slots}}<div class="mono-label">Replication slots</div><div class="tbl-wrap"><table><thead><tr><th scope="col">Slot</th><th scope="col">State</th><th scope="col">WAL status</th><th scope="col" class="num">Retained</th></tr></thead><tbody>
 {{range .Slots}}<tr><td class="mono">{{.Name}}</td><td>{{if .Active}}{{template "badge" (dict "Kind" "ok" "Text" "active")}}{{else}}{{template "badge" (dict "Kind" "warn" "Text" "inactive")}}{{end}}</td><td>{{.WalStatus}}</td><td class="num">{{bytes (mul .RetainedKB 1024)}}</td></tr>{{end}}</tbody></table></div>{{end}}</div></section>{{end}}
 

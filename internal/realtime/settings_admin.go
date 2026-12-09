@@ -122,18 +122,27 @@ func getSettings(a *app.App, w http.ResponseWriter, r *http.Request) {
 	for k, v := range defaults {
 		eff[k] = v
 	}
-	var live struct {
-		Data map[string]any `json:"data"`
-	}
-	if info, err := m.Docker.Inspect(ctx, containerName(m.Cfg)); err == nil && info != nil && info.Running {
+	if m.Cfg.RealtimeBuiltin() {
+		// Defaults plus overrides are exactly what builtinConfig hands to the server.
+		for k, v := range over {
+			eff[k] = v
+		}
 		out["running"] = true
-		if _, err := svc.call(ctx, m.Cfg, http.MethodGet, "/api/tenants/"+p.Ref, nil, &live); err == nil && live.Data != nil {
-			for _, s := range settingSpecs {
-				if v, ok := live.Data[s.Key]; ok && v != nil {
-					eff[s.Key] = v
+		out["registered"] = builtinEngine(m).Tenant(p.Ref) != nil
+	} else {
+		var live struct {
+			Data map[string]any `json:"data"`
+		}
+		if info, err := m.Docker.Inspect(ctx, containerName(m.Cfg)); err == nil && info != nil && info.Running {
+			out["running"] = true
+			if _, err := svc.call(ctx, m.Cfg, http.MethodGet, "/api/tenants/"+p.Ref, nil, &live); err == nil && live.Data != nil {
+				for _, s := range settingSpecs {
+					if v, ok := live.Data[s.Key]; ok && v != nil {
+						eff[s.Key] = v
+					}
 				}
+				out["registered"] = true
 			}
-			out["registered"] = true
 		}
 	}
 	out["settings"] = eff

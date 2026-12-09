@@ -18,6 +18,7 @@ internal/project/      project manager, keys, lifecycle hooks, project_env
 internal/app/          shared services passed to gateway, admin and features
 internal/gateway/      Register(prefix, factory) + gateway (host/path mode, apikey, CORS, REST+Auth proxy)
 internal/admin/        Register(pattern, factory) + /api/admin (auth, tokens, projects)
+internal/realtime/     Realtime: container glue, and builtin/ (the Go server, KILERSTACK_REALTIME=builtin)
 internal/features/     one blank-import file per feature package
 internal/server/       `kilerstack serve`
 internal/panel/        web UI: html/template + htmx (embedded), no business logic
@@ -55,6 +56,7 @@ Several agents or developers share one machine and one Docker daemon. Each works
 | `KILERSTACK_POSTGRES_IMAGE` | Postgres image; applies when the instance is created (see below) | pinned `ghcr.io/supabase/postgres` tag in `internal/config` |
 | `KILERSTACK_FUNCTIONS` | Edge Functions runtime: `container` (shared edge-runtime) or `builtin` (Deno under the kilerstack supervisor) | `container` |
 | `KILERSTACK_FUNCTIONS_IMAGE` | image of the builtin runtime (a local build or a mirror) | pinned `ghcr.io/kilerstack/functions` tag |
+| `KILERSTACK_REALTIME` | `container` (shared Supabase Realtime container) or `builtin` (Go server in this process, [details](../internal/realtime/README.md)) | `container` |
 
 Rules:
 
@@ -145,6 +147,7 @@ go vet ./...
 go test ./...                                 # unit tests, no Docker
 KILERSTACK_IT=1 go test ./internal/project/     # Docker integration test, uses your instance
 cd e2e && npm install && npm test             # supabase-js acceptance tests, uses your instance
+KILERSTACK_REALTIME=builtin npm test          # the same suite with the built-in Realtime server
 scripts/instance-clean.sh core
 ```
 
@@ -168,6 +171,13 @@ logs in to the admin API and gives you:
 
 The server starts with `KILERSTACK_BASE_DOMAIN=gb.test`, so host mode works with a `Host: <ref>.gb.test` header and
 path mode works too. A feature adds its own `e2e/<feature>.test.mjs` and uses these helpers.
+
+Realtime has three files. `realtime.test.mjs` and `realtime-protocol.test.mjs` run in both modes
+(`KILERSTACK_REALTIME=container|builtin`); a few tests of the second file skip themselves in container mode.
+`realtime-diff.test.mjs` starts its own server twice (container, then builtin), runs the same realtime-js scenarios
+(`helpers/rt-scenarios.mjs`) and compares the events. It needs the server port free. `RT_DIFF_SAVE=1` saves each result
+in `e2e/rt-diff-<mode>.json.local`, `RT_DIFF_REUSE=container` skips the container run while you work on the built-in server.
+`node bench/realtime-bench.mjs 1000` measures memory with N subscribers and event latency against a running server.
 The SMTP sink tests need an address the containers can reach: macOS uses `host.docker.internal`, Linux needs `SMTP_SINK_HOST`.
 The test mail endpoint refuses private addresses on a production instance; the e2e server is a local instance, so loopback works there.
 Files run one after another (`--test-concurrency=1`): they share one server and one instance.

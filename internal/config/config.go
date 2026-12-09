@@ -57,6 +57,7 @@ type Config struct {
 	// layout of the image that made it: do not change the image of a running instance.
 	PostgresImage string
 	AuthMode      string // KILERSTACK_AUTH: container (default) or builtin; the default for projects with no mode of their own
+	Realtime      string // KILERSTACK_REALTIME: "container" (default) or "builtin" (Go server in this process)
 }
 
 // Load reads the environment and fills defaults. Secrets that are not set are
@@ -77,9 +78,13 @@ func Load() (*Config, error) {
 		DockerBin:     env("KILERSTACK_DOCKER", "docker"),
 		PostgresImage: env("KILERSTACK_POSTGRES_IMAGE", ImagePostgres),
 		AuthMode:      strings.ToLower(env("KILERSTACK_AUTH", "container")),
+		Realtime:      strings.ToLower(env("KILERSTACK_REALTIME", "container")),
 	}
 	if c.AuthMode != "container" && c.AuthMode != "builtin" {
 		return nil, fmt.Errorf("KILERSTACK_AUTH %q: use container or builtin", c.AuthMode)
+	}
+	if c.Realtime != "container" && c.Realtime != "builtin" {
+		return nil, fmt.Errorf("KILERSTACK_REALTIME %q: use container or builtin", c.Realtime)
 	}
 	if !instanceRe.MatchString(c.Instance) {
 		return nil, fmt.Errorf("KILERSTACK_INSTANCE %q: use 1-16 chars, a-z and 0-9, start with a letter", c.Instance)
@@ -125,6 +130,10 @@ func (c *Config) EnsureSecrets() error {
 	}
 	return nil
 }
+
+// RealtimeBuiltin reports whether Realtime runs inside this process
+// (KILERSTACK_REALTIME=builtin) instead of in the shared container.
+func (c *Config) RealtimeBuiltin() bool { return c.Realtime == "builtin" }
 
 // Name builds a resource name: ks-<instance>-<parts...>.
 // The prefix is "gb" when KILERSTACK_LEGACY_NAMES=growbase (see package names).

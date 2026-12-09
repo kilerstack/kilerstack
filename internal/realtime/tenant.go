@@ -36,6 +36,7 @@ type service struct {
 	gone     map[string]bool      // refs deleted in this process: never register them lazily
 	attempts map[string]time.Time // last lazy registration attempt per ref
 	pruned   bool                 // orphan tenants were removed once in this process
+	retired  bool                 // builtin mode: the container was stopped once in this process
 }
 
 var svc = &service{
@@ -148,6 +149,9 @@ func (s *service) ensureTenant(ctx context.Context, m *project.Manager, p *proje
 func (s *service) register(ctx context.Context, m *project.Manager, p *project.Project, lazy bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if m.Cfg.RealtimeBuiltin() {
+		return s.registerBuiltin(ctx, m, p, lazy)
+	}
 	s.knownMu.Lock()
 	if lazy && s.gone[p.Ref] {
 		s.knownMu.Unlock()
@@ -215,6 +219,9 @@ func (s *service) pruneOrphans(ctx context.Context, m *project.Manager) {
 func (s *service) dropTenant(ctx context.Context, m *project.Manager, p *project.Project, fence bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if m.Cfg.RealtimeBuiltin() {
+		return s.dropBuiltin(ctx, m, p, fence)
+	}
 	s.markKnown(p.Ref, false)
 	if fence {
 		s.knownMu.Lock()

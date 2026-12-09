@@ -1203,7 +1203,7 @@ test('functions: CORS preflight from a browser origin and no verify_jwt bypass',
 // Realtime (orbit messages, weavespec repositories)
 // =============================================================================================
 
-test('realtime: orbit messages INSERT filter, auth taken from the session (no manual setAuth)', { todo: 'deferred: cold Realtime tenant misses the first seconds of rows' }, async () => {
+test('realtime: orbit messages INSERT filter, auth taken from the session (no manual setAuth)', { todo: process.env.KILERSTACK_REALTIME !== 'builtin' && 'deferred: cold Realtime tenant misses the first seconds of rows (the built-in server has no such gap)' }, async () => {
   await psqlReload(proj.ref, `
     create table public.rt_families (id uuid primary key default gen_random_uuid(), name text);
     create table public.rt_members (family_id uuid references public.rt_families(id) on delete cascade, user_id uuid, primary key (family_id, user_id));
