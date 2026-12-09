@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kilerstack/kilerstack/internal/app"
+	"github.com/kilerstack/kilerstack/internal/names"
 )
 
 const (
@@ -100,11 +101,12 @@ func IsSecure(r *http.Request) bool {
 
 // CookieName is "__Host-kilerstack_session" on TLS (no Domain, Path=/), else
 // "kilerstack_session" (the __Host- prefix needs Secure, which needs TLS).
+// With KILERSTACK_LEGACY_NAMES=growbase the name is "growbase_session".
 func CookieName(r *http.Request) string {
 	if IsSecure(r) {
-		return "__Host-kilerstack_session"
+		return "__Host-" + names.Current().SessionCookie
 	}
-	return "kilerstack_session"
+	return names.Current().SessionCookie
 }
 
 // CheckPassword tests a password for a client. After 5 failures the client is

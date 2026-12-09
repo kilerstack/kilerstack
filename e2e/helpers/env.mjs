@@ -15,4 +15,8 @@ export const DATA_DIR = process.env.KILERSTACK_DATA_DIR || path.join(ROOT, 'data
 export const BIN = path.join(ROOT, 'bin', 'kilerstack')
 // Host mode is tested with this domain and a Host header. No DNS needed.
 export const BASE_DOMAIN = 'gb.test'
-export const DB_CONTAINER = `ks-${INSTANCE}-db`
+// KILERSTACK_LEGACY_NAMES=growbase runs the server with the old names (gb-<instance>-*, DB "growbase").
+export const LEGACY = process.env.KILERSTACK_LEGACY_NAMES === 'growbase'
+export const PREFIX = LEGACY ? 'gb' : 'ks'
+export const META_DB = LEGACY ? 'growbase' : 'kilerstack'
+export const DB_CONTAINER = `${PREFIX}-${INSTANCE}-db`

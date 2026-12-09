@@ -17,6 +17,7 @@ import (
 	"github.com/kilerstack/kilerstack/edge"
 	"github.com/kilerstack/kilerstack/internal/config"
 	"github.com/kilerstack/kilerstack/internal/dockerx"
+	"github.com/kilerstack/kilerstack/internal/names"
 )
 
 // limits are the resource limits of the runtime. Environment variables
@@ -30,9 +31,13 @@ type limits struct {
 	ContainerMem   string // docker --memory of the whole runtime (KILERSTACK_FN_CONTAINER_MEMORY)
 }
 
+// mainIndexTS is the embedded main worker. A legacy run gets the text of the old
+// code base (see names.Set.Rewrite), so the config hash does not change.
+func mainIndexTS() []byte { return []byte(names.Current().Rewrite(string(edge.MainIndexTS))) }
+
 func loadLimits() limits {
 	num := func(k string, def int) int {
-		if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(k))); err == nil && n >= 0 {
+		if n, err := strconv.Atoi(strings.TrimSpace(names.Getenv(k))); err == nil && n >= 0 {
 			return n
 		}
 		return def
@@ -43,7 +48,7 @@ func loadLimits() limits {
 		CPUSoftMS:      num("KILERSTACK_FN_CPU_SOFT_MS", 0),
 		CPUHardMS:      num("KILERSTACK_FN_CPU_HARD_MS", 0),
 		MaxParallelism: num("KILERSTACK_FN_MAX_PARALLELISM", 32),
-		ContainerMem:   strings.TrimSpace(os.Getenv("KILERSTACK_FN_CONTAINER_MEMORY")),
+		ContainerMem:   strings.TrimSpace(names.Getenv("KILERSTACK_FN_CONTAINER_MEMORY")),
 	}
 	if l.MemoryMB < 16 {
 		l.MemoryMB = 16
@@ -112,7 +117,7 @@ func (s *Service) spec(port int) dockerx.Spec {
 	for _, k := range keys {
 		h.Write([]byte("\x00" + k + "=" + env[k]))
 	}
-	h.Write(edge.MainIndexTS) // a new main worker recreates the container
+	h.Write(mainIndexTS()) // a new main worker recreates the container
 	return dockerx.Spec{
 		Name:    s.containerName(),
 		Image:   config.ImageEdgeRuntime,
@@ -123,10 +128,10 @@ func (s *Service) spec(port int) dockerx.Spec {
 		Args:    args,
 		Extra:   extra,
 		Labels: map[string]string{
-			"kilerstack.instance": cfg.Instance,
-			"kilerstack.role":     "functions",
-			"kilerstack.port":     strconv.Itoa(port),
-			"kilerstack.cfg":      hex.EncodeToString(h.Sum(nil)[:8]),
+			names.Current().Label("instance"): cfg.Instance,
+			names.Current().Label("role"):     "functions",
+			names.Current().Label("port"):     strconv.Itoa(port),
+			names.Current().Label("cfg"):      hex.EncodeToString(h.Sum(nil)[:8]),
 		},
 	}
 }
@@ -150,8 +155,8 @@ func (s *Service) EnsureRuntime(ctx context.Context) error {
 		return err
 	}
 	mainFile := filepath.Join(mainDir, "index.ts")
-	if cur, err := os.ReadFile(mainFile); err != nil || string(cur) != string(edge.MainIndexTS) {
-		if err := writeFileAtomic(mainFile, edge.MainIndexTS, 0o644); err != nil {
+	if cur, err := os.ReadFile(mainFile); err != nil || string(cur) != string(mainIndexTS()) {
+		if err := writeFileAtomic(mainFile, mainIndexTS(), 0o644); err != nil {
 			return err
 		}
 	}
@@ -164,7 +169,7 @@ func (s *Service) EnsureRuntime(ctx context.Context) error {
 	}
 	port := 0
 	if info != nil {
-		port, _ = strconv.Atoi(info.Labels["kilerstack.port"])
+		port, _ = strconv.Atoi(info.Labels[names.Current().Label("port")])
 	}
 	if port == 0 {
 		if port, err = s.pickPort(); err != nil {
@@ -172,7 +177,7 @@ func (s *Service) EnsureRuntime(ctx context.Context) error {
 		}
 	}
 	spec := s.spec(port)
-	if info != nil && info.Labels["kilerstack.cfg"] != spec.Labels["kilerstack.cfg"] {
+	if info != nil && info.Labels[names.Current().Label("cfg")] != spec.Labels[names.Current().Label("cfg")] {
 		s.m.Log.Info("functions runtime config changed; recreating", "name", name)
 		if err := d.Remove(ctx, name); err != nil {
 			return err

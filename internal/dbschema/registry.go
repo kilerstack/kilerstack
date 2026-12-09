@@ -23,6 +23,8 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+
+	"github.com/kilerstack/kilerstack/internal/names"
 )
 
 // Target selects the database a migration applies to.
@@ -56,6 +58,9 @@ func Register(m Migration) {
 	if m.Target != Template && m.Target != Meta {
 		panic(fmt.Sprintf("dbschema: migration %q has invalid target %q", m.ID, m.Target))
 	}
+	// Migration SQL is written with the kilerstack names. A legacy run rewrites
+	// them, so existing growbase databases keep their object names.
+	m.SQL = names.Current().Rewrite(m.SQL)
 	mu.Lock()
 	defer mu.Unlock()
 	if _, dup := registry[m.ID]; dup {

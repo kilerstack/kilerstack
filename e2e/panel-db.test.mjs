@@ -5,6 +5,8 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { startServer, createProject, deleteProject, psql } from './helpers/server.mjs'
 import { panelSession, until } from './helpers/panel.mjs'
+import path from 'node:path'
+import { DATA_DIR } from './helpers/env.mjs'
 
 let srv, proj, s, base
 
@@ -211,7 +213,7 @@ test('roles list and settings show no secret', async () => {
   const set = await s.html(`${base}/settings`)
   assert.match(set.text, /\[YOUR-PASSWORD\]/)
   assert.match(set.text, /max_connections/)
-  const pw = (await import('node:fs')).readFileSync(new URL('../data/' + (process.env.KILERSTACK_INSTANCE || 'dev') + '/.db_password', import.meta.url), 'utf8').trim()
+  const pw = (await import('node:fs')).readFileSync(path.join(DATA_DIR, '.db_password'), 'utf8').trim()
   assert.doesNotMatch(set.text, new RegExp(pw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
 })
 

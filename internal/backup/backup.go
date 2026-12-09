@@ -26,6 +26,7 @@ import (
 
 	"github.com/kilerstack/kilerstack/internal/app"
 	"github.com/kilerstack/kilerstack/internal/dbschema"
+	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
 
@@ -309,11 +310,11 @@ func (s *Service) RunAll(ctx context.Context, kind string) ([]RunAllResult, erro
 // Hour returns the local hour of the nightly backup (KILERSTACK_BACKUP_HOUR,
 // default 3). The second result is false when KILERSTACK_BACKUP=off.
 func Hour() (int, bool) {
-	if strings.EqualFold(os.Getenv("KILERSTACK_BACKUP"), "off") {
+	if strings.EqualFold(names.Getenv("KILERSTACK_BACKUP"), "off") {
 		return 0, false
 	}
 	h := 3
-	if v := strings.TrimSpace(os.Getenv("KILERSTACK_BACKUP_HOUR")); v != "" {
+	if v := strings.TrimSpace(names.Getenv("KILERSTACK_BACKUP_HOUR")); v != "" {
 		var n int
 		if _, err := fmt.Sscanf(v, "%d", &n); err == nil && n >= 0 && n <= 23 {
 			h = n

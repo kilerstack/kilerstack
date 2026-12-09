@@ -14,10 +14,17 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kilerstack/kilerstack/internal/config"
+	"github.com/kilerstack/kilerstack/internal/names"
 )
 
+// requestLog is the request log table: net._kilerstack_request_log
+// (net._growbase_request_log with legacy names).
+func requestLog() string { return "net." + names.Current().RequestLogTable }
+
+// notifyChannel is "kilerstack_net" ("growbase_net" with legacy names).
+var notifyChannel = names.Current().NetChannel
+
 const (
-	notifyChannel  = "kilerstack_net"
 	maxInFlight    = 8               // concurrent requests per project
 	claimBatch     = 50              // rows taken from the queue at once
 	pollEvery      = 5 * time.Second // fallback when no notification arrives
@@ -219,7 +226,7 @@ func store(ctx context.Context, pool *pgxpool.Pool, r Request, res *Response) er
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		insert into net._kilerstack_request_log(id, method, url, status_code, timed_out, error_msg, duration_ms)
+		insert into `+requestLog()+`(id, method, url, status_code, timed_out, error_msg, duration_ms)
 		values ($1, $2, $3, $4, $5, $6, $7)`,
 		r.ID, strings.ToUpper(r.Method), truncate(r.URL, 2000), res.StatusCode, res.TimedOut, res.ErrorMsg, ms); err != nil {
 		return err
@@ -247,7 +254,7 @@ func (w *worker) clean(ctx context.Context, conn *pgx.Conn) error {
 		responseTTL.Seconds()); err != nil && !isMissing(err) {
 		return err
 	}
-	if _, err := conn.Exec(ctx, `delete from net._kilerstack_request_log where created < now() - make_interval(secs => $1)`,
+	if _, err := conn.Exec(ctx, `delete from `+requestLog()+` where created < now() - make_interval(secs => $1)`,
 		requestLogTTL.Seconds()); err != nil && !isMissing(err) {
 		return err
 	}

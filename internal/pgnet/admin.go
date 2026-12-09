@@ -70,7 +70,7 @@ func (s *service) listRequests(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close(context.WithoutCancel(ctx))
 	rows, err := conn.Query(ctx, `
 		select id, method, url, status_code, timed_out, error_msg, duration_ms, created
-		from net._kilerstack_request_log
+		from `+requestLog()+`
 		where `+cond+` and ($2::bigint is null or id < $2)
 		order by id desc limit $1`, limit+1, before)
 	if err != nil {

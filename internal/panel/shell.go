@@ -9,9 +9,9 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 
+	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
 
@@ -59,7 +59,7 @@ type ItemView struct {
 // ("production" or "local") wins. Else the instance name prod/production, or
 // a public https URL that is not a loopback address, means production.
 func (p *Panel) envKind() string {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("KILERSTACK_ENV"))) {
+	switch strings.ToLower(strings.TrimSpace(names.Getenv("KILERSTACK_ENV"))) {
 	case "production", "prod":
 		return "production"
 	case "local", "dev", "development":

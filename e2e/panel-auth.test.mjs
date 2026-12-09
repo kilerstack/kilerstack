@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import { createClient } from '@supabase/supabase-js'
 import { startServer, createProject, deleteProject, psql } from './helpers/server.mjs'
 import { startSmtpSink } from './helpers/smtp-sink.mjs'
-import { INSTANCE } from './helpers/env.mjs'
+import { INSTANCE, PREFIX } from './helpers/env.mjs'
 
 let srv, proj, sink, cookie = '', csrf = ''
 const A = { email: 'alice-w4@example.com', password: 'Passw0rd!xx' }
@@ -36,7 +36,7 @@ const envOf = async () => {
   return Object.fromEntries(r.json.env.map((e) => [e.key, e]))
 }
 const client = () => createClient(proj.url, proj.anonKey, { auth: { persistSession: false, autoRefreshToken: false } })
-const authContainerEnv = () => execFileSync('docker', ['exec', `ks-${INSTANCE}-${proj.ref}-auth`, 'env'], { encoding: 'utf8' })
+const authContainerEnv = () => execFileSync('docker', ['exec', `${PREFIX}-${INSTANCE}-${proj.ref}-auth`, 'env'], { encoding: 'utf8' })
 const jwtClaims = (t) => JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString())
 const settings = async () => (await fetch(`${proj.url}/auth/v1/settings`, { headers: { apikey: proj.anonKey } })).json()
 

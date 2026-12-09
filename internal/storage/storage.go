@@ -35,6 +35,7 @@ import (
 	"github.com/kilerstack/kilerstack/internal/app"
 	"github.com/kilerstack/kilerstack/internal/dbschema"
 	"github.com/kilerstack/kilerstack/internal/gateway"
+	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
 
@@ -89,7 +90,7 @@ var (
 func Shared(a *app.App) *Service {
 	sharedOnce.Do(func() {
 		limit := DefaultFileSizeLimit
-		if v := strings.TrimSpace(os.Getenv("KILERSTACK_STORAGE_FILE_SIZE_LIMIT")); v != "" {
+		if v := strings.TrimSpace(names.Getenv("KILERSTACK_STORAGE_FILE_SIZE_LIMIT")); v != "" {
 			if n, err := parseSize(v); err == nil && n > 0 {
 				limit = n
 			}
@@ -137,7 +138,7 @@ func (s *Service) pool(ctx context.Context, p *project.Project) (*pgxpool.Pool, 
 	}
 	u.User = url.UserPassword("supabase_storage_admin", s.app.Cfg.DBPassword)
 	q := u.Query()
-	q.Set("application_name", "kilerstack-storage")
+	q.Set("application_name", names.Current().StorageAppName)
 	u.RawQuery = q.Encode()
 	cfg, err := pgxpool.ParseConfig(u.String())
 	if err != nil {

@@ -22,13 +22,13 @@ import (
 	"context"
 	_ "embed"
 	"net/http"
-	"os"
 	"strconv"
 	"sync"
 
 	"github.com/kilerstack/kilerstack/internal/admin"
 	"github.com/kilerstack/kilerstack/internal/app"
 	"github.com/kilerstack/kilerstack/internal/dbschema"
+	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
 
@@ -113,7 +113,7 @@ func (s *service) ensure(p *project.Project) {
 }
 
 func envInt(k string, def int) int {
-	if n, err := strconv.Atoi(os.Getenv(k)); err == nil && n > 0 {
+	if n, err := strconv.Atoi(names.Getenv(k)); err == nil && n > 0 {
 		return n
 	}
 	return def

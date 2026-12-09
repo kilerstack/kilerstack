@@ -6,6 +6,7 @@
 cmd/kilerstack/          CLI: serve, project create|list|keys|start|stop|delete, token create|list|revoke
 internal/cli/          HTTP CLI commands: db push|import, functions deploy|list, backup (register themselves)
 internal/config/       env settings, pinned image tags
+internal/names/        every name derived from the product name; KILERSTACK_LEGACY_NAMES; GROWBASE_* env fallback
 internal/dockerx/      docker CLI wrapper (no SDK); refuses names outside ks-<instance>-
 internal/pg/           pgx helpers
 internal/dbschema/     SQL migration registry + runner (template, meta)
@@ -44,6 +45,7 @@ Several agents or developers share one machine and one Docker daemon. Each works
 | `KILERSTACK_DB_PASSWORD` | Postgres and role password | generated, stored in `<data>/.db_password` |
 | `KILERSTACK_SHARED_BUFFERS` | Postgres `shared_buffers` | `256MB` |
 | `KILERSTACK_INTERNAL_URL` | how containers reach kilerstack | `host.docker.internal:<port>` on macOS, bridge IP on Linux |
+| `KILERSTACK_LEGACY_NAMES` | `growbase`: use the names of the code base before the rename (see below) | empty |
 
 Rules:
 
@@ -56,6 +58,34 @@ Rules:
 
 Known ranges used by the build workflow (the fix workflow used `final` on 39000-39999): core 30000-30999, storage 31000-31999, functions 32000-32999,
 ops 33000-33999, realtime 34000-34999, it 35000-35999, panel 36000-36999, cron 38000-38999.
+
+## Legacy names (`KILERSTACK_LEGACY_NAMES=growbase`)
+
+Before the rename the product was called growbase. A server that runs on data from the old code keeps the old names
+when you set `KILERSTACK_LEGACY_NAMES=growbase`. The switch is read when the process starts. Any other non-empty value
+stops the start with an error, because the wrong names would create a second, empty set of databases.
+
+| Name | Default | Legacy |
+|---|---|---|
+| Env prefix | `KILERSTACK_*` | `GROWBASE_*` is read when the `KILERSTACK_*` variable is unset or empty (always, with or without the switch) |
+| Docker resources | `ks-<instance>-*` | `gb-<instance>-*` |
+| Docker labels | `kilerstack.instance`, `.role`, `.ref`, `.cfg`, `.port` | `growbase.*` |
+| Meta DB, template DB, Realtime DB | `kilerstack`, `kilerstack_template`, `kilerstack_realtime` | `growbase`, `growbase_template`, `growbase_realtime` |
+| Migration table in the meta DB | `kilerstack_migrations` | `growbase_migrations` |
+| Request log table in every project DB | `net._kilerstack_request_log` | `net._growbase_request_log` |
+| NOTIFY channels | `kilerstack_net`, `kilerstack_cron` | `growbase_net`, `growbase_cron` |
+| Realtime tenant host suffix, secret label, token issuer | `realtime.kilerstack.internal`, `kilerstack/realtime/`, `kilerstack` | `growbase` in each |
+| Session cookie | `kilerstack_session` | `growbase_session` |
+| Postgres `application_name` | `kilerstack`, `kilerstack-storage`, `kilerstack_cron` | `growbase`, `growbase-storage`, `growbase_cron` |
+
+All of them come from `internal/names`. Do not write a product-derived name as a literal anywhere else. Embedded SQL and the
+Edge Functions main worker are written with the kilerstack names; `names.Set.Rewrite` turns them into the old text at start-up,
+so migration checksums and the config hash of the functions container stay equal and no container is recreated.
+Names that are not derived from the product stay as they are: `gb_rt_<ref>` (replication slot), the `gb_*` cookies,
+`x-gb-*` headers, `gbt_` token prefix, `GB_FN_*` container variables, `p_<ref>` project databases.
+
+The e2e suite follows the switch: `KILERSTACK_LEGACY_NAMES=growbase npm test` expects `gb-<instance>-*` and the DB `growbase`.
+`scripts/instance-clean.sh` also follows it.
 
 ## Postgres container log
 
