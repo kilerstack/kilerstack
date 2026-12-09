@@ -117,13 +117,20 @@ func (s *Set) Resource(instance string, parts ...string) string {
 	return strings.Join(append([]string{s.ResourcePrefix, instance}, parts...), "-")
 }
 
-// SQL rewrites a script written with the kilerstack names to the names of this
-// set. With the default names it returns the script unchanged.
-func (s *Set) SQL(sql string) string {
+// Rewrite changes the product name in text that kilerstack ships with the
+// kilerstack names: embedded SQL and the Edge Functions main worker. With the
+// default names it returns the text unchanged. A legacy run gets the text of the
+// old code base byte for byte. That keeps the migration checksums and the config
+// hash of the functions container equal, so the container is not recreated.
+func (s *Set) Rewrite(text string) string {
 	if s.Product == "kilerstack" {
-		return sql
+		return text
 	}
-	return strings.ReplaceAll(sql, "kilerstack", s.Product)
+	return strings.NewReplacer(
+		"kilerstack", s.Product,
+		"KILERSTACK", strings.ToUpper(s.Product),
+		"Kilerstack", strings.ToUpper(s.Product[:1])+s.Product[1:],
+	).Replace(text)
 }
 
 // Getenv returns an environment variable. A KILERSTACK_* name falls back to the

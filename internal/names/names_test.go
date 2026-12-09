@@ -87,19 +87,19 @@ func TestResourceAndLabel(t *testing.T) {
 	}
 }
 
-func TestSQLRewrite(t *testing.T) {
-	in := "create table net._kilerstack_request_log(id int); select pg_notify('kilerstack_net', '');"
+func TestRewrite(t *testing.T) {
+	in := "create table net._kilerstack_request_log(id int); select pg_notify('kilerstack_net', ''); -- $KILERSTACK_DATA_DIR, Kilerstack"
 	d, _ := For("")
 	l, _ := For("growbase")
-	if d.SQL(in) != in {
-		t.Error("default names must not change SQL")
+	if d.Rewrite(in) != in {
+		t.Error("default names must not change text")
 	}
-	want := "create table net._growbase_request_log(id int); select pg_notify('growbase_net', '');"
-	if got := l.SQL(in); got != want {
-		t.Errorf("legacy SQL = %q", got)
+	want := "create table net._growbase_request_log(id int); select pg_notify('growbase_net', ''); -- $GROWBASE_DATA_DIR, Growbase"
+	if got := l.Rewrite(in); got != want {
+		t.Errorf("legacy text = %q", got)
 	}
-	if strings.Contains(l.SQL(in), "kilerstack") {
-		t.Error("legacy SQL still names kilerstack")
+	if strings.Contains(l.Rewrite(in), "kilerstack") {
+		t.Error("legacy text still names kilerstack")
 	}
 }
 

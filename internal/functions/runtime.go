@@ -31,6 +31,10 @@ type limits struct {
 	ContainerMem   string // docker --memory of the whole runtime (KILERSTACK_FN_CONTAINER_MEMORY)
 }
 
+// mainIndexTS is the embedded main worker. A legacy run gets the text of the old
+// code base (see names.Set.Rewrite), so the config hash does not change.
+func mainIndexTS() []byte { return []byte(names.Current().Rewrite(string(edge.MainIndexTS))) }
+
 func loadLimits() limits {
 	num := func(k string, def int) int {
 		if n, err := strconv.Atoi(strings.TrimSpace(names.Getenv(k))); err == nil && n >= 0 {
@@ -113,7 +117,7 @@ func (s *Service) spec(port int) dockerx.Spec {
 	for _, k := range keys {
 		h.Write([]byte("\x00" + k + "=" + env[k]))
 	}
-	h.Write(edge.MainIndexTS) // a new main worker recreates the container
+	h.Write(mainIndexTS()) // a new main worker recreates the container
 	return dockerx.Spec{
 		Name:    s.containerName(),
 		Image:   config.ImageEdgeRuntime,
@@ -151,8 +155,8 @@ func (s *Service) EnsureRuntime(ctx context.Context) error {
 		return err
 	}
 	mainFile := filepath.Join(mainDir, "index.ts")
-	if cur, err := os.ReadFile(mainFile); err != nil || string(cur) != string(edge.MainIndexTS) {
-		if err := writeFileAtomic(mainFile, edge.MainIndexTS, 0o644); err != nil {
+	if cur, err := os.ReadFile(mainFile); err != nil || string(cur) != string(mainIndexTS()) {
+		if err := writeFileAtomic(mainFile, mainIndexTS(), 0o644); err != nil {
 			return err
 		}
 	}

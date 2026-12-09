@@ -63,7 +63,7 @@ func (r *Runner) WithLock(ctx context.Context, fn func(ctx context.Context) erro
 // EnsureTracking creates the bookkeeping tables in the meta DB.
 // Call it inside WithLock.
 func (r *Runner) EnsureTracking(ctx context.Context) error {
-	_, err := r.Meta.Exec(ctx, names.Current().SQL(`
+	_, err := r.Meta.Exec(ctx, names.Current().Rewrite(`
 create table if not exists kilerstack_migrations (
   id text primary key,
   target text not null,
@@ -97,7 +97,7 @@ func (r *Runner) ApplyMeta(ctx context.Context) error {
 			_ = tx.Rollback(ctx)
 			return fmt.Errorf("meta migration %s: %w", m.ID, err)
 		}
-		if _, err := tx.Exec(ctx, names.Current().SQL(`insert into kilerstack_migrations(id,target,checksum) values($1,$2,$3)`),
+		if _, err := tx.Exec(ctx, names.Current().Rewrite(`insert into kilerstack_migrations(id,target,checksum) values($1,$2,$3)`),
 			m.ID, string(Meta), sum(m.SQL)); err != nil {
 			_ = tx.Rollback(ctx)
 			return err
@@ -113,7 +113,7 @@ func (r *Runner) ApplyMeta(ctx context.Context) error {
 // ResetTemplateRecords forgets applied template migrations. Use it right
 // after the template DB is recreated. Call it inside WithLock.
 func (r *Runner) ResetTemplateRecords(ctx context.Context) error {
-	_, err := r.Meta.Exec(ctx, names.Current().SQL(`delete from kilerstack_migrations where target = 'template'`))
+	_, err := r.Meta.Exec(ctx, names.Current().Rewrite(`delete from kilerstack_migrations where target = 'template'`))
 	return err
 }
 
@@ -142,7 +142,7 @@ func (r *Runner) ApplyTemplate(ctx context.Context, templateDB string) error {
 		if err := execTx(ctx, conn, m.SQL); err != nil {
 			return fmt.Errorf("template migration %s: %w", m.ID, err)
 		}
-		if _, err := r.Meta.Exec(ctx, names.Current().SQL(`insert into kilerstack_migrations(id,target,checksum) values($1,$2,$3)
+		if _, err := r.Meta.Exec(ctx, names.Current().Rewrite(`insert into kilerstack_migrations(id,target,checksum) values($1,$2,$3)
 			on conflict (id) do nothing`), m.ID, string(Template), sum(m.SQL)); err != nil {
 			return err
 		}
@@ -232,7 +232,7 @@ func (r *Runner) applyProject(ctx context.Context, ref, db string) error {
 // project. Call it inside WithLock, in the same critical section that ran
 // CREATE DATABASE ... TEMPLATE.
 func (r *Runner) RecordProject(ctx context.Context, ref string) error {
-	_, err := r.Meta.Exec(ctx, names.Current().SQL(`insert into project_migrations(ref,id)
+	_, err := r.Meta.Exec(ctx, names.Current().Rewrite(`insert into project_migrations(ref,id)
 		select $1, id from kilerstack_migrations where target = 'template' on conflict do nothing`), ref)
 	return err
 }
@@ -244,7 +244,7 @@ func (r *Runner) ForgetProject(ctx context.Context, ref string) error {
 }
 
 func (r *Runner) appliedIDs(ctx context.Context, t Target) (map[string]bool, error) {
-	rows, err := r.Meta.Query(ctx, names.Current().SQL(`select id, checksum from kilerstack_migrations where target = $1`), string(t))
+	rows, err := r.Meta.Query(ctx, names.Current().Rewrite(`select id, checksum from kilerstack_migrations where target = $1`), string(t))
 	if err != nil {
 		return nil, err
 	}

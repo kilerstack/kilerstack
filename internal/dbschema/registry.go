@@ -60,7 +60,7 @@ func Register(m Migration) {
 	}
 	// Migration SQL is written with the kilerstack names. A legacy run rewrites
 	// them, so existing growbase databases keep their object names.
-	m.SQL = names.Current().SQL(m.SQL)
+	m.SQL = names.Current().Rewrite(m.SQL)
 	mu.Lock()
 	defer mu.Unlock()
 	if _, dup := registry[m.ID]; dup {
