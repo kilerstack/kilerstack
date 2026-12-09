@@ -272,6 +272,12 @@ test('env: the function sees SUPABASE_* and its secrets; builtin adds nothing of
   }
 })
 
+test('serve() from std/http (old Supabase starter) works in both modes', async () => {
+  const res = await call('stdserve', { method: 'POST', body: '{}' })
+  assert.equal(res.status, 200, await res.clone().text())
+  assert.deepEqual(await res.json(), { via: 'std serve', method: 'POST' })
+})
+
 test('export default { fetch } (builtin runs it; the old runtime may not)', async () => {
   const res = await call('deflt')
   if (BUILTIN) {

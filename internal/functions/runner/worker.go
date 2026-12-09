@@ -366,10 +366,19 @@ func (s *Supervisor) denoArgs(w *worker, dir string) []string {
 		"run", "--quiet", "--no-prompt", "--no-lock", "--no-config",
 		"--v8-flags=--max-old-space-size=" + strconv.Itoa(s.cfg.MemoryMB),
 		"--allow-net", "--allow-env", "--allow-sys", "--allow-import",
-		"--allow-read=" + strings.Join([]string{proj, s.cfg.DenoDir, w.sock}, ","),
+		"--allow-read=" + strings.Join([]string{proj, s.cfg.DenoDir, w.sock, filepath.Join(s.cfg.RunDir, stdShimName)}, ","),
 		"--allow-write=" + w.sock,
 	}
-	if im := importMapFor(s.cfg.FunctionsDir, w.ref, w.slug); im != "" {
+	shim := filepath.Join(s.cfg.RunDir, stdShimName)
+	im := importMapFor(s.cfg.FunctionsDir, w.ref, w.slug)
+	if urls := stdServeURLs(proj, dir); len(urls) > 0 {
+		if merged, err := writeShimImportMap(s.cfg.RunDir, w.ref, w.slug, im, urls, shim); err == nil {
+			im = merged
+		} else {
+			s.logf("%s/%s: std/http stand-in not used: %v", w.ref, w.slug, err)
+		}
+	}
+	if im != "" {
 		args = append(args, "--import-map="+im)
 	}
 	return args

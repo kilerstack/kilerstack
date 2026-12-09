@@ -21,6 +21,9 @@ import (
 //go:embed worker.js
 var workerJS []byte
 
+//go:embed std_http_server.js
+var stdHTTPServerJS []byte
+
 var (
 	refRe  = regexp.MustCompile(`^[a-z][a-z0-9]{3,29}$`)
 	slugRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,62}$`)
@@ -68,6 +71,9 @@ func New(cfg Config) (*Supervisor, error) {
 	}
 	wp := filepath.Join(cfg.RunDir, "worker.js")
 	if err := os.WriteFile(wp, workerJS, 0o600); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(cfg.RunDir, stdShimName), stdHTTPServerJS, 0o600); err != nil {
 		return nil, err
 	}
 	return &Supervisor{
