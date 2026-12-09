@@ -118,6 +118,7 @@ func shared(m *project.Manager) *Service {
 			m:       m,
 			dir:     filepath.Join(m.Cfg.DataDir, "functions"),
 			limits:  loadLimits(),
+			builtin: builtinMode(m),
 			fns:     map[string]fnEntry{},
 			envs:    map[string]envEntry{},
 			gen:     map[string]uint64{},
