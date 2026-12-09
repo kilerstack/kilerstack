@@ -22,11 +22,14 @@ type Slot struct {
 
 // Status is the body of GET /api/admin/realtime.
 type Status struct {
+	Mode      string `json:"mode"` // container or builtin
 	Image     string `json:"image"`
 	Container string `json:"container"`
 	Running   bool   `json:"running"`
 	Memory    string `json:"memory,omitempty"`
 	Tenants   int    `json:"tenants"`
+	Sockets   int    `json:"sockets,omitempty"`  // builtin: open WebSockets
+	Channels  int    `json:"channels,omitempty"` // builtin: joined channels
 	Slots     []Slot `json:"slots"`
 }
 
@@ -38,22 +41,33 @@ func (h statusHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	m := h.a.Manager
-	st := Status{Image: Image, Container: containerName(m.Cfg), Slots: []Slot{}}
-	info, err := m.Docker.Inspect(ctx, st.Container)
-	if err != nil {
-		admin.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if info != nil && info.Running {
-		st.Running = true
-		if out, err := m.Docker.Run(ctx, "stats", "--no-stream", "--format", "{{.MemUsage}}", st.Container); err == nil {
-			st.Memory = strings.TrimSpace(out)
+	st := Status{Mode: "container", Image: Image, Container: containerName(m.Cfg), Slots: []Slot{}}
+	if m.Cfg.RealtimeBuiltin() {
+		// The server runs inside this process: no container, memory is the process heap.
+		st.Mode, st.Image, st.Container, st.Running, st.Memory = "builtin", "builtin", "", true, builtinMemory()
+		stats := builtinEngine(m).Stats()
+		st.Tenants = len(stats)
+		for _, t := range stats {
+			st.Sockets += t.Sockets
+			st.Channels += t.Channels
 		}
-		var list struct {
-			Data []struct{} `json:"data"`
+	} else {
+		info, err := m.Docker.Inspect(ctx, st.Container)
+		if err != nil {
+			admin.WriteError(w, http.StatusInternalServerError, err.Error())
+			return
 		}
-		if _, err := svc.call(ctx, m.Cfg, http.MethodGet, "/api/tenants", nil, &list); err == nil {
-			st.Tenants = len(list.Data)
+		if info != nil && info.Running {
+			st.Running = true
+			if out, err := m.Docker.Run(ctx, "stats", "--no-stream", "--format", "{{.MemUsage}}", st.Container); err == nil {
+				st.Memory = strings.TrimSpace(out)
+			}
+			var list struct {
+				Data []struct{} `json:"data"`
+			}
+			if _, err := svc.call(ctx, m.Cfg, http.MethodGet, "/api/tenants", nil, &list); err == nil {
+				st.Tenants = len(list.Data)
+			}
 		}
 	}
 	conn, err := m.AdminConn(ctx, "template1")

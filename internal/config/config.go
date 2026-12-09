@@ -47,6 +47,7 @@ type Config struct {
 	SharedBuffers string // KILERSTACK_SHARED_BUFFERS
 	InternalURL   string // KILERSTACK_INTERNAL_URL: how containers reach kilerstack
 	DockerBin     string // KILERSTACK_DOCKER
+	Realtime      string // KILERSTACK_REALTIME: "container" (default) or "builtin" (Go server in this process)
 }
 
 // Load reads the environment and fills defaults. Secrets that are not set are
@@ -62,6 +63,10 @@ func Load() (*Config, error) {
 		SharedBuffers: env("KILERSTACK_SHARED_BUFFERS", "256MB"),
 		InternalURL:   strings.TrimRight(os.Getenv("KILERSTACK_INTERNAL_URL"), "/"),
 		DockerBin:     env("KILERSTACK_DOCKER", "docker"),
+		Realtime:      strings.ToLower(env("KILERSTACK_REALTIME", "container")),
+	}
+	if c.Realtime != "container" && c.Realtime != "builtin" {
+		return nil, fmt.Errorf("KILERSTACK_REALTIME %q: use container or builtin", c.Realtime)
 	}
 	if !instanceRe.MatchString(c.Instance) {
 		return nil, fmt.Errorf("KILERSTACK_INSTANCE %q: use 1-16 chars, a-z and 0-9, start with a letter", c.Instance)
@@ -107,6 +112,10 @@ func (c *Config) EnsureSecrets() error {
 	}
 	return nil
 }
+
+// RealtimeBuiltin reports whether Realtime runs inside this process
+// (KILERSTACK_REALTIME=builtin) instead of in the shared container.
+func (c *Config) RealtimeBuiltin() bool { return c.Realtime == "builtin" }
 
 // Name builds a resource name: ks-<instance>-<parts...>.
 func (c *Config) Name(parts ...string) string {

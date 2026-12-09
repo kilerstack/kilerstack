@@ -92,6 +92,10 @@ func newHandler(a *app.App) (*handler, error) {
 
 // ServeProject implements gateway.Handler.
 func (h *handler) ServeProject(w http.ResponseWriter, r *http.Request, p *project.Project) {
+	if h.a.Cfg.RealtimeBuiltin() {
+		h.serveBuiltin(w, r, p)
+		return
+	}
 	path, ok := mapPath(r.URL.Path)
 	if !ok {
 		writeErr(w, http.StatusNotFound, "Not found")
