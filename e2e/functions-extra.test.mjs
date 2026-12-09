@@ -239,6 +239,7 @@ test('crash loop: repeated crashes do not stop other functions or the runtime', 
 // ---- builtin only: the sandbox of the Deno process ----
 
 test('CPU: a busy loop is stopped; builtin stops it by CPU time long before the wall clock limit', async () => {
+  assert.equal((await call('probe')).status, 200) // runtime warm: the time below is the loop
   const t0 = Date.now()
   const res = await call('spin')
   assert.ok(res.status >= 500, `spin status ${res.status}`)
