@@ -120,6 +120,12 @@ supabase-js ── /p/<ref>/realtime/v1/websocket ──> gateway (apikey check,
                                                  realtime.subscription rows  ──> realtime.list_changes_sync (apply_rls)
 ```
 
+### Needs
+
+The Postgres image must have the `wal2json` output plugin and run with `wal_level=logical` and enough
+`max_replication_slots` (core sets 32). The pinned `supabase/postgres` image has all three. An image of your own must ship wal2json.
+The schema install creates the roles `supabase_realtime_admin` and `dashboard_user` when they are missing.
+
 ### Files
 
 | File | What |

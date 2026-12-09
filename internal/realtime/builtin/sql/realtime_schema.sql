@@ -18,6 +18,20 @@
 -- records the same migration versions in realtime.schema_migrations, so the
 -- container can take the database over again without running its migrations.
 
+-- Roles the schema grants to. The Supabase Postgres image has them; another image may not.
+-- Roles are cluster-wide, so they are only created when missing.
+DO $kilerstack$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_realtime_admin') THEN
+    CREATE ROLE supabase_realtime_admin NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dashboard_user') THEN
+    CREATE ROLE dashboard_user NOSUPERUSER CREATEDB CREATEROLE REPLICATION;
+  END IF;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $kilerstack$;
+
+CREATE SCHEMA IF NOT EXISTS realtime;
+
 DO $kilerstack$ BEGIN
 CREATE TYPE realtime.action AS ENUM (
     'INSERT',
