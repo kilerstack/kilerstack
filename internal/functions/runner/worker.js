@@ -88,15 +88,21 @@ function target(req) {
 realServe({ path: sock, onListen() {} }, async (req, info) => {
   const url = target(req)
   if (new URL(url).pathname === '/__fnd/ping') return new Response('ok')
-  const noBody = req.method === 'GET' || req.method === 'HEAD'
-  const forwarded = new Request(url, {
-    method: req.method,
-    headers: req.headers,
-    body: noBody ? undefined : req.body,
-    signal: req.signal,
-    // @ts-ignore duplex is required for a streamed body
-    duplex: 'half',
-  })
+  // Keep the original request object (Deno.upgradeWebSocket needs it) and fix its URL.
+  let forwarded = req
+  try {
+    Object.defineProperty(req, 'url', { value: url, configurable: true })
+  } catch {
+    const noBody = req.method === 'GET' || req.method === 'HEAD'
+    forwarded = new Request(url, {
+      method: req.method,
+      headers: req.headers,
+      body: noBody ? undefined : req.body,
+      signal: req.signal,
+      // @ts-ignore duplex is required for a streamed body
+      duplex: 'half',
+    })
+  }
   try {
     const res = await handler(forwarded, info)
     if (!(res instanceof Response)) {

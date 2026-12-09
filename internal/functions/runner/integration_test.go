@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -54,6 +56,12 @@ var fixtures = map[string]string{
     for (let i = 0; i < 3; i++) { c.enqueue(new TextEncoder().encode('chunk' + i + '\n')); await new Promise((r) => setTimeout(r, 150)) }
     c.close() } })
   return new Response(body, { headers: { 'content-type': 'text/event-stream' } })
+})`,
+	"ws": `Deno.serve((req) => {
+  if (req.headers.get('upgrade') !== 'websocket') return new Response('plain ' + new URL(req.url).pathname)
+  const { socket, response } = Deno.upgradeWebSocket(req)
+  socket.onmessage = (e) => socket.send('echo:' + e.data)
+  return response
 })`,
 	"dflt": `export default { fetch: () => new Response('default export') }`,
 }
@@ -277,6 +285,44 @@ func TestStreamingAndDefaultExport(t *testing.T) {
 	resp2, body := call(t, srv, "dflt", "v1", nil, "GET", "", "")
 	if resp2.StatusCode != 200 || body != "default export" {
 		t.Fatalf("default export: %d %s", resp2.StatusCode, body)
+	}
+}
+
+func TestWebSocketUpgrade(t *testing.T) {
+	_, srv := newTestSupervisor(t, nil)
+	conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(15 * time.Second))
+	fmt.Fprintf(conn, "GET /%s/ws HTTP/1.1\r\nHost: x\r\nX-Gb-Fn: %s/ws\r\nX-Gb-Version: v1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"+
+		"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n", testRef, testRef)
+	br := bufio.NewReader(conn)
+	status, _ := br.ReadString('\n')
+	if !strings.Contains(status, "101") {
+		t.Fatalf("handshake: %q", status)
+	}
+	for { // skip the headers
+		l, err := br.ReadString('\n')
+		if err != nil || l == "\r\n" {
+			break
+		}
+	}
+	// one masked text frame "hi"
+	mask := []byte{1, 2, 3, 4}
+	payload := []byte("hi")
+	for i := range payload {
+		payload[i] ^= mask[i%4]
+	}
+	conn.Write(append([]byte{0x81, 0x80 | byte(len(payload))}, append(mask, payload...)...))
+	hdr := make([]byte, 2)
+	if _, err := io.ReadFull(br, hdr); err != nil {
+		t.Fatal(err)
+	}
+	body := make([]byte, hdr[1]&0x7f)
+	if _, err := io.ReadFull(br, body); err != nil || string(body) != "echo:hi" {
+		t.Fatalf("frame: %q %v", body, err)
 	}
 }
 
