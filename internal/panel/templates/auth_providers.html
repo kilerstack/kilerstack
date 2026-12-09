@@ -9,17 +9,21 @@
 <p class="sec-desc">Authenticate your users through a suite of providers and login methods.</p>
 <div class="cardx plist">
 {{range .Items}}<a class="provrow" href="?edit={{.Key}}" hx-get="?edit={{.Key}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true" aria-label="{{.Label}}, {{if .Enabled}}enabled{{else}}disabled{{end}}. Open settings">
-<span class="pglyph" aria-hidden="true">{{if eq .Key "email"}}{{icon "mail" 16}}{{else}}{{slice .Label 0 1}}{{end}}</span>
+<span class="pglyph" aria-hidden="true">{{if eq .Key "email"}}{{icon "mail" 16}}{{else if eq .Key "phone"}}{{icon "phone" 16}}{{else}}{{slice .Label 0 1}}{{end}}</span>
 <span class="pname">{{.Label}}</span>
 <span class="pstate">{{if .Enabled}}<span class="pill on">ENABLED</span>{{else}}<span class="pill">DISABLED</span>{{end}}{{icon "chevron-right" 16}}</span></a>{{end}}
 </div>
-<p class="sec-desc">Not available in kilerstack: Phone (SMS), SAML 2.0, Web3 wallets, custom OIDC providers and third-party auth.</p>
+<p class="sec-desc">Not available in kilerstack: SAML 2.0, Web3 wallets, custom OIDC providers and third-party auth.</p>
 </div>
 {{end}}{{end}}
 
 {{define "sheet"}}{{with .Data}}{{if .Email}}
 {{template "sheet-open" (dict "Title" "Email" "Desc" "Sign in with e-mail and password, a magic link or a one-time code." "Wide" true "Close" (urlClose $.URL))}}
 {{template "settings-sheet-form" .Email}}
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Cancel</a><button type="submit" form="sheet-form" class="btn-primary">Save</button>{{template "sheet-end"}}
+{{else if .Phone}}
+{{template "sheet-open" (dict "Title" "Phone (SMS)" "Desc" "Sign in with a one-time code sent by SMS. You need an account with an SMS provider." "Wide" true "Close" (urlClose $.URL))}}
+{{template "settings-sheet-form" .Phone}}
 {{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Cancel</a><button type="submit" form="sheet-form" class="btn-primary">Save</button>{{template "sheet-end"}}
 {{else if .Prov}}
 {{template "sheet-open" (dict "Title" .Prov.Def.Label "Desc" "Sign in with an external account." "Wide" true "Close" (urlClose $.URL))}}

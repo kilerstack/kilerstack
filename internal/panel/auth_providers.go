@@ -81,6 +81,7 @@ type providersView struct {
 	Edit    string
 	Prov    *provView
 	Email   *cardView
+	Phone   *cardView
 }
 
 func (p *Panel) callbackURL(c *Ctx) string {
@@ -104,6 +105,7 @@ func (p *Panel) authProvidersPage(c *Ctx) {
 	}
 	d := &providersView{Ref: c.Proj.Ref, Signups: cSignups.view(c.Proj.Ref, env)}
 	d.Items = append(d.Items, provListItem{"email", "Email", env.val("GOTRUE_EXTERNAL_EMAIL_ENABLED") != "false"})
+	d.Items = append(d.Items, provListItem{"phone", "Phone (SMS)", env.val("GOTRUE_EXTERNAL_PHONE_ENABLED") == "true"})
 	for _, pd := range providerDefs {
 		d.Items = append(d.Items, provListItem{pd.Key, pd.Label, env.val("GOTRUE_EXTERNAL_"+pd.env()+"_ENABLED") == "true"})
 	}
@@ -111,6 +113,8 @@ func (p *Panel) authProvidersPage(c *Ctx) {
 		d.Edit = key
 		if key == "email" {
 			d.Email = cProvEmail.view(c.Proj.Ref, env)
+		} else if key == "phone" {
+			d.Phone = cProvPhone.view(c.Proj.Ref, env)
 		} else if pd := findProv(key); pd != nil {
 			d.Prov = provFromEnv(c.Proj.Ref, *pd, env, p.callbackURL(c))
 		}
@@ -225,4 +229,30 @@ var cProvEmail = regCard(&cardDef{ID: "provider-email", Title: "Email", Fields: 
 		Kind: "int", Envs: []string{"GOTRUE_MAILER_OTP_EXP"}, Unit: "seconds", Min: 60, Max: 86400, Placeholder: "3600"},
 	{Name: "otp_len", Label: "Email OTP length", Desc: "Number of digits in the email OTP.",
 		Kind: "int", Envs: []string{"GOTRUE_MAILER_OTP_LENGTH"}, Unit: "digits", Min: 6, Max: 10, Placeholder: "6"},
+}})
+
+// cProvPhone is the card behind the Phone sheet: sign in with a one-time code sent by SMS.
+// kilerstack sends nothing itself: the SMS provider below does, with your account.
+var cProvPhone = regCard(&cardDef{ID: "provider-phone", Title: "Phone (SMS)", Fields: []fieldDef{
+	{Name: "enabled", Label: "Enable phone sign-in", Desc: "Allow sign up and log in with a phone number and a one-time code sent by SMS. Choose an SMS provider and enter its keys first.",
+		Kind: "bool", Envs: []string{"GOTRUE_EXTERNAL_PHONE_ENABLED"}, Default: "off"},
+	{Name: "provider", Label: "SMS provider", Desc: "The service that sends the messages. You need an account with it.",
+		Kind: "select", Envs: []string{"GOTRUE_SMS_PROVIDER"}, Default: "twilio", Opts: []optDef{
+			{"twilio", "Twilio"}, {"twilio_verify", "Twilio Verify"}, {"messagebird", "MessageBird"}, {"textlocal", "Textlocal (community)"}, {"vonage", "Vonage"}}},
+	{Name: "tw_sid", Label: "Twilio account SID", Desc: "Used by Twilio.", Kind: "text", Envs: []string{"GOTRUE_SMS_TWILIO_ACCOUNT_SID"}, Mono: true},
+	{Name: "tw_token", Label: "Twilio auth token", Desc: "Stored and never shown again.", Kind: "secret", Envs: []string{"GOTRUE_SMS_TWILIO_AUTH_TOKEN"}},
+	{Name: "tw_msid", Label: "Twilio message service SID", Desc: "The messaging service that sends the code.", Kind: "text", Envs: []string{"GOTRUE_SMS_TWILIO_MESSAGE_SERVICE_SID"}, Mono: true},
+	{Name: "twv_sid", Label: "Twilio Verify account SID", Desc: "Used by Twilio Verify.", Kind: "text", Envs: []string{"GOTRUE_SMS_TWILIO_VERIFY_ACCOUNT_SID"}, Mono: true},
+	{Name: "twv_token", Label: "Twilio Verify auth token", Desc: "Stored and never shown again.", Kind: "secret", Envs: []string{"GOTRUE_SMS_TWILIO_VERIFY_AUTH_TOKEN"}},
+	{Name: "twv_msid", Label: "Twilio Verify service SID", Desc: "The Verify service.", Kind: "text", Envs: []string{"GOTRUE_SMS_TWILIO_VERIFY_MESSAGE_SERVICE_SID"}, Mono: true},
+	{Name: "mb_key", Label: "MessageBird access key", Desc: "Stored and never shown again.", Kind: "secret", Envs: []string{"GOTRUE_SMS_MESSAGEBIRD_ACCESS_KEY"}},
+	{Name: "mb_from", Label: "MessageBird originator", Desc: "The sender name or number.", Kind: "text", Envs: []string{"GOTRUE_SMS_MESSAGEBIRD_ORIGINATOR"}},
+	{Name: "tl_key", Label: "Textlocal API key", Desc: "Stored and never shown again.", Kind: "secret", Envs: []string{"GOTRUE_SMS_TEXTLOCAL_API_KEY"}},
+	{Name: "tl_from", Label: "Textlocal sender", Desc: "The sender name.", Kind: "text", Envs: []string{"GOTRUE_SMS_TEXTLOCAL_SENDER"}},
+	{Name: "vo_key", Label: "Vonage API key", Desc: "", Kind: "text", Envs: []string{"GOTRUE_SMS_VONAGE_API_KEY"}, Mono: true},
+	{Name: "vo_secret", Label: "Vonage API secret", Desc: "Stored and never shown again.", Kind: "secret", Envs: []string{"GOTRUE_SMS_VONAGE_API_SECRET"}},
+	{Name: "vo_from", Label: "Vonage sender", Desc: "The sender name or number.", Kind: "text", Envs: []string{"GOTRUE_SMS_VONAGE_FROM"}},
+	{Name: "template", Label: "SMS message", Desc: "The text of the message. Use {{ .Code }} for the code.", Kind: "text", Envs: []string{"GOTRUE_SMS_TEMPLATE"}, Placeholder: "Your code is {{ .Code }}"},
+	{Name: "otp_exp", Label: "SMS OTP expiration", Desc: "Time before a code expires.", Kind: "int", Envs: []string{"GOTRUE_SMS_OTP_EXP"}, Unit: "seconds", Min: 60, Max: 86400, Placeholder: "60"},
+	{Name: "otp_len", Label: "SMS OTP length", Desc: "Number of digits in the code.", Kind: "int", Envs: []string{"GOTRUE_SMS_OTP_LENGTH"}, Unit: "digits", Min: 6, Max: 10, Placeholder: "6"},
 }})

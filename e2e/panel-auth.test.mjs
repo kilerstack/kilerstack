@@ -314,6 +314,20 @@ test('providers: sign-up switches, Google and Apple panels (secret never shown),
   assert.ok(otp.error, 'magic links are off')
   const back = await hx(P('/auth/config/provider-email'), 'POST', { _sheet: '1', enabled: '1', secure_change: '1', magic: '1', min_len: '6', required: '' })
   assert.ok(back.headers.get('hx-redirect'))
+  // Phone (SMS): the list shows it, the sheet takes an SMS provider and its keys; secrets are never shown again
+  assert.match((await html(P('/auth/providers'))).text, /Phone \(SMS\)/)
+  const phoneSheet = await hx(P('/auth/providers?edit=phone'), 'GET', undefined, { 'hx-target': 'sheet-root' })
+  for (const t of ['SMS provider', 'Twilio account SID', 'MessageBird originator', 'SMS OTP length']) assert.match(phoneSheet.text, new RegExp(t))
+  const ph = await hx(P('/auth/config/provider-phone'), 'POST', { _sheet: '1', enabled: '1', provider: 'twilio', tw_sid: 'ACe2eFakeSid', tw_token: 'phone-token-secret', tw_msid: 'MGe2eFake', otp_exp: '120', otp_len: '6' })
+  assert.ok(ph.headers.get('hx-redirect'), ph.text)
+  assert.equal((await settings()).external.phone, true)
+  const penv = await envOf()
+  assert.equal(penv.GOTRUE_SMS_PROVIDER.value, 'twilio')
+  assert.equal(penv.GOTRUE_SMS_TWILIO_AUTH_TOKEN.secret, true)
+  assert.doesNotMatch((await html(P('/auth/providers?edit=phone'))).text, /phone-token-secret/)
+  const phOff = await hx(P('/auth/config/provider-phone'), 'POST', { _sheet: '1', provider: 'twilio' })
+  assert.ok(phOff.headers.get('hx-redirect'))
+  assert.equal((await settings()).external.phone, false)
 })
 
 test('confirm email needs SMTP; with SMTP it sends the template that was saved in the panel', async () => {

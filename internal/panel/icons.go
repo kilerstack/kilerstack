@@ -54,6 +54,7 @@ var icons = struct {
 	"upload":        `<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>`,
 	"eye":           `<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>`,
 	"lock":          `<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>`,
+	"phone":         `<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>`,
 	"mail":          `<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7.5l9 6 9-6"/>`,
 	"folder":        `<path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V6z"/>`,
 	"file":          `<path d="M6 3h8l5 5v13H6V3z"/><path d="M14 3v5h5"/>`,
