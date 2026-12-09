@@ -232,7 +232,7 @@ func (c *Conn) join(m *inMsg) {
 	key := topicKey(m.Topic, ch.private)
 	tp := t.topic(key, true)
 	ch.tpp.Store(tp)
-	t.ensureMsgs()
+	t.ensureMsgs(ctx)
 	pgReply := make([]map[string]any, 0, len(ch.bindings))
 	for _, b := range ch.bindings {
 		e := map[string]any{"id": b.id, "event": b.event, "schema": b.schema}

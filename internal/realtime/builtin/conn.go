@@ -14,9 +14,45 @@ const (
 	// idleTimeout closes a socket that sends nothing. realtime-js sends a
 	// heartbeat every 25 s.
 	idleTimeout = 75 * time.Second
-	// outQueue is how many frames may wait for a slow client.
-	outQueue = 2048
+	// maxQueued is how many frames may wait for a slow client.
+	maxQueued = 4096
 )
+
+// outQueue holds frames for one client. It allocates nothing until a frame
+// arrives, so an idle socket stays small (a buffered channel of 4096 frames
+// would cost 128 kB per socket).
+type outQueue struct {
+	mu     sync.Mutex
+	frames []frame
+	wake   chan struct{}
+}
+
+func newOutQueue() *outQueue { return &outQueue{wake: make(chan struct{}, 1)} }
+
+// push adds a frame. It reports false when the client is too far behind.
+func (q *outQueue) push(f frame) bool {
+	q.mu.Lock()
+	if len(q.frames) >= maxQueued {
+		q.mu.Unlock()
+		return false
+	}
+	q.frames = append(q.frames, f)
+	q.mu.Unlock()
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+// take removes and returns everything queued.
+func (q *outQueue) take() []frame {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	out := q.frames
+	q.frames = nil
+	return out
+}
 
 // Conn is one client WebSocket.
 type Conn struct {
@@ -25,7 +61,7 @@ type Conn struct {
 	vsn    int
 	apikey string // the apikey of the connect request: the default access token
 
-	out  chan frame
+	out  *outQueue
 	done chan struct{}
 	once sync.Once
 
@@ -63,7 +99,7 @@ func (t *Tenant) serveWS(w http.ResponseWriter, r *http.Request) {
 	}
 	c := &Conn{
 		t: t, ws: ws, vsn: vsn, apikey: r.URL.Query().Get("apikey"),
-		out: make(chan frame, outQueue), done: make(chan struct{}), channels: map[string]*Channel{},
+		out: newOutQueue(), done: make(chan struct{}), channels: map[string]*Channel{},
 	}
 	if !t.addConn(c) {
 		_ = ws.writeClose(closeServiceStart, "tenant stopped")
@@ -103,7 +139,11 @@ func (c *Conn) readLoop() {
 func (c *Conn) writeLoop() {
 	for {
 		select {
-		case f := <-c.out:
+		case <-c.out.wake:
+		case <-c.done:
+			return
+		}
+		for _, f := range c.out.take() {
 			var err error
 			if f.binary {
 				err = c.ws.writeBinary(f.data)
@@ -114,8 +154,6 @@ func (c *Conn) writeLoop() {
 				c.closeWith(closeGoingAway, "")
 				return
 			}
-		case <-c.done:
-			return
 		}
 	}
 }
@@ -128,9 +166,7 @@ func (c *Conn) enqueue(f frame) {
 		return
 	default:
 	}
-	select {
-	case c.out <- f:
-	default:
+	if !c.out.push(f) {
 		c.t.log().Warn("realtime: slow client closed")
 		go c.closeWith(closeTryAgain, "client too slow")
 	}

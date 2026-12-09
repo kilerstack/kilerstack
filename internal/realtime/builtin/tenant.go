@@ -286,18 +286,31 @@ func (t *Tenant) stopIdle() {
 	t.db.close()
 }
 
-// ensureMsgs starts the listener for database broadcasts.
-func (t *Tenant) ensureMsgs() {
+// ensureMsgs starts the listener for database broadcasts and waits until it
+// listens, so a broadcast sent right after SUBSCRIBED is not missed.
+func (t *Tenant) ensureMsgs(ctx context.Context) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.down || t.msgs != nil {
+	if t.down {
+		t.mu.Unlock()
 		return
 	}
-	t.msgs = newMsgListener(t)
-	t.msgs.start()
+	if t.msgs == nil {
+		t.msgs = newMsgListener(t)
+		t.msgs.start()
+	}
+	l := t.msgs
+	t.mu.Unlock()
+	select {
+	case <-l.ready:
+	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
+		t.log().Warn("realtime: message listener is not ready")
+	}
 }
 
-// ensureCDC returns the replication worker, starting it when needed.
+// ensureCDC returns the replication worker, starting it when needed. The
+// caller must call w.release() when its routes are registered: a worker with
+// no routes and no pending joins stops after IdleStop.
 func (t *Tenant) ensureCDC() *cdcWorker {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -308,7 +321,25 @@ func (t *Tenant) ensureCDC() *cdcWorker {
 		t.cdc = newCDC(t)
 		t.cdc.start()
 	}
+	t.cdc.pending.Add(1)
+	t.cdc.cancelIdle()
 	return t.cdc
+}
+
+// retireCDC stops a worker that nobody uses. It runs from the idle timer.
+func (t *Tenant) retireCDC(w *cdcWorker) {
+	t.mu.Lock()
+	w.routesMu.RLock()
+	idle := len(w.routes) == 0 && w.pending.Load() == 0
+	w.routesMu.RUnlock()
+	if !idle || t.cdc != w {
+		t.mu.Unlock()
+		return
+	}
+	t.cdc = nil
+	t.mu.Unlock()
+	t.log().Debug("realtime: replication stopped, no subscribers")
+	w.stop()
 }
 
 // ---- topics ----

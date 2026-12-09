@@ -3,6 +3,7 @@ package builtin
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -17,11 +18,13 @@ type msgListener struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan struct{}
+	ready  chan struct{} // closed after the first LISTEN
+	once   sync.Once
 }
 
 func newMsgListener(t *Tenant) *msgListener {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &msgListener{t: t, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	return &msgListener{t: t, ctx: ctx, cancel: cancel, done: make(chan struct{}), ready: make(chan struct{})}
 }
 
 func (l *msgListener) start() { go l.run() }
@@ -74,6 +77,7 @@ func (l *msgListener) session() error {
 	if _, err := conn.Exec(l.ctx, "listen "+notifyChannel); err != nil {
 		return err
 	}
+	l.once.Do(func() { close(l.ready) })
 	// Partitions: keep today's and the next days' tables around.
 	lastPart := time.Now()
 	for {

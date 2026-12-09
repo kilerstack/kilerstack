@@ -55,6 +55,10 @@ type cdcWorker struct {
 	done   chan struct{}
 	up     atomic.Bool
 
+	pending   atomic.Int32 // joins that hold the worker
+	idleMu    sync.Mutex
+	idleTimer *time.Timer
+
 	routesMu sync.RWMutex
 	routes   map[string]*pgBinding // subscription uuid -> binding
 
@@ -70,6 +74,36 @@ func newCDC(t *Tenant) *cdcWorker {
 }
 
 func (w *cdcWorker) running() bool { return w.up.Load() }
+
+// release ends the hold of ensureCDC and starts the idle timer when no route is left.
+func (w *cdcWorker) release() {
+	w.pending.Add(-1)
+	w.armIdle()
+}
+
+func (w *cdcWorker) cancelIdle() {
+	w.idleMu.Lock()
+	if w.idleTimer != nil {
+		w.idleTimer.Stop()
+		w.idleTimer = nil
+	}
+	w.idleMu.Unlock()
+}
+
+// armIdle schedules the stop of a worker without routes.
+func (w *cdcWorker) armIdle() {
+	w.routesMu.RLock()
+	n := len(w.routes)
+	w.routesMu.RUnlock()
+	if n > 0 || w.pending.Load() > 0 || w.t.srv.IdleStop <= 0 {
+		return
+	}
+	w.idleMu.Lock()
+	defer w.idleMu.Unlock()
+	if w.idleTimer == nil {
+		w.idleTimer = time.AfterFunc(w.t.srv.IdleStop, func() { w.t.retireCDC(w) })
+	}
+}
 
 func (w *cdcWorker) start() { go w.run() }
 
@@ -212,11 +246,22 @@ func (w *cdcWorker) open() (*pgx.Conn, error) {
 	return conn, nil
 }
 
-// cleanup removes the rows of this worker. The slot goes with the connection.
+// cleanup removes the rows of this worker's routes. The slot goes with the
+// connection. It must not touch other rows: a newer worker may already have
+// its own.
 func (w *cdcWorker) cleanup(conn *pgx.Conn) {
+	w.routesMu.RLock()
+	ids := make([]string, 0, len(w.routes))
+	for id := range w.routes {
+		ids = append(ids, id)
+	}
+	w.routesMu.RUnlock()
+	if len(ids) == 0 {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, _ = conn.Exec(ctx, `delete from realtime.subscription`)
+	_, _ = conn.Exec(ctx, `delete from realtime.subscription where subscription_id = any($1::uuid[])`, ids)
 }
 
 // tick looks at the WAL position and reads the slot when it moved.
@@ -328,6 +373,10 @@ func injectErrors(wal string, errs []string) []byte {
 		out = append(out, `"errors":null}`...)
 		return out
 	}
+	if !strings.Contains(wal, `"columns"`) {
+		// An error row (no primary key, 401, 413) carries no data: Elixir sends empty ones.
+		out = append(out, `"columns":[],"record":{},"commit_timestamp":null,`...)
+	}
 	e, _ := json.Marshal(errs)
 	out = append(out, `"errors":`...)
 	out = append(out, e...)
@@ -381,6 +430,7 @@ func (ch *Channel) subscribePG(ctx context.Context, wait bool) (string, error) {
 		return "Realtime is shutting down", errNotConnected
 	}
 	ch.cdc = w
+	defer w.release()
 	var firstMsg string
 	var firstErr error
 	note := func(msg string, err error) {
@@ -499,6 +549,7 @@ func (t *Tenant) unsubscribePG(ch *Channel) {
 		ids = append(ids, b.subID)
 	}
 	w.routesMu.Unlock()
+	w.armIdle()
 	// Fire and forget: when the worker stops, it removes the rows itself.
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
