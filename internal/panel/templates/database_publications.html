@@ -1,0 +1,47 @@
+{{define "title"}}Publications{{end}}
+{{define "main"}}{{with .Data}}
+{{if .Pub}}
+{{template "page-head-open" (dict "Title" (printf "Tables in %s" .Pub) "Desc" "Choose which tables send their changes through this publication.")}}
+<a class="btn" href="/projects/{{.Ref}}/database/publications">All publications</a>
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+{{if .PubRow.AllTables}}<div class="banner"><b>This publication covers every table.</b>Per-table switches do not apply.</div>
+{{else}}
+<form class="toolbar" hx-get="/projects/{{.Ref}}/database/publications" hx-trigger="change, input changed delay:250ms from:find input[type=search]" hx-target="#db-list" hx-push-url="true">
+<input type="hidden" name="name" value="{{.Pub}}">
+{{template "db-schema-select" .}}
+{{template "search-input" (dict "Name" "q" "Value" .Q "Placeholder" "Search for a table" "Label" "Search for a table" "Slash" true)}}</form>
+<div id="db-list">{{template "pub-tables" .}}</div>{{end}}
+{{else}}
+{{template "page-head" (dict "Title" "Database Publications" "Desc" "Publications decide which changes Postgres sends to Realtime and to replicas.")}}
+{{template "banner" $.Banner}}
+<div id="db-list">{{template "pub-list" .}}</div>
+{{end}}
+{{end}}{{end}}
+
+{{define "frag-db-list"}}{{with .Data}}{{if .Pub}}{{template "pub-tables" .}}{{else}}{{template "pub-list" .}}{{end}}{{end}}{{end}}
+
+{{define "pub-list"}}{{if .Items}}
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Owner</th><th scope="col">Insert</th><th scope="col">Update</th><th scope="col">Delete</th><th scope="col">Truncate</th><th scope="col">Source</th></tr></thead><tbody>
+{{$d := .}}{{range .Items}}{{template "pub-row" (dict "Ref" $d.Ref "P" .)}}{{end}}</tbody></table>
+<div class="foot"><span>{{len .Items}} {{plural (len .Items) "publication" "publications"}}</span><span class="muted">Realtime reads <code>supabase_realtime</code>.</span></div></div>
+{{else}}{{template "empty-state" (dict "Icon" "list" "Title" "No publications" "Text" "kilerstack creates supabase_realtime for every project. Create other publications with SQL.")}}{{end}}{{end}}
+
+{{define "pub-row"}}{{$p := .P}}{{$ref := .Ref}}<tr id="pub-{{$p.Name}}"><td class="mono strong">{{$p.Name}}</td><td>{{$p.Owner}}</td>
+{{range $f := list "insert" "update" "delete" "truncate"}}<td>{{template "pub-flag" (dict "Ref" $ref "P" $p "Flag" $f)}}</td>{{end}}
+<td>{{if $p.AllTables}}All tables{{else}}<a class="btn-sm" href="/projects/{{$ref}}/database/publications?name={{path $p.Name}}">{{$p.Tables}} {{plural $p.Tables "table" "tables"}}</a>{{end}}</td></tr>{{end}}
+
+{{define "pub-flag"}}{{$on := false}}{{if eq .Flag "insert"}}{{$on = .P.Insert}}{{else if eq .Flag "update"}}{{$on = .P.Update}}{{else if eq .Flag "delete"}}{{$on = .P.Delete}}{{else}}{{$on = .P.Truncate}}{{end}}
+<form class="tgl-form" hx-post="/projects/{{.Ref}}/database/publications/flag" hx-trigger="change" hx-target="#pub-{{.P.Name}}" hx-swap="outerHTML" hx-disabled-elt="find input">
+<input type="hidden" name="name" value="{{.P.Name}}"><input type="hidden" name="flag" value="{{.Flag}}"><input type="hidden" name="on" value="{{if $on}}0{{else}}1{{end}}">
+<input type="checkbox" class="tgl" role="switch" {{chk $on}} aria-label="{{title .Flag}} events of {{.P.Name}}"></form>{{end}}
+
+{{define "pub-tables"}}{{if .Tables}}
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Table</th><th scope="col">In {{.Pub}}</th></tr></thead><tbody>
+{{$d := .}}{{range .Tables}}<tr><td class="mono strong">{{.Name}}</td><td>{{template "pub-table-switch" (dict "Ref" $d.Ref "Pub" $d.Pub "Schema" $d.Schema "Name" .Name "On" .Enabled)}}</td></tr>{{end}}</tbody></table>
+<div class="foot"><span>{{len .Tables}} of {{.Count}} tables in schema {{.Schema}}</span></div></div>
+{{else}}{{template "empty-state" (dict "Icon" "table" "Title" "No tables" "Text" "This schema has no tables that match.")}}{{end}}{{end}}
+
+{{define "pub-table-switch"}}<form class="tgl-form" id="pt-{{.Name}}" hx-post="/projects/{{.Ref}}/database/publications/table" hx-trigger="change" hx-target="this" hx-swap="outerHTML" hx-disabled-elt="find input">
+<input type="hidden" name="name" value="{{.Pub}}"><input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="table" value="{{.Name}}"><input type="hidden" name="on" value="{{if .On}}0{{else}}1{{end}}">
+<input type="checkbox" class="tgl" role="switch" {{chk .On}} aria-label="{{.Name}} in {{.Pub}}"><span class="tgl-text">{{if .On}}Published{{else}}Not published{{end}}</span></form>{{end}}

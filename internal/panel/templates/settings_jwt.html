@@ -1,0 +1,22 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "JWT" "Desc" "How this project signs and checks tokens. The secret is never shown here.")}}
+{{template "banner" $.Banner}}
+<div class="spage">
+<section class="ssec"><h2>Signing</h2>
+<div class="scard static"><dl class="kv svers">
+<dt>Algorithm</dt><dd class="mono">{{.Alg}} <span class="muted">(shared secret)</span></dd>
+<dt>Issuer</dt><dd class="mono">{{.Issuer}}</dd>
+<dt>Audience</dt><dd class="mono">{{.Audience}}</dd>
+<dt>JWT secret</dt><dd>{{if .SecretSet}}<span class="badge ok">set</span> <span class="muted">not shown</span>{{else}}<span class="badge danger">missing</span>{{end}}</dd>
+<dt>API key roles</dt><dd>{{range .Roles}}<code>{{.}}</code> {{end}}</dd>
+<dt>API keys issued</dt><dd>{{.IssuedAt}}</dd>
+<dt>API keys expire</dt><dd>{{.Expires}} <span class="muted">(in {{.ExpiresIn}})</span></dd>
+</dl></div>
+<p class="muted">GoTrue and PostgREST use the same secret, so tokens from Auth work with the Data API. A project created with <code>--jwt-secret</code> shares the secret of a cloud project.</p>
+</section>
+<section class="ssec"><h2>Rotation</h2>
+<div class="scard static"><div class="srow"><div class="sl"><h3>Rotate the JWT secret</h3><p>Replaces the secret and both API keys. All sessions end. Do this when a key leaked.</p></div>
+<div class="sr-in"><a class="btn" href="/projects/{{.Ref}}/settings/api-keys">Go to API Keys</a></div></div></div></section>
+</div>
+{{end}}{{end}}

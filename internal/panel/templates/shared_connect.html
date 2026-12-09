@@ -1,0 +1,54 @@
+{{/* Connect sheet body (module Home/Connect). Data: connectView (connect_sheet.go). */}}
+{{define "connect-sheet"}}
+<nav class="ctabs" aria-label="Connection method">{{range .Tabs}}<a href="{{.Href}}" hx-get="{{.Href}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true"{{if .Active}} aria-current="page"{{end}}>{{icon .Icon 20}}<span class="ct-name">{{.Label}}</span><span class="ct-desc">{{.Desc}}</span></a>{{end}}</nav>
+
+{{if not .Running}}<div class="banner warn" role="status"><b>This project is not running.</b>Start it from Settings to make these values work.</div>{{end}}
+
+{{if eq .Tab "direct"}}
+{{with .Direct}}
+<div class="banner warn" role="note"><b>The database is not open to the internet.</b>Postgres listens on <code>127.0.0.1:{{.Port}}</code> of the server. Connect from the same machine, over Tailscale, or through an SSH tunnel.</div>
+<div class="cn-sec">
+<div class="mono-label">Connection string</div>
+<div class="codewrap"><pre class="codeblock" id="cn-direct"><code>{{.String}}</code></pre><button type="button" class="btn-sm codecopy" data-copy="#cn-direct">Copy</button></div>
+<p class="muted cn-note">Replace <code>[YOUR-DB-PASSWORD]</code> with the database password. kilerstack never shows it: it is <code>KILERSTACK_DB_PASSWORD</code> in the server environment, or the file <code>.db_password</code> in the data directory.</p>
+</div>
+<dl class="kv cn-kv">
+<dt>Host</dt><dd class="mono">{{.Host}}</dd>
+<dt>Port</dt><dd class="mono">{{.Port}}</dd>
+<dt>Database</dt><dd class="mono">{{.DB}}</dd>
+<dt>User</dt><dd class="mono">{{.User}}</dd>
+<dt>Pooler</dt><dd>None. Each connection counts against <code>max_connections</code>.</dd>
+</dl>
+<div class="cn-sec">
+<div class="mono-label">With psql</div>
+<div class="codewrap"><pre class="codeblock" id="cn-psql"><code>{{.PSQL}}</code></pre><button type="button" class="btn-sm codecopy" data-copy="#cn-psql">Copy</button></div>
+</div>
+<div class="cn-sec">
+<div class="mono-label">SSH tunnel (for a remote server)</div>
+<div class="codewrap"><pre class="codeblock" id="cn-tunnel"><code>{{.Tunnel}}</code></pre><button type="button" class="btn-sm codecopy" data-copy="#cn-tunnel">Copy</button></div>
+<p class="muted cn-note">Then use <code>127.0.0.1:{{.Port}}</code> on your own machine.</p>
+</div>
+{{end}}
+{{else}}
+<div class="cn-keys">
+<div class="cn-sec">
+<div class="mono-label">Project URL</div>
+<div class="keyrow"><code class="keyval shown" id="cn-url">{{.URL}}</code><button type="button" class="btn-sm" data-copy="#cn-url">Copy</button></div>
+</div>
+<div class="cn-sec">
+<div class="mono-label">anon key <span class="muted">(public)</span></div>
+{{template "key-row" (dict "Ref" .Ref "Kind" "anon" "Label" "anon" "Key" "" "Reveal" false "Pfx" "cn-")}}
+</div>
+</div>
+{{if eq .Tab "framework"}}
+<div class="fwpick" role="group" aria-label="Framework">{{range .FWs}}<a href="{{.Href}}" hx-get="{{.Href}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true"{{if .Active}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
+{{end}}
+<ol class="steps-n">
+{{range .Steps}}<li><div class="sn-num" aria-hidden="true">{{.N}}</div><div class="sn-body"><h3>{{.Title}}</h3><p>{{.Desc}}</p>
+{{range .Blocks}}<div class="codewrap">{{with .Label}}<div class="code-label">{{.}}</div>{{end}}<pre class="codeblock" id="{{.ID}}"><code>{{.Text}}</code></pre><button type="button" class="btn-sm codecopy" data-copy="#{{.ID}}">Copy</button></div>
+{{end}}</div></li>{{end}}
+</ol>
+<div class="cn-verify"><button type="button" hx-post="/projects/{{.Ref}}/_verify" hx-target="#verify-result" hx-swap="innerHTML" hx-disabled-elt="this"{{if not .Running}} disabled{{end}}>Verify connection</button>
+<span id="verify-result" aria-live="polite" class="muted">Calls REST and Auth with the anon key.</span></div>
+{{end}}
+{{end}}

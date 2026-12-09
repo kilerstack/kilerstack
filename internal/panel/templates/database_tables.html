@@ -1,0 +1,45 @@
+{{define "title"}}Tables{{end}}
+{{define "main"}}{{with .Data}}
+{{if .Table}}
+{{template "page-head-open" (dict "Title" (printf "Columns of %s.%s" .Schema .Table) "Desc" "Columns, types and constraints. Edit columns in the Table Editor.")}}
+<a class="btn" href="/projects/{{.Ref}}/database/tables{{qs "schema" .Schema}}">All tables</a>
+<a class="btn btn-primary" href="/projects/{{.Ref}}/tables{{qs "schema" .Schema "table" .Table}}">Open in Table Editor</a>
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+<form class="toolbar" hx-get="/projects/{{.Ref}}/database/tables" hx-trigger="input changed delay:250ms from:find input[type=search]" hx-target="#db-list" hx-push-url="true">
+<input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="table" value="{{.Table}}">
+{{template "search-input" (dict "Name" "cq" "Value" .CQ "Placeholder" "Filter columns" "Label" "Filter columns" "Slash" true)}}</form>
+<div id="db-list">{{template "columns-list" .}}</div>
+{{else}}
+{{template "page-head-open" (dict "Title" "Database Tables" "Desc" "Tables, views and their size. Create and edit tables in the Table Editor.")}}
+<a class="btn btn-primary" href="/projects/{{.Ref}}/tables{{qs "schema" .Schema "new" "1"}}">{{icon "plus"}}New table</a>
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+<form class="toolbar" hx-get="/projects/{{.Ref}}/database/tables" hx-trigger="change, input changed delay:250ms from:find input[type=search]" hx-target="#db-list" hx-push-url="true">
+{{template "db-schema-select" .}}
+{{template "search-input" (dict "Name" "q" "Value" .Q "Placeholder" "Search for a table" "Label" "Search for a table" "Slash" true)}}
+<label class="pill-select"><span class="mono-label">type</span><select name="kind" aria-label="Entity type"><option value="">All</option><option value="table" {{sel .Kind "table"}}>Tables</option><option value="view" {{sel .Kind "view"}}>Views</option><option value="materialized view" {{sel .Kind "materialized view"}}>Materialized views</option><option value="foreign table" {{sel .Kind "foreign table"}}>Foreign tables</option></select></label>
+</form>
+<div id="db-list">{{template "tables-list" .}}</div>
+{{end}}
+{{end}}{{end}}
+
+{{define "frag-db-list"}}{{with .Data}}{{if .Table}}{{template "columns-list" .}}{{else}}{{template "tables-list" .}}{{end}}{{end}}{{end}}
+
+{{define "tables-list"}}{{if .Items}}
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col" class="num">Columns</th><th scope="col" class="num">Rows (estimated)</th><th scope="col" class="num">Size (estimated)</th><th scope="col">RLS</th><th scope="col">Realtime</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{$d := .}}{{range .Items}}<tr><td><a class="strong" href="/projects/{{$d.Ref}}/database/tables{{qs "schema" $d.Schema "table" .Name}}">{{.Name}}</a>{{if ne .Kind "table"}} {{template "badge" (dict "Text" .Kind)}}{{end}}{{with .Comment}}<div class="muted small">{{cut . 70}}</div>{{end}}</td>
+<td class="num">{{.Columns}}</td><td class="num">{{if eq .Kind "view"}}--{{else}}{{num .EstRows}}{{end}}</td><td class="num">{{if .SizeBytes}}{{bytes .SizeBytes}}{{else}}--{{end}}</td>
+<td>{{if or (eq .Kind "table") (eq .Kind "partitioned table")}}{{if .RLS}}{{template "badge" (dict "Kind" "ok" "Text" "RLS on")}}{{else}}{{template "badge" (dict "Kind" "warn" "Text" "RLS off")}}{{end}}{{else}}--{{end}}</td>
+<td>{{if or (eq .Kind "table") (eq .Kind "partitioned table")}}{{template "rt-cell" (dict "Ref" $d.Ref "Schema" $d.Schema "Name" .Name "On" .Realtime)}}{{else}}--{{end}}</td>
+<td class="act"><a class="btn-sm" href="/projects/{{$d.Ref}}/database/tables{{qs "schema" $d.Schema "table" .Name}}">View columns</a>
+{{template "menu-open" "Table actions"}}<a href="/projects/{{$d.Ref}}/tables{{qs "schema" $d.Schema "table" .Name}}">{{icon "table"}}View in Table Editor</a><a href="/projects/{{$d.Ref}}/database/indexes{{qs "schema" $d.Schema "q" .Name}}">{{icon "list"}}View indexes</a><a href="/projects/{{$d.Ref}}/database/triggers{{qs "schema" $d.Schema "q" .Name}}">{{icon "bolt"}}View triggers</a>{{template "menu-close"}}</td></tr>{{end}}</tbody></table>
+<div class="foot"><span>{{len .Items}} of {{.Total}} in schema {{.Schema}}</span><span class="muted">Row counts and sizes are estimates from Postgres statistics.</span></div></div>
+{{else}}{{if .Total}}{{template "empty-state" (dict "Icon" "search" "Title" "No tables match" "Text" "Change the search or the type filter.")}}{{else}}{{template "empty-state" (dict "Icon" "table" "Title" (printf "No tables in schema %s" .Schema) "Text" "Create your first table in the Table Editor." "Label" "New table" "Href" (printf "/projects/%s/tables?new=1" .Ref))}}{{end}}{{end}}{{end}}
+
+{{define "columns-list"}}{{if .Cols}}
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Default</th><th scope="col">Constraints</th></tr></thead><tbody>
+{{range .Cols}}<tr><td class="mono strong">{{.Name}}</td><td class="mono">{{.Type}}</td><td class="mono">{{if .Default}}{{cut (deref .Default) 48}}{{else}}<span class="null">none</span>{{end}}</td>
+<td>{{if .PK}}{{template "badge" (dict "Kind" "accent" "Text" "primary")}} {{end}}{{if .Unique}}{{template "badge" (dict "Text" "unique")}} {{end}}{{if eq .Identity "a"}}{{template "badge" (dict "Text" "identity always")}} {{else if eq .Identity "d"}}{{template "badge" (dict "Text" "identity")}} {{end}}{{if .Nullable}}{{template "badge" (dict "Text" "nullable")}}{{else}}{{template "badge" (dict "Text" "non-nullable")}}{{end}}{{if .FK}} {{template "badge" (dict "Kind" "warn" "Text" (printf "FK %s" (deref .FK)))}}{{end}}</td></tr>{{end}}</tbody></table>
+<div class="foot"><span>{{len .Cols}} of {{.ColsTotal}} columns</span></div></div>
+{{else}}{{template "empty-state" (dict "Icon" "table" "Title" "No columns match" "Text" "Clear the filter to see every column.")}}{{end}}{{end}}

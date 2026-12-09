@@ -1,0 +1,28 @@
+{{define "title"}}Realtime Inspector{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "Realtime Inspector" "Desc" "Join a channel as a role and watch the messages. Test what each role may send and receive.")}}
+{{if not .Running}}<div class="banner warn"><b>The Realtime service is not running.</b>Start the project, or open the <a href="/projects/{{.Ref}}/logs?service=realtime">Realtime logs</a>.</div>{{end}}
+<div id="rt" data-ws="{{.WSPath}}" data-token-url="/projects/{{.Ref}}/realtime/token">
+<form id="rt-form" class="rt-form" autocomplete="off" hx-boost="false">
+<div class="row">
+<div class="field"><label for="rt-channel">Channel</label><input id="rt-channel" type="text" value="{{.Channel}}" placeholder="room-1" maxlength="100"></div>
+<div class="field"><label for="rt-role">Role</label><select id="rt-role"><option value="postgres" {{sel .Role "postgres"}}>postgres (bypasses RLS)</option><option value="anon" {{sel .Role "anon"}}>anon</option><option value="authenticated" {{sel .Role "authenticated"}}>authenticated (user)</option></select></div>
+<div class="field {{if ne .Role "authenticated"}}hidden{{end}}" id="rt-user-field"><label for="rt-user">User</label><select id="rt-user"><option value="">A random user</option>{{range .Users}}<option value="{{.ID}}">{{if .Email}}{{.Email}}{{else}}{{.ID}}{{end}}</option>{{end}}</select></div>
+<div class="check"><input id="rt-private" type="checkbox"><label for="rt-private">Private channel (checks the policies on realtime.messages)</label></div>
+</div>
+<div class="row">
+<fieldset class="inline"><legend>Listen to event types</legend>
+<div class="check"><input id="rt-k-broadcast" type="checkbox" checked><label for="rt-k-broadcast">Broadcast</label></div>
+<div class="check"><input id="rt-k-presence" type="checkbox" checked><label for="rt-k-presence">Presence</label></div>
+<div class="check"><input id="rt-k-changes" type="checkbox"><label for="rt-k-changes">Database changes</label></div></fieldset>
+<div class="row hidden" id="rt-changes-opts"><div class="field"><label for="rt-schema">Schema</label><input id="rt-schema" type="text" value="public"></div><div class="field"><label for="rt-table">Table (optional)</label><input id="rt-table" type="text" placeholder="all tables"></div></div>
+</div>
+<div class="lg-bar"><button type="submit" id="rt-start" class="btn-primary">{{icon "play"}}Start listening</button><button type="button" id="rt-stop" disabled>Stop</button><button type="button" id="rt-clear">Clear messages</button><span class="rt-state" id="rt-state" role="status"><span class="dot dot-stopped" aria-hidden="true"></span> Not connected</span></div>
+</form>
+<div class="rt-split"><div class="rt-msgs" id="rt-list" role="log" aria-label="Messages"></div><div class="rt-side" id="rt-detail" aria-label="Message details"></div></div>
+<form id="rt-send-form" class="lg-bar spaced-top" hx-boost="false"><div class="field"><label for="rt-event">Send a broadcast: event</label><input id="rt-event" type="text" value="test" maxlength="64"></div>
+<div class="field grow"><label for="rt-payload">Payload (JSON)</label><input id="rt-payload" type="text" value='{"hello":"world"}' class="code"></div>
+<button type="submit" id="rt-send" disabled>Send broadcast</button></form>
+<p class="muted small">The Inspector connects from your browser to <code>{{.WSPath}}</code>. Keys stay in memory and are not saved. Database changes need the table in the <a href="/projects/{{.Ref}}/database/publications">supabase_realtime publication</a>.</p>
+</div>
+{{end}}{{end}}

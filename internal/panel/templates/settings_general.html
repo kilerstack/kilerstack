@@ -1,0 +1,47 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "General" "Desc" "The name, identity and lifecycle of this project.")}}
+{{template "banner" $.Banner}}
+<div id="job-steps"></div>
+<div class="spage">
+{{template "name-card" .}}
+
+<section class="ssec"><h2>Project availability</h2>
+<div class="scard static"><div class="srow"><div class="sl"><h3>Restart project</h3><p>Stops and starts the auth and REST containers. Apps see a short gap.</p></div>
+<div class="sr-in"><button type="button" id="btn-restart" hx-post="/projects/{{.Ref}}/settings/restart" hx-target="#toast" hx-swap="none" hx-disabled-elt="this">{{icon "restart" 14}} Restart project</button></div></div>
+<div class="srow"><div class="sl"><h3>{{if eq .Status "stopped"}}Start project{{else}}Stop project{{end}}</h3><p>{{if eq .Status "stopped"}}The project is stopped. Start it to serve requests again.{{else}}Stops the containers. The database and files stay. Requests fail until you start it again.{{end}}</p></div>
+<div class="sr-in">{{if eq .Status "stopped"}}<button type="button" id="btn-start" class="btn-primary" hx-post="/projects/{{.Ref}}/start" hx-target="#toast" hx-swap="none" hx-disabled-elt="this">{{icon "play" 14}} Start project</button>
+{{else}}<button type="button" id="btn-stop" hx-get="/projects/{{.Ref}}/_stop" hx-target="#modal-root" hx-swap="innerHTML">{{icon "pause" 14}} Stop project</button>{{end}}</div></div></div>
+</section>
+
+<section class="ssec"><h2>Service versions</h2>
+<div class="scard static"><dl class="kv svers">
+<dt>Postgres</dt><dd class="mono">{{index .Images "postgres"}}</dd>
+<dt>Auth (GoTrue)</dt><dd class="mono">{{index .Images "gotrue"}}</dd>
+<dt>REST (PostgREST)</dt><dd class="mono">{{index .Images "postgrest"}}</dd>
+<dt>Edge runtime</dt><dd class="mono">{{index .Images "edge_runtime"}}</dd>
+</dl><p class="muted scard-p">Versions are pinned in kilerstack. They change with a kilerstack release.</p></div>
+</section>
+
+<section class="ssec"><h2>Danger zone</h2>
+<div class="scard static danger"><div class="srow"><div class="sl"><h3>Rotate API keys</h3><p>Creates a new JWT secret. The old anon and service_role keys stop working and all users sign out.</p></div>
+<div class="sr-in"><a class="btn" href="/projects/{{.Ref}}/settings/api-keys">Go to API Keys</a></div></div>
+<div class="srow"><div class="sl"><h3>Delete project</h3><p>Removes the database, users, files and functions. You type the project name to confirm. A backup is optional.</p></div>
+<div class="sr-in"><button type="button" id="btn-delete" class="btn-danger" hx-get="/projects/{{.Ref}}/_delete" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash" 14}} Delete project</button></div></div></div>
+</section>
+</div>
+{{end}}{{end}}
+
+{{define "name-card"}}<form class="scard" id="name-card" data-card-form hx-post="/projects/{{.Ref}}/settings/general" hx-target="#name-card" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<div class="scard-body"><div class="scard-head"><h3>General settings</h3><p>Project name and identity.</p></div>
+<div class="scard-fields">
+<div class="srow"><div class="sl"><label for="g-name">Project name</label><p>Shown in the top bar and project lists.</p></div><div class="sr-in"><input id="g-name" type="text" name="name" value="{{.Name}}" maxlength="64" autocomplete="off" required>{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}</div></div>
+<div class="srow"><div class="sl"><label for="g-ref">Project ID</label><p>The ref in URLs and container names. It cannot change.</p></div><div class="sr-in"><div class="copyrow"><input id="g-ref" class="code" type="text" value="{{.Ref}}" readonly>{{template "copy" "#g-ref"}}</div></div></div>
+<div class="srow"><div class="sl"><label for="g-url">API URL</label><p>What supabase-js calls.</p></div><div class="sr-in"><div class="copyrow"><input id="g-url" class="code" type="text" value="{{.URL}}" readonly>{{template "copy" "#g-url"}}</div></div></div>
+<div class="srow"><div class="sl"><label for="g-created">Created</label></div><div class="sr-in"><input id="g-created" type="text" value="{{ts .Created}}" readonly></div></div>
+</div></div>
+<div class="scard-foot"><span class="scard-note">{{if .Saved}}Saved.{{else}}Changes apply at once.{{end}}</span><button type="submit" class="btn-primary" disabled>Save changes</button></div></form>{{end}}
+
+{{define "stop-dialog"}}<dialog aria-labelledby="sp-title"><div class="dlg"><h2 id="sp-title">Stop project "{{.Name}}"?</h2>
+<p>The auth and REST containers stop. Apps that use this project fail until you start it again. The database and files stay.</p>
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="button" class="btn-danger" hx-post="/projects/{{.Ref}}/stop" hx-target="#toast" hx-swap="none" hx-disabled-elt="this">Stop project</button></div></div></dialog>{{end}}

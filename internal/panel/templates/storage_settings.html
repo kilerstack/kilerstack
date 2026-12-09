@@ -1,0 +1,16 @@
+{{define "title"}}Storage settings{{end}}
+{{define "main"}}<link rel="stylesheet" href="/static/storage.css?v={{.Ver}}">{{with .Data}}
+{{template "page-head" (dict "Title" "Storage" "Desc" "Buckets and files. A public bucket serves its files without a token.")}}
+{{template "tabs" .Tabs}}
+{{template "banner" $.Banner}}
+{{with .S}}{{template "st-limit-card" .}}{{end}}
+<section class="scard"><div class="scard-body"><div class="scard-head"><h3>Signed URLs</h3><p>Signed URLs for private files are signed with the JWT secret of this project (HS256). Rotating the JWT secret invalidates every signed URL that was already handed out.</p></div></div></section>
+<section class="scard"><div class="scard-body"><div class="scard-head"><h3>Not available in kilerstack</h3><p>These features of hosted storage services have no counterpart here: image transformation, the S3 protocol, analytics and vector buckets, object versioning.</p></div></div></section>
+{{end}}{{end}}
+
+{{define "st-limit-card"}}{{template "scard-open" (dict "ID" "limit-card" "Title" "Global file size limit" "Desc" "The largest file an upload may have, for every bucket and every project of this instance. A bucket may set a lower limit." "Action" (printf "/projects/%s/storage/settings" .Ref))}}
+<div class="field"><label for="gl-lim">Global file size limit</label>
+<div class="st-inline"><input id="gl-lim" type="number" step="any" min="0" name="limit" value="{{.Limit}}" required><label class="sr" for="gl-unit">Unit</label><select id="gl-unit" name="unit"><option {{sel .Unit "KB"}}>KB</option><option {{sel .Unit "MB"}}>MB</option><option {{sel .Unit "GB"}}>GB</option></select></div>
+{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+<div class="hint">Now {{.Current}}. The default is {{.DefaultLimit}}. The highest value is 5 GB.</div></div>
+{{template "scard-close" (dict "Note" "The new limit works at once. Files that are already stored stay.")}}{{end}}

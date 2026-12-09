@@ -1,0 +1,54 @@
+{{define "title"}}Settings{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "Instance" "Desc" "Admin tokens, versions, keyboard shortcuts and appearance of this kilerstack instance.")}}
+{{template "banner" $.Banner}}
+<div class="page-head"><h2>Admin tokens (for the kilerstack CLI)</h2><div class="actions"><button class="btn-primary" type="button" hx-get="/settings/_token" hx-target="#modal-root" hx-swap="innerHTML">Create token</button></div></div>
+<div id="token-list" hx-get="/settings/_tokens" hx-trigger="refreshTokens from:body" hx-target="this" hx-swap="outerHTML">{{template "token-table" (dict "Tokens" .Tokens)}}</div>
+
+<h2>Instance</h2>
+<dl class="kv">
+<dt>Version</dt><dd>{{index .Info "version"}}</dd>
+<dt>Instance</dt><dd class="mono">{{index .Info "instance"}}</dd>
+<dt>Images</dt><dd class="mono">{{range $k, $v := .Images}}{{$k}} {{$v}} &middot; {{end}}</dd>
+<dt>Internal URL</dt><dd class="mono">{{index .Info "internal_url"}}</dd>
+<dt>Disk free</dt><dd>{{bytes (infoInt .Info "disk_free")}} of {{bytes (infoInt .Info "disk_total")}}</dd>
+<dt>Project URLs</dt><dd>{{if eq (index .Info "url_mode") "host"}}host mode: &lt;ref&gt;.{{index .Info "base_domain"}}{{else}}path mode: /p/&lt;ref&gt;{{end}}</dd>
+<dt>Admin password</dt><dd>set by <code>KILERSTACK_ADMIN_PASSWORD</code> (change it in the environment, then restart kilerstack){{if ne (index .Info "admin_password") "env"}}; this instance uses a generated one{{end}}</dd>
+<dt>Orphan backups</dt><dd>{{len .Orphans}}{{if .Orphans}} <details class="sect"><summary>Show</summary>
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Project</th><th scope="col">Date</th><th scope="col" class="num">Size</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{range .Orphans}}<tr><td>{{.ProjectName}} <span class="mono muted">{{.Ref}}</span></td><td>{{ts .CreatedAt}}</td><td class="num">{{bytes .Size}}</td><td class="act"><a href="/settings/backups/{{.ID}}/download" hx-boost="false">Download</a>
+<button type="button" class="btn-link danger" hx-get="/settings/backups/{{.ID}}/_delete" hx-target="#modal-root" hx-swap="innerHTML">Delete...</button></td></tr>{{end}}</tbody></table></div></details>{{end}}</dd>
+</dl>
+
+<h2>Keyboard shortcuts</h2>
+<div class="kb-grid">{{range .Shortcuts}}<div class="kb-card"><div class="mono-label">{{.Title}}</div><dl class="kb-list">{{range .Rows}}{{$sep := .Sep}}<dt>{{range $i, $k := .Keys}}{{if $i}} <span class="muted">{{$sep}}</span> {{end}}<kbd>{{$k}}</kbd>{{end}}</dt><dd>{{.What}}</dd>{{end}}</dl></div>{{end}}</div>
+
+<h2>Appearance</h2>
+<div class="field"><label for="theme-set">Theme</label><select id="theme-set" data-theme><option value="system" {{sel .Theme "system"}}>System</option><option value="light" {{sel .Theme "light"}}>Light</option><option value="dark" {{sel .Theme "dark"}}>Dark</option></select></div>
+{{end}}{{end}}
+
+{{define "frag-token-list"}}{{template "token-table" (dict "Tokens" .Data.Tokens)}}{{end}}
+{{define "token-list"}}<div id="token-list" hx-get="/settings/_tokens" hx-trigger="refreshTokens from:body" hx-target="this" hx-swap="outerHTML">{{template "banner" .Banner}}{{template "token-table" .}}</div>{{end}}
+{{define "token-table"}}{{if .Tokens}}<div class="tbl-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{range .Tokens}}<tr><td>{{.Name}}</td><td>{{day .CreatedAt}}</td><td>{{tsp .LastUsedAt}}</td><td class="act"><button type="button" class="btn-link danger" hx-get="/settings/tokens/{{.ID}}/_revoke" hx-target="#modal-root" hx-swap="innerHTML">Revoke...</button></td></tr>{{end}}</tbody></table></div>
+{{else}}<div class="empty"><p>No tokens. Create one to use the CLI.</p></div>{{end}}{{end}}
+
+{{define "token-dialog"}}<dialog aria-labelledby="tk-title"><div class="dlg"><h2 id="tk-title">Create token</h2>{{template "token-form" .}}</div></dialog>{{end}}
+{{define "token-form"}}<form id="token-form" hx-post="/settings/tokens" hx-target="#token-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<div class="field"><label for="tk-name">Name</label><input id="tk-name" type="text" name="name" value="{{.Name}}" autocomplete="off" placeholder="macbook" required autofocus>{{with .Err}}<div class="err">{{.}}</div>{{end}}</div>
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-primary">Create token</button></div></form>{{end}}
+{{define "token-once"}}<dialog aria-labelledby="to-title"><div class="dlg"><h2 id="to-title">Token {{.Name}}</h2>
+<div class="banner warn"><b>Copy this token now. It is shown only once.</b>kilerstack keeps only a hash of it.</div>
+<div class="copyrow"><div class="val" id="tok-val">{{.Token}}</div>{{template "copy" "#tok-val"}}</div>
+<p class="muted">Use it with <code>Authorization: Bearer ...</code> or set it as the token of the kilerstack CLI.</p>
+<div class="dlg-actions"><button type="button" class="btn-primary" data-close>Done</button></div></div></dialog>{{end}}
+
+{{define "token-revoke-dialog"}}<dialog aria-labelledby="tr-title"><div class="dlg"><h2 id="tr-title">Revoke token {{.Name}}?</h2>{{template "token-revoke-form" .}}</div></dialog>{{end}}
+{{define "token-revoke-form"}}<form id="token-revoke-form" hx-post="/settings/tokens/{{.ID}}/revoke" hx-target="#token-revoke-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]"><input type="hidden" name="name" value="{{.Name}}">
+<p>The CLI that uses this token stops working.</p>{{with .Err}}<div class="err">{{.}}</div>{{end}}
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-danger">Revoke token</button></div></form>{{end}}
+
+{{define "orphan-delete-dialog"}}<dialog aria-labelledby="od-title"><div class="dlg"><h2 id="od-title">Delete this backup?</h2>{{template "orphan-delete-form" .}}</div></dialog>{{end}}
+{{define "orphan-delete-form"}}<form id="orphan-delete-form" hx-post="/settings/backups/{{.ID}}/delete" hx-target="#orphan-delete-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<p>The backup of a deleted project is removed from disk. This cannot be undone.</p>{{with .Err}}<div class="err">{{.}}</div>{{end}}
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-danger">Delete backup</button></div></form>{{end}}

@@ -1,0 +1,29 @@
+{{define "title"}}Database Settings{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "Database Settings" "Desc" "How to connect to this project database, and how many connections it has.")}}
+{{template "banner" $.Banner}}
+<div class="set-stack">
+<section class="card-sec"><div class="cs-head"><h2>Database access</h2><p>Connect with any Postgres client. The password is never shown here.</p></div>
+<div class="cs-body">
+<dl class="kv"><dt>Host</dt><dd class="mono">{{.Host}}</dd><dt>Port</dt><dd class="mono">{{.Port}}</dd><dt>Database</dt><dd class="mono">{{.Database}}</dd><dt>User</dt><dd class="mono">postgres</dd><dt>Version</dt><dd class="small">{{.Version}}</dd><dt>Size</dt><dd>{{bytes .SizeBytes}}</dd></dl>
+<div class="mono-label">Connection string</div>
+<div class="copyrow"><div class="val" id="db-uri">{{.URI}}</div>{{template "copy" "#db-uri"}}</div>
+<p class="hint">Replace <code>[YOUR-PASSWORD]</code> with the Postgres password of this instance. kilerstack generates it at first start. It is stored in the data directory of the instance, or set with <code>KILERSTACK_DB_PASSWORD</code>. The port listens on <code>127.0.0.1</code> only: use an SSH tunnel from another machine.</p>
+</div></section>
+
+<section class="card-sec"><div class="cs-head"><h2>Connections and pooling</h2><p>kilerstack does not run a pooler. Each service keeps a small pool of its own.</p></div>
+<div class="cs-body"><dl class="kv"><dt>Max connections</dt><dd>{{.Max}} <span class="muted">(whole Postgres instance, shared by every project)</span></dd>
+<dt>Data API (PostgREST)</dt><dd>pool of {{.PoolRest}}</dd><dt>Auth (GoTrue)</dt><dd>pool of {{.PoolAuth}}</dd><dt>Pooler</dt><dd>none (direct connections)</dd></dl></div></section>
+
+<section class="card-sec"><div class="cs-head"><h2>Server settings</h2><p>Read-only values of the running server.</p></div>
+<div class="cs-body"><div class="tbl-wrap"><table><thead><tr><th scope="col">Setting</th><th scope="col">Value</th></tr></thead><tbody>
+{{range .Settings}}<tr><td class="mono">{{.Name}}</td><td class="mono">{{.Value}}{{if .Unit}} {{.Unit}}{{end}}</td></tr>{{end}}</tbody></table></div>
+{{if .SharedLibs}}<p class="hint">Preloaded libraries: <code>{{.SharedLibs}}</code></p>{{end}}
+<p class="hint">SSL is {{if eq .SSL "on"}}on{{else}}off{{end}} on this server. Put a TLS proxy in front when the port leaves the machine.</p></div></section>
+
+<section class="card-sec"><div class="cs-head"><h2>Not available</h2><p>These cloud features have no equivalent here.</p></div>
+<div class="cs-body"><ul class="plain"><li><b>Reset password:</b> change <code>KILERSTACK_DB_PASSWORD</code> and clean the instance, or run <code>alter role postgres password '...'</code> in the SQL editor.</li>
+<li><b>Network restrictions:</b> use the firewall or the reverse proxy of the host.</li>
+<li><b>Connection logging:</b> set <code>log_connections</code> with <code>ALTER SYSTEM</code> in the SQL editor. It applies to the whole instance.</li></ul></div></section>
+</div>
+{{end}}{{end}}

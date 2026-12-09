@@ -1,0 +1,24 @@
+{{define "title"}}New function - Edge Functions{{end}}
+{{define "main"}}<link rel="stylesheet" href="/static/functions.css?v={{.Ver}}">{{with .Data}}
+<nav class="fn-crumb" aria-label="Breadcrumb"><a href="/projects/{{.Ref}}/functions">Edge Functions</a><span aria-hidden="true">/</span><span>New function</span></nav>
+{{template "page-head" (dict "Title" "Deploy a new function" "Desc" "Write the function on your machine and deploy it with the CLI, or upload an archive of your functions folder.")}}
+
+<section class="scard fn-wide" id="cli"><div class="scard-body"><div class="scard-head"><h3>Via CLI</h3><p>Write locally, deploy with the CLI. A function is a folder with an <code>index.ts</code>. Shared code goes into <code>_shared</code>.</p></div>
+<div>
+<div class="mono-label">1. Create the function</div>
+<div class="copyrow"><div class="val" id="cmd-mkdir">mkdir -p supabase/functions/hello-world &amp;&amp; $EDITOR supabase/functions/hello-world/index.ts</div>{{template "copy-text" "mkdir -p supabase/functions/hello-world && $EDITOR supabase/functions/hello-world/index.ts"}}</div>
+<div class="fn-snip"><pre class="block" id="fn-starter">{{.Starter}}</pre><div class="fn-snip-copy">{{template "copy-text" .Starter}}</div></div>
+<div class="mono-label">2. Deploy it</div>
+<div class="copyrow"><div class="val" id="deploy-cmd">{{.Deploy}}</div>{{template "copy-text" .Deploy}}</div>
+<p class="muted">The CLI talks to this kilerstack with an admin token. Create one under Settings, then run <code>kilerstack functions deploy</code> with <code>KILERSTACK_URL</code> and <code>KILERSTACK_TOKEN</code> set. Add <code>--no-verify-jwt hello-world</code> for a public function.</p>
+</div></div></section>
+
+<section class="scard fn-wide" id="upload"><div class="scard-body"><div class="scard-head"><h3>Via upload</h3><p>Drop a <code>.tar.gz</code> or <code>.zip</code> of your <code>supabase/functions</code> folder. Every folder with an index file becomes a function. A function that exists is replaced.</p></div>
+<div id="fn-upload" data-url="/projects/{{.Ref}}/functions/_deploy" data-after="/projects/{{.Ref}}/functions">
+<label class="fn-drop" for="fn-file" id="fn-drop"><span class="ec-icon">{{icon "upload" 22}}</span><b>Drop your archive here</b><span class="muted">or click to choose a file (up to 64 MB)</span></label>
+<input id="fn-file" class="sr" type="file" accept=".gz,.tgz,.tar.gz,.zip,application/gzip,application/zip">
+<div class="check"><input id="fn-jwt" type="checkbox" checked><label for="fn-jwt">Verify JWT (callers must send a valid token)</label></div>
+<div id="fn-up-status" class="fn-status" aria-live="polite"></div>
+<div class="form-actions"><button type="button" class="btn-primary" id="fn-deploy" disabled>{{icon "upload"}}Deploy</button></div>
+</div></div></section>
+{{end}}{{end}}

@@ -1,0 +1,206 @@
+{{define "title"}}Storage{{end}}
+{{define "main"}}<link rel="stylesheet" href="/static/storage.css?v={{.Ver}}">{{with .Data}}
+{{template "page-head-open" (dict "Title" "Storage" "Desc" "Buckets and files. A public bucket serves its files without a token.")}}
+<button type="button" class="btn-primary" hx-get="/projects/{{.Ref}}/storage/_bucket" hx-target="#modal-root" hx-swap="innerHTML">{{icon "plus"}}New bucket</button>
+{{template "page-head-close"}}
+{{template "tabs" .Tabs}}
+{{template "banner" $.Banner}}
+{{if .OpenNew}}<span hidden hx-get="/projects/{{.Ref}}/storage/_bucket" hx-trigger="load" hx-target="#modal-root" hx-swap="innerHTML"></span>{{end}}
+{{if not .Buckets}}{{if not $.Banner}}
+{{template "empty-state" (dict "Icon" "storage" "Title" "Create a file bucket" "Text" "Store images, videos, documents and any other file type." "Label" "New bucket" "Dialog" (printf "/projects/%s/storage/_bucket" .Ref))}}
+{{end}}
+{{else}}
+<div class="st-split">
+<aside class="st-buckets" aria-label="Buckets">
+<label class="search-input">{{icon "search"}}<span class="sr">Search buckets</span><input type="search" placeholder="Search buckets" data-filter="#st-blist li" autocomplete="off"></label>
+<ul id="st-blist">{{range .Buckets}}<li><a href="/projects/{{$.Data.Ref}}/storage/buckets/{{path .ID}}" {{if eq .ID $.Data.Sel}}aria-current="page"{{end}}>{{icon "storage" 16}}<span class="st-bname">{{.Name}}</span>{{if .Public}}<span class="badge warn" title="Anyone can read the files of this bucket">Public</span>{{end}}</a></li>{{end}}</ul>
+</aside>
+<section class="st-pane" aria-label="{{if .Bucket}}Files in {{.Bucket.Name}}{{else}}All buckets{{end}}">
+{{if .Bucket}}{{template "st-explorer" $}}{{else}}{{template "st-bucket-table" $}}{{end}}
+</section>
+</div>
+{{end}}
+{{end}}{{end}}
+
+{{define "st-bucket-table"}}{{with .Data}}
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Access</th><th scope="col" class="num">Files</th><th scope="col" class="num">Size</th><th scope="col">File size limit</th><th scope="col">Allowed types</th></tr></thead><tbody>
+{{range .Buckets}}<tr><td><a href="/projects/{{$.Data.Ref}}/storage/buckets/{{path .ID}}">{{.Name}}</a></td>
+<td>{{if .Public}}{{template "badge" (dict "Kind" "warn" "Text" "Public")}}{{else}}{{template "badge" (dict "Text" "Private")}}{{end}}</td>
+<td class="num">{{num .Objects}}</td><td class="num">{{bytes .Bytes}}</td>
+<td>{{if .FileSizeLimit}}{{bytes (deref64 .FileSizeLimit)}}{{else}}<span class="muted">Global limit</span>{{end}}</td>
+<td>{{if .AllowedMimeTypes}}<span class="mono">{{join .AllowedMimeTypes ", "}}</span>{{else}}<span class="muted">Any</span>{{end}}</td></tr>{{end}}
+</tbody></table></div>
+<p class="muted st-hint">Pick a bucket on the left to browse its files. The global file size limit is {{bytes .MaxBytes}} (<a href="/projects/{{.Ref}}/storage/settings">change it</a>).</p>
+{{end}}{{end}}
+
+{{define "st-explorer"}}{{with .Data}}{{$ref := .Ref}}{{$b := .Bucket}}
+<div class="st-head"><div class="st-title"><h2>{{$b.Name}}</h2>{{if $b.Public}}{{template "badge" (dict "Kind" "warn" "Text" "Public")}}{{else}}{{template "badge" (dict "Text" "Private")}}{{end}}
+{{template "st-meta" $b}}</div>
+<div class="st-headact"><label class="btn btn-primary" for="upl">{{icon "upload"}}Upload files</label>
+{{template "menu-open" "Bucket actions"}}
+<button type="button" hx-get="/projects/{{$ref}}/storage/buckets/{{path $b.ID}}/_edit" hx-target="#modal-root" hx-swap="innerHTML">{{icon "edit"}}Edit bucket</button>
+<a href="/projects/{{$ref}}/storage/policies{{qs "new" "policy" "bucket" $b.ID}}">{{icon "policy"}}New policy</a>
+<button type="button" class="dng" hx-get="/projects/{{$ref}}/storage/buckets/{{path $b.ID}}/_danger?action=empty" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Empty bucket...</button>
+<button type="button" class="dng" hx-get="/projects/{{$ref}}/storage/buckets/{{path $b.ID}}/_danger?action=delete" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete bucket...</button>
+{{template "menu-close"}}</div></div>
+{{template "file-list-box" $}}
+{{end}}{{end}}
+
+{{/* The counter in the bucket header. A file-list refresh (upload, delete, move) also sends it out of band, so the header never goes stale. */}}
+{{define "st-meta"}}<span class="muted" id="st-meta">{{num .Objects}} {{plural (int64 .Objects) "file" "files"}}, {{bytes .Bytes}}{{if .FileSizeLimit}}, limit {{bytes (deref64 .FileSizeLimit)}} per file{{end}}{{if .AllowedMimeTypes}}, {{len .AllowedMimeTypes}} allowed {{plural (len .AllowedMimeTypes) "type" "types"}}{{end}}</span>{{end}}
+{{define "st-meta-oob"}}<span class="muted" id="st-meta" hx-swap-oob="true">{{num .Objects}} {{plural (int64 .Objects) "file" "files"}}, {{bytes .Bytes}}{{if .FileSizeLimit}}, limit {{bytes (deref64 .FileSizeLimit)}} per file{{end}}{{if .AllowedMimeTypes}}, {{len .AllowedMimeTypes}} allowed {{plural (len .AllowedMimeTypes) "type" "types"}}{{end}}</span>{{end}}
+{{define "frag-file-list"}}{{template "file-list-box" .}}{{with .Data}}{{with .Bucket}}{{template "st-meta-oob" .}}{{end}}{{end}}{{end}}
+
+{{define "file-list-box"}}{{with .Data}}{{$ref := .Ref}}
+<div id="file-list" class="st-files" data-url="{{.FileURL}}" data-upload="{{.BaseURL}}/upload" data-prefix="{{if .Prefix}}{{.Prefix}}/{{end}}" hx-get="{{.FileURL}}" hx-trigger="refreshFiles from:body" hx-target="this" hx-swap="outerHTML">
+<div class="st-bar">
+<nav class="st-crumbs" aria-label="Path">{{range $i, $c := .Crumbs}}{{if $i}}<span aria-hidden="true">/</span>{{end}}<a href="{{$c.Href}}" hx-get="{{$c.Href}}" hx-target="#file-list" hx-swap="outerHTML" hx-push-url="true">{{$c.Label}}</a>{{end}}</nav>
+<div class="st-tools" role="toolbar" aria-label="File tools">
+<input type="hidden" name="path" value="{{.Prefix}}"><input type="hidden" name="view" value="{{.View}}">
+<label class="search-input">{{icon "search"}}<span class="sr">Search in this folder</span><input type="search" name="search" value="{{.Search}}" placeholder="Search by name prefix" data-slash autocomplete="off"
+ hx-get="{{.BaseURL}}" hx-include="[name=path],[name=sort],[name=view]" hx-trigger="input changed delay:300ms, search" hx-target="#file-body" hx-swap="outerHTML" hx-push-url="true"></label>
+<label for="st-sort" class="muted">Sort by</label>
+<select id="st-sort" name="sort" hx-get="{{.BaseURL}}" hx-include="[name=path],[name=search],[name=view]" hx-target="#file-list" hx-swap="outerHTML" hx-push-url="true">
+<option value="name" {{sel .Sort "name"}}>Name</option><option value="updated_at" {{sel .Sort "updated_at"}}>Last modified</option><option value="created_at" {{sel .Sort "created_at"}}>Created</option></select>
+<div class="st-seg" role="group" aria-label="View">
+<a class="icon-btn" href="{{.ListURL}}" hx-get="{{.ListURL}}" hx-target="#file-list" hx-swap="outerHTML" hx-push-url="true" aria-label="List view" aria-pressed="{{if eq .View "list"}}true{{else}}false{{end}}" title="List view">{{icon "list"}}</a>
+<a class="icon-btn" href="{{.GridURL}}" hx-get="{{.GridURL}}" hx-target="#file-list" hx-swap="outerHTML" hx-push-url="true" aria-label="Grid view" aria-pressed="{{if eq .View "grid"}}true{{else}}false{{end}}" title="Grid view">{{icon "grid"}}</a></div>
+<button type="button" hx-get="{{.BaseURL}}/_folder{{qs "path" .Prefix}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "folder"}}Create folder</button>
+<button type="button" hx-get="{{.FileURL}}" hx-target="#file-list" hx-swap="outerHTML" aria-label="Refresh">{{icon "refresh"}}</button>
+<input id="upl" class="sr" type="file" multiple data-upload-input>
+</div></div>
+<div id="st-bulk" class="st-bulk" hidden role="region" aria-label="Selection"><span><b data-bulk-count>0</b> selected</span>
+<button type="button" class="btn-sm btn-danger" data-bulk-delete="{{.BaseURL}}/_bulk-delete" hx-get="{{.BaseURL}}/_bulk-delete" hx-include="#file-body input[type=checkbox]:checked" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete</button>
+<button type="button" class="btn-sm" data-bulk-clear>Clear selection</button></div>
+<div id="upload-queue" aria-live="polite"></div>
+{{template "banner" $.Banner}}{{template "banner" .Err}}
+{{template "file-body" .}}
+</div>{{end}}{{end}}
+
+{{define "frag-file-body"}}{{template "file-body" .Data}}{{end}}
+
+{{define "file-body"}}{{$ref := .Ref}}
+<div id="file-body">
+{{if .Entries}}
+{{if eq .View "grid"}}
+<ul class="st-grid">{{range .Entries}}<li class="st-card">
+<input type="checkbox" class="st-check" name="{{if .Folder}}dir{{else}}file{{end}}" value="{{.Path}}" aria-label="Select {{.Name}}">
+{{if .Folder}}<a class="st-thumb" href="{{.Href}}" hx-get="{{.Href}}" hx-target="#file-list" hx-swap="outerHTML" hx-push-url="true">{{icon "folder" 34}}</a>
+{{else}}<a class="st-thumb" href="{{.Href}}" hx-get="{{.Href}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true" aria-label="Preview {{.Name}}">{{if eq .Kind "image"}}<img src="{{.DL}}" alt="" loading="lazy">{{else if eq .Kind "video"}}{{icon "film" 34}}{{else if eq .Kind "audio"}}{{icon "music" 34}}{{else if eq .Kind "text"}}{{icon "code" 34}}{{else}}{{icon "file" 34}}{{end}}</a>{{end}}
+<div class="st-cap"><span class="st-fname" title="{{.Name}}">{{.Name}}{{if .Folder}}/{{end}}</span>{{template "st-menu" (dict "E" . "D" $)}}</div></li>{{end}}</ul>
+{{else}}
+<div class="tbl-wrap visible"><table class="st-table"><thead><tr><th scope="col" class="st-c1"><input type="checkbox" data-bulk-all aria-label="Select all"></th><th scope="col">Name</th><th scope="col" class="num">Size</th><th scope="col">Type</th><th scope="col">Last modified</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{range .Entries}}<tr>
+<td class="st-c1"><input type="checkbox" name="{{if .Folder}}dir{{else}}file{{end}}" value="{{.Path}}" aria-label="Select {{.Name}}"></td>
+{{if .Folder}}<td><a class="st-name" href="{{.Href}}" hx-get="{{.Href}}" hx-target="#file-list" hx-swap="outerHTML" hx-push-url="true">{{icon "folder"}}{{.Name}}</a></td><td class="num muted">--</td><td class="muted">Folder</td><td class="muted">--</td>
+{{else}}<td><a class="st-name" href="{{.Href}}" hx-get="{{.Href}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{if eq .Kind "image"}}{{icon "image"}}{{else if eq .Kind "video"}}{{icon "film"}}{{else if eq .Kind "audio"}}{{icon "music"}}{{else if eq .Kind "text"}}{{icon "code"}}{{else}}{{icon "file"}}{{end}}{{.Name}}</a></td>
+<td class="num">{{bytes .Size}}</td><td class="muted">{{.Type}}</td><td>{{tsp .Updated}}</td>{{end}}
+<td class="act">{{template "st-menu" (dict "E" . "D" $)}}</td></tr>{{end}}
+</tbody></table>{{template "pager" .Pager}}</div>
+{{end}}
+{{if eq .View "grid"}}{{template "pager" .Pager}}{{end}}
+<div class="dropzone">Drop files here to upload</div>
+{{else}}
+<div class="dropzone big">{{if .Search}}No file or folder starts with "{{.Search}}".{{else if .Prefix}}This folder is empty.{{else}}This bucket is empty.{{end}}<br>Drop files here or use Upload files.<br><span class="muted">Maximum file size {{bytes .MaxBytes}}{{if .Bucket.FileSizeLimit}}; this bucket allows {{bytes (deref64 .Bucket.FileSizeLimit)}}{{end}}.</span></div>
+{{end}}
+</div>{{end}}
+
+{{define "st-menu"}}{{$e := .E}}{{$d := .D}}{{$ref := $d.Ref}}{{$base := $d.BaseURL}}
+{{template "menu-open" (printf "Actions for %s" $e.Name)}}
+{{if $e.Folder}}<a href="{{$e.Href}}" hx-get="{{$e.Href}}" hx-target="#file-list" hx-swap="outerHTML" hx-push-url="true">{{icon "folder"}}Open folder</a>
+<button type="button" hx-get="{{$base}}/_move{{qs "path" $e.Path "folder" "1"}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "move"}}Rename or move...</button>
+<button type="button" class="dng" hx-get="{{$base}}/_delete{{qs "path" $e.Path "folder" "1"}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete folder...</button>
+{{else}}<a href="{{$e.Href}}" hx-get="{{$e.Href}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "eye"}}Preview</a>
+<a href="{{$base}}/_dl{{qs "path" $e.Path}}" hx-boost="false" download>{{icon "download"}}Download</a>
+{{if $d.Bucket.Public}}<button type="button" data-copy-url="{{$base}}/_url{{qs "path" $e.Path}}">{{icon "copy"}}Copy URL</button>{{end}}
+<button type="button" hx-get="{{$base}}/_sign{{qs "path" $e.Path}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "link"}}Get signed URL...</button>
+<button type="button" hx-get="{{$base}}/_move{{qs "path" $e.Path}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "move"}}Rename or move...</button>
+<button type="button" class="dng" hx-get="{{$base}}/_delete{{qs "path" $e.Path}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete...</button>{{end}}
+{{template "menu-close"}}{{end}}
+
+{{/* Preview sheet. The URL holds ?edit=<path>; the sheet root holds this block. */}}
+{{define "sheet"}}{{with .Data}}{{with .Preview}}{{$d := $.Data}}
+{{template "sheet-open" (dict "Title" .Name "Desc" (printf "%s / %s" $d.Sel .Path) "Wide" true "Close" (urlClose $.URL))}}
+{{if .Err}}<div class="banner error" role="alert"><b>Could not open this file.</b><span class="wrap-text">{{.Err}}</span></div>
+{{else}}
+<div class="st-preview">
+{{if eq .Kind "image"}}<div class="st-media"><img src="{{.Raw}}" alt="Preview of {{.Name}}"></div>
+{{else if eq .Kind "video"}}<div class="st-media"><video src="{{.Raw}}" controls preload="metadata"></video></div>
+{{else if eq .Kind "audio"}}<div class="st-media"><audio src="{{.Raw}}" controls preload="metadata"></audio></div>
+{{else if eq .Kind "text"}}<pre class="block st-text" tabindex="0">{{.Text}}</pre>{{if .Truncated}}<p class="muted">Only the first 64 KB are shown.</p>{{end}}
+{{else if eq .Kind "pdf"}}<div class="empty-card"><div class="ec-icon">{{icon "file" 22}}</div><h2>PDF document</h2><p>Open the file in a new tab to read it.</p><a class="btn" href="{{.Raw}}" target="_blank" rel="noopener" hx-boost="false">{{icon "external"}}Open in a new tab</a></div>
+{{else}}<div class="empty-card"><div class="ec-icon">{{icon "file" 22}}</div><h2>No preview for this file type</h2><p>Download the file to open it.</p></div>{{end}}
+<dl class="kv st-meta"><dt>Name</dt><dd>{{.Name}}</dd><dt>Path</dt><dd class="mono">{{.Path}}</dd><dt>Size</dt><dd>{{bytes .Size}}</dd><dt>Type</dt><dd>{{.Type}}</dd><dt>Created</dt><dd>{{tsp .Created}}</dd><dt>Last modified</dt><dd>{{tsp .Updated}}</dd>
+{{if .Public}}<dt>Public URL</dt><dd><div class="copyrow"><div class="val" id="pv-url">{{.PublicURL}}</div>{{template "copy-text" .PublicURL}}</div></dd>{{end}}</dl>
+</div>
+{{end}}
+{{template "sheet-foot"}}
+{{if not .Err}}<a class="btn" href="{{.Download}}" hx-boost="false" download>{{icon "download"}}Download</a>
+{{if not .Public}}<button type="button" hx-get="{{$d.BaseURL}}/_sign{{qs "path" .Path}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "link"}}Get signed URL</button>{{end}}
+<button type="button" hx-get="{{$d.BaseURL}}/_move{{qs "path" .Path}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "move"}}Rename or move</button>
+<button type="button" class="btn-danger" hx-get="{{$d.BaseURL}}/_delete{{qs "path" .Path}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete</button>{{end}}
+{{template "sheet-end"}}
+{{end}}{{end}}{{end}}
+
+{{/* ---- dialogs ---- */}}
+{{define "st-bucket-dialog"}}<dialog aria-labelledby="bk-title"><div class="dlg st-dlg"><h2 id="bk-title">{{if .Edit}}Edit bucket {{.Name}}{{else}}Create file bucket{{end}}</h2>{{template "st-bucket-form" .}}</div></dialog>{{end}}
+{{define "st-bucket-form"}}<form id="bucket-form" hx-post="/projects/{{.Ref}}/storage/_bucket" hx-target="#bucket-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="edit" value="{{if .Edit}}1{{end}}">
+<div class="field"><div class="st-lblrow"><label for="bk-name">Bucket name</label><span class="muted">Cannot be changed after creation</span></div>
+<input id="bk-name" type="text" name="name" value="{{.Name}}" {{if .Edit}}readonly{{end}} autocomplete="off" placeholder="Enter bucket name" required {{if not .Edit}}autofocus{{end}}>{{with .Errors.name}}<div class="err" role="alert">{{.}}</div>{{end}}</div>
+<div class="st-opt"><label class="st-switch"><input id="bk-pub" type="checkbox" role="switch" name="public" value="1" {{chk .Public}}><span class="st-knob" aria-hidden="true"></span></label>
+<div><label for="bk-pub">Public bucket</label><p class="hint">Allow anyone to read objects without authorization</p></div></div>
+<div class="st-opt"><label class="st-switch"><input id="bk-rs" type="checkbox" role="switch" name="restrict_size" value="1" data-show-on="#bk-size" {{chk .RestrictSize}}><span class="st-knob" aria-hidden="true"></span></label>
+<div><label for="bk-rs">Restrict file size</label><p class="hint">Prevent uploading of files larger than a specified limit</p></div></div>
+<div id="bk-size" class="st-sub{{if not .RestrictSize}} hidden{{end}}"><label for="bk-lim">File size limit</label>
+<div class="st-inline"><input id="bk-lim" type="number" step="any" min="0" name="limit" value="{{.Limit}}" placeholder="50"><label class="sr" for="bk-unit">Unit</label><select id="bk-unit" name="unit"><option {{sel .Unit "KB"}}>KB</option><option {{sel .Unit "MB"}}>MB</option><option {{sel .Unit "GB"}}>GB</option></select></div>
+{{with .Errors.limit}}<div class="err" role="alert">{{.}}</div>{{end}}
+<p class="hint">This instance has a <a href="/projects/{{.Ref}}/storage/settings">global file size limit</a> of {{.GlobalLimit}}. A bucket limit can be lower, not higher.</p></div>
+<div class="st-opt"><label class="st-switch"><input id="bk-rm" type="checkbox" role="switch" name="restrict_mime" value="1" data-show-on="#bk-mime" {{chk .RestrictMime}}><span class="st-knob" aria-hidden="true"></span></label>
+<div><label for="bk-rm">Restrict MIME types</label><p class="hint">Allow only certain types of files to be uploaded</p></div></div>
+<div id="bk-mime" class="st-sub{{if not .RestrictMime}} hidden{{end}}"><div class="st-lblrow"><label for="bk-mt">Allowed MIME types</label><span class="muted">Comma separated values</span></div>
+<input id="bk-mt" class="code" type="text" name="mime" value="{{.Mime}}" placeholder="e.g. image/jpeg, image/png, audio/mpeg, video/mp4, etc" autocomplete="off">{{with .Errors.mime}}<div class="err" role="alert">{{.}}</div>{{end}}
+<p class="hint">Wildcards are allowed, e.g. image/*.</p></div>
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-primary">{{if .Edit}}Save{{else}}Create{{end}}</button></div></form>{{end}}
+
+{{define "st-bucket-danger-dialog"}}<dialog aria-labelledby="bd-title"><div class="dlg"><h2 id="bd-title">{{if eq .Action "delete"}}Delete bucket "{{.Bucket}}"?{{else}}Empty bucket "{{.Bucket}}"?{{end}}</h2>
+<p>{{if eq .Action "delete"}}This permanently removes the bucket and {{.Files}} {{plural (int64 .Files) "file" "files"}}.{{else}}This permanently removes {{.Files}} {{plural (int64 .Files) "file" "files"}}. The bucket stays.{{end}} It cannot be undone.</p>{{template "st-bucket-danger-form" .}}</div></dialog>{{end}}
+{{define "st-bucket-danger-form"}}<form id="bucket-danger-form" hx-post="/projects/{{.Ref}}/storage/buckets/{{path .Bucket}}/danger" hx-target="#bucket-danger-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="action" value="{{.Action}}">
+<div class="field"><label for="bd-confirm">Type <code>{{.Bucket}}</code> to confirm</label><input id="bd-confirm" type="text" name="confirm" data-confirm="{{.Bucket}}" autocomplete="off" placeholder="{{.Bucket}}">{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}</div>
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-danger" data-confirm-btn disabled>{{if eq .Action "delete"}}Delete bucket{{else}}Empty bucket{{end}}</button></div></form>{{end}}
+
+{{define "st-file-delete-dialog"}}<dialog aria-labelledby="fd-title"><div class="dlg"><h2 id="fd-title">Delete {{if .Folder}}folder {{end}}{{.Path}}?</h2>{{template "st-file-delete-form" .}}</div></dialog>{{end}}
+{{define "st-file-delete-form"}}<form id="file-delete-form" hx-post="/projects/{{.Ref}}/storage/buckets/{{path .Bucket}}/delete" hx-target="#file-delete-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="folder" value="{{if .Folder}}1{{end}}"><p>{{if .Folder}}The folder and every file in it are removed from the bucket.{{else}}The file is removed from the bucket.{{end}} This cannot be undone.</p>{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-danger">{{if .Folder}}Delete folder{{else}}Delete file{{end}}</button></div></form>{{end}}
+
+{{define "st-bulk-delete-dialog"}}<dialog aria-labelledby="bkd-title"><div class="dlg"><h2 id="bkd-title">Delete {{add (len .Files) (len .Dirs)}} {{plural (add (len .Files) (len .Dirs)) "item" "items"}}?</h2>{{template "st-bulk-delete-form" .}}</div></dialog>{{end}}
+{{define "st-bulk-delete-form"}}<form id="bulk-delete-form" hx-post="/projects/{{.Ref}}/storage/buckets/{{path .Bucket}}/bulk-delete" hx-target="#bulk-delete-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+{{range .Files}}<input type="hidden" name="file" value="{{.}}">{{end}}{{range .Dirs}}<input type="hidden" name="dir" value="{{.}}">{{end}}
+<ul class="st-list">{{range .Dirs}}<li>{{icon "folder"}}{{.}}/</li>{{end}}{{range .Files}}<li>{{icon "file"}}{{.}}</li>{{end}}</ul>
+<p>The items are removed from the bucket. Folders lose every file in them. This cannot be undone.</p>{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-danger">Delete</button></div></form>{{end}}
+
+{{define "st-folder-dialog"}}<dialog aria-labelledby="nf-title"><div class="dlg"><h2 id="nf-title">Create folder</h2>
+<form hx-post="/projects/{{.Ref}}/storage/buckets/{{path .Bucket}}/folder" hx-swap="none">
+<input type="hidden" name="prefix" value="{{.Prefix}}"><p class="muted">A folder is a path prefix. It exists after the first upload.</p>
+<div class="field"><label for="nf-name">Folder name</label><input id="nf-name" type="text" name="name" autocomplete="off" required autofocus></div>
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-primary">Open folder</button></div></form></div></dialog>{{end}}
+
+{{define "st-move-dialog"}}<dialog aria-labelledby="mv-title"><div class="dlg"><h2 id="mv-title">Rename or move {{if .Folder}}folder{{else}}file{{end}}</h2>{{template "st-move-form" .}}</div></dialog>{{end}}
+{{define "st-move-form"}}<form id="move-form" hx-post="/projects/{{.Ref}}/storage/buckets/{{path .Bucket}}/move" hx-target="#move-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="from" value="{{.From}}"><input type="hidden" name="folder" value="{{if .Folder}}1{{end}}">
+<div class="field"><label for="mv-bucket">Bucket</label><select id="mv-bucket" name="to_bucket">{{$cur := .ToBucket}}{{range .Buckets}}<option value="{{.ID}}" {{sel .ID $cur}}>{{.Name}}</option>{{end}}</select></div>
+<div class="field"><label for="mv-to">New path</label><input id="mv-to" class="code" type="text" name="to" value="{{.To}}" autocomplete="off" required autofocus>
+<div class="hint">The full path inside the bucket. Change the last part to rename, or the folders to move.</div>{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}</div>
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-primary">Save</button></div></form>{{end}}
+
+{{define "st-sign-dialog"}}<dialog aria-labelledby="sg-title"><div class="dlg"><h2 id="sg-title">Signed URL for {{.Path}}</h2>
+<p class="muted">Anyone who has this URL can download the file until it expires.</p>
+<div class="field"><label for="sg-exp">Valid for</label><select id="sg-exp" name="expires" hx-get="/projects/{{.Ref}}/storage/buckets/{{path .Bucket}}/_sign" hx-include="#sg-path" hx-target="#sign-result" hx-swap="outerHTML">
+{{$e := .Expires}}{{range .Choices}}<option value="{{.Secs}}" {{sel (str .Secs) $e}}>{{.Label}}</option>{{end}}</select>
+<input type="hidden" id="sg-path" name="path" value="{{.Path}}"></div>
+{{template "st-sign-result" .}}
+<div class="dlg-actions"><button type="button" data-close autofocus>Close</button></div></div></dialog>{{end}}
+{{define "st-sign-result"}}<div id="sign-result">{{if .Err}}<div class="banner error" role="alert"><b>Could not sign the URL.</b>{{.Err}}</div>{{else}}<div class="copyrow"><div class="val" id="sg-url">{{.URL}}</div>{{template "copy-text" .URL}}</div>{{end}}</div>{{end}}

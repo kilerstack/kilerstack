@@ -1,0 +1,20 @@
+kilerstack
+Copyright 2026 Growly
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+kilerstack is an independent project. It is not affiliated with, endorsed by or
+sponsored by Supabase, Inc. "Supabase" is a trademark of Supabase, Inc. and is
+used here only to describe compatibility with the supabase-js client library.
+
+kilerstack does not include or redistribute the following programs. It pulls their
+official container images at run time; each keeps its own license:
+
+- supabase/postgres   PostgreSQL License and Apache License 2.0
+- supabase/gotrue     MIT License
+- postgrest/postgrest MIT License
+- supabase/realtime   Apache License 2.0
+- supabase/edge-runtime MIT License
+
+The SQL schemas in internal/*/sql follow the public table layout of Supabase
+Storage, Realtime and pg_cron so that existing clients and migrations work.

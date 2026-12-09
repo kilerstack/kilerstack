@@ -1,0 +1,210 @@
+{{define "title"}}{{with .Data}}{{if eq .Mode "templates"}}SQL templates{{else if eq .Mode "examples"}}SQL examples{{else if eq .Mode "activity"}}Running queries{{else}}SQL Editor{{end}}{{end}}{{end}}
+
+{{/* The query list replaces the default sidebar of the module. */}}
+{{define "sidebar-body"}}{{with .Data}}{{template "sql-bar" .}}{{else}}{{template "sidebar-groups" .}}{{end}}{{end}}
+
+{{define "main"}}<link rel="stylesheet" href="/static/sql.css?v={{.Ver}}">
+{{with .Data}}{{if eq .Mode "editor"}}<h1 class="sr">SQL Editor</h1>{{template "sql-editor" (dict "V" $ "D" .)}}
+{{else if eq .Mode "templates"}}{{template "sql-cards" (dict "Title" "Templates" "Desc" "Reusable SQL snippets for common tasks. A click opens the SQL in a new tab. It does not run it." "Kind" "template" "Items" .Templates "Ref" .Ref)}}
+{{else if eq .Mode "examples"}}{{template "sql-cards" (dict "Title" "Examples" "Desc" "Small schemas to start from. A click opens the SQL in a new tab. It does not run it." "Kind" "example" "Items" .Examples "Ref" .Ref)}}
+{{else if eq .Mode "activity"}}{{template "sql-activity-page" .}}{{end}}{{end}}{{end}}
+
+{{/* ---- sidebar ---- */}}
+{{define "sql-bar"}}{{$ref := .Ref}}<div id="sqlbar" class="sqlbar" data-ref="{{$ref}}">
+<div class="ctx-head">SQL Editor</div>
+<div class="sqlbar-top">
+<label class="search-input">{{icon "search"}}<span class="sr">Search queries</span><input type="search" placeholder="Search queries..." data-filter="#sqlbar .sqlrow" autocomplete="off"></label>
+<a class="icon-btn sqlbar-add" href="/projects/{{$ref}}/sql?new=1" data-sql-new aria-label="New query" title="New query">{{icon "plus"}}</a>
+</div>
+{{template "sql-lists" .Bar}}
+<div class="sqlbar-ref">
+<div class="mono-label">Reference</div>
+<ul class="sqllist">
+<li><a class="refrow" href="/projects/{{$ref}}/sql/templates"{{if eq .Mode "templates"}} aria-current="page"{{end}}>{{icon "file"}}<span class="nm">Templates</span></a></li>
+<li><a class="refrow" href="/projects/{{$ref}}/sql/examples"{{if eq .Mode "examples"}} aria-current="page"{{end}}>{{icon "file"}}<span class="nm">Examples</span></a></li>
+</ul></div>
+<div class="sqlbar-foot"><a class="btn" href="/projects/{{$ref}}/sql/activity"{{if eq .Mode "activity"}} aria-current="page"{{end}}>View running queries</a></div>
+</div>{{end}}
+
+{{define "sql-lists"}}<div id="sqlbar-lists">{{template "sql-lists-in" .}}</div>{{end}}
+{{define "sql-bar-oob"}}<div id="sqlbar-lists" hx-swap-oob="true">{{template "sql-lists-in" .}}</div>{{end}}
+{{define "sql-lists-in"}}{{$ref := .Ref}}
+<details class="sqlgrp" data-grp="favorites"{{if .Favorites}} open{{end}}><summary class="mono-label">{{icon "chevron-right" 12}}Favorites <span class="cnt">({{len .Favorites}})</span></summary>
+<ul class="sqllist">{{range .Favorites}}{{template "sql-snip" (dict "Ref" $ref "S" .)}}{{else}}<li class="sqlempty">No favorites yet.</li>{{end}}</ul></details>
+<details class="sqlgrp" data-grp="saved" open><summary class="mono-label">{{icon "chevron-right" 12}}Saved <span class="cnt">({{len .Saved}})</span></summary>
+<ul class="sqllist">{{range .Saved}}{{template "sql-snip" (dict "Ref" $ref "S" .)}}{{else}}<li class="sqlempty">No saved queries. Press Save to keep one.</li>{{end}}</ul></details>
+<details class="sqlgrp" data-grp="history"><summary class="mono-label">{{icon "chevron-right" 12}}History <span class="cnt">({{len .History}})</span></summary>
+<ul class="sqllist">{{range .History}}<li class="sqlrow hist"><a href="/projects/{{$ref}}/sql?history={{.ID}}" title="{{.Title}}"><span class="hmark {{if .OK}}ok{{else}}bad{{end}}">{{if .OK}}OK{{else}}ERR{{end}}</span><span class="nm">{{.Label}}</span><span class="when">{{.When}}</span></a></li>{{else}}<li class="sqlempty">No history yet. Every run is listed here.</li>{{end}}</ul></details>
+{{end}}
+
+{{define "sql-snip"}}{{$ref := .Ref}}{{with .S}}<li class="sqlrow" data-snip="{{.ID}}" data-name="{{.Name}}" data-fav="{{if .Favorite}}1{{else}}0{{end}}"><a href="/projects/{{$ref}}/sql?id={{.ID}}"{{if .Active}} aria-current="page"{{end}} title="{{.Name}}"><span class="sqlbadge">SQL</span><span class="nm">{{.Name}}</span></a><button type="button" class="icon-btn sqlmore" data-sql-menu aria-label="Actions for {{.Name}}" aria-haspopup="menu">{{icon "more"}}</button></li>{{end}}{{end}}
+
+{{/* ---- editor ---- */}}
+{{define "sql-editor"}}{{$d := .D}}{{with .V}}{{$ref := .Project.Ref}}
+<form id="sql-form" class="sqlpage" hx-post="/projects/{{$ref}}/sql/run" hx-target="#sql-result" hx-swap="innerHTML" hx-disabled-elt="#run-btn" hx-sync="this:drop"
+ data-ref="{{$ref}}" data-key="{{$d.Key}}" data-id="{{$d.SrcID}}" data-name="{{$d.Name}}" data-src="{{$d.SrcKind}}" data-given="{{if $d.Given}}1{{end}}" data-role="{{$d.Role}}" data-user="{{$d.UserID}}" data-limit="{{$d.LimitSel}}">
+<input type="hidden" name="run_id" id="run-id" value="{{$d.RunID}}">
+<input type="hidden" name="sel" id="sql-sel" value="">
+<input type="hidden" name="sel_line" id="sql-selline" value="">
+<input type="hidden" name="role" id="sql-role" value="{{$d.Role}}">
+<input type="hidden" name="user_id" id="sql-user" value="{{$d.UserID}}">
+<input type="hidden" name="limit" id="sql-limit" value="{{$d.LimitSel}}">
+<input type="hidden" name="rollback" id="sql-rollback" value="">
+<div class="sql-tabs" id="sql-tabs" role="tablist" aria-label="Open queries"></div>
+{{with $d.Notice}}<div class="banner warn sql-notice" role="status"><b>{{.}}</b></div>{{end}}
+<div class="sql-bar" role="toolbar" aria-label="Query tools">
+<span class="sql-state" id="sql-state" aria-live="polite"></span>
+<span class="spacer"></span>
+<details class="menu sql-opts"><summary aria-label="More options" title="More options">{{icon "more"}}</summary>
+<div class="pop sql-pop" role="menu">
+<button type="button" role="menuitemcheckbox" aria-checked="false" data-sql-opt="rollback"><span class="mi">{{icon "refresh"}}</span>Roll back after run<span class="ck">{{icon "check" 14}}</span></button>
+<button type="button" role="menuitemcheckbox" aria-checked="true" data-sql-opt="confirm"><span class="mi">{{icon "alert"}}</span>Confirm on discard<span class="ck">{{icon "check" 14}}</span></button>
+<hr>
+<button type="button" role="menuitem" data-sql-act="fav"><span class="mi">{{icon "heart"}}</span><span id="sql-fav-label">Add to favorites</span></button>
+<button type="button" role="menuitem" data-sql-act="prettify"><span class="mi">{{icon "format"}}</span>Prettify SQL<kbd>&#8997;&#8679;F</kbd></button>
+<button type="button" role="menuitem" data-sql-act="download"><span class="mi">{{icon "download"}}</span>Download .sql</button>
+</div></details>
+<details class="menu sql-pick" id="sql-rolemenu"><summary class="btn btn-pick" aria-label="Run as" title="Run as">{{icon "user" 14}}<span id="sql-role-label">{{$d.Role}}</span>{{icon "chevron-down" 14}}</summary>
+<div class="pop sql-pop sql-rolepop" role="menu" aria-label="Run as">
+<div class="mono-label pop-label">Run as</div>
+<button type="button" role="menuitemradio" aria-checked="true" data-sql-role="postgres"><span class="lbl"><b>postgres</b><span>Superuser. Bypasses RLS.</span></span><span class="ck">{{icon "check" 14}}</span></button>
+<button type="button" role="menuitemradio" aria-checked="false" data-sql-role="anon"><span class="lbl"><b>anon</b><span>Signed-out visitor. RLS applies.</span></span><span class="ck">{{icon "check" 14}}</span></button>
+<button type="button" role="menuitemradio" aria-checked="false" data-sql-role="authenticated"><span class="lbl"><b>authenticated</b><span>Signed-in user. RLS applies.</span></span><span class="ck">{{icon "check" 14}}</span></button>
+<button type="button" role="menuitemradio" aria-checked="false" data-sql-role="service_role"><span class="lbl"><b>service_role</b><span>Server key. Bypasses RLS.</span></span><span class="ck">{{icon "check" 14}}</span></button>
+<div class="sql-userpick" id="sql-userpick" hidden>
+<div class="mono-label pop-label">As user</div>
+<div class="sql-usersel" id="sql-usersel"></div>
+<label class="search-input">{{icon "search"}}<span class="sr">Find a user</span><input type="search" id="sql-userq" placeholder="Search users by email..." autocomplete="off"></label>
+<div class="sql-userlist" id="sql-userlist" role="listbox" aria-label="Users"></div>
+</div>
+<p class="sql-popnote" id="sql-rolenote">Bypasses RLS and can return all rows.</p>
+</div></details>
+<details class="menu sql-pick" id="sql-limitmenu"><summary class="btn btn-pick" aria-label="Row limit" title="Row limit"><span id="sql-limit-label">100 rows</span>{{icon "chevron-down" 14}}</summary>
+<div class="pop sql-pop" role="menu" aria-label="Row limit">
+<div class="mono-label pop-label">Row limit</div>
+<button type="button" role="menuitemradio" aria-checked="false" data-sql-limit="none"><span class="lbl">No limit</span><span class="ck">{{icon "check" 14}}</span></button>
+<button type="button" role="menuitemradio" aria-checked="true" data-sql-limit="100"><span class="lbl">100 rows</span><span class="ck">{{icon "check" 14}}</span></button>
+<button type="button" role="menuitemradio" aria-checked="false" data-sql-limit="500"><span class="lbl">500 rows</span><span class="ck">{{icon "check" 14}}</span></button>
+<button type="button" role="menuitemradio" aria-checked="false" data-sql-limit="1000"><span class="lbl">1,000 rows</span><span class="ck">{{icon "check" 14}}</span></button>
+<p class="sql-popnote">The editor keeps at most 50,000 rows, even with no limit.</p>
+</div></details>
+<button type="button" id="save-btn" class="btn-quiet" data-sql-act="save" title="Save query">Save <kbd class="kbd-mod2">Ctrl S</kbd></button>
+<button type="submit" id="run-btn" class="btn-primary run-only-btn" title="Run query"><span class="run-only">{{icon "play" 12}}</span><span id="run-label" class="run-only">Run</span> <kbd class="run-only kbd-mod2">Ctrl &#8629;</kbd><span class="ind">Running...</span></button>
+<button type="button" class="cancel btn-danger-quiet" hx-post="/projects/{{$ref}}/sql/cancel" hx-include="#run-id" hx-swap="none" hx-target="this">Cancel</button>
+</div>
+<div class="sql-editor" id="sql-editor">
+<div class="sqled" id="sqled">
+<pre class="sqled-gutter" id="sqled-gutter" aria-hidden="true">1</pre>
+<div class="sqled-body">
+<div class="sqled-errline" id="sqled-errline" hidden></div>
+<pre class="sqled-hl" id="sqled-hl" aria-hidden="true"></pre>
+<textarea id="sqled-input" name="sql" class="sqled-input" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="SQL" aria-describedby="sqled-keyhint" placeholder="Start typing SQL, or open a template from the sidebar.">{{$d.SQL}}</textarea>
+</div></div></div>
+<p class="sql-keyhint" id="sqled-keyhint">Tab moves focus. Select lines and press Tab, or press <kbd class="kbd-mod2">Ctrl ]</kbd>, to indent. Esc clears the selection.</p>
+<div class="sql-resize" id="sql-resize" role="separator" aria-orientation="horizontal" aria-label="Resize editor and results" tabindex="0"></div>
+<section class="sql-results" aria-label="Results">
+<div class="sql-restabs"><span class="sql-restab" aria-current="true">Results</span>
+<span class="sql-running ind" aria-live="polite">Running... (limit 30 s)</span></div>
+<div id="sql-result" class="sql-resbody"><p class="sql-hint">Click <kbd>Run</kbd> to execute your query.</p></div>
+<div id="cell-panel" class="sql-cellpanel"></div>
+</section>
+</form>{{end}}{{end}}
+
+{{define "sql-result"}}
+{{if .NewRunID}}<input type="hidden" name="run_id" id="run-id" value="{{.NewRunID}}" hx-swap-oob="true">{{end}}
+{{with .Bar}}{{template "sql-bar-oob" .}}{{end}}
+{{template "sql-result-body" .}}{{end}}
+
+{{define "sql-result-body"}}{{if .Fail}}<div class="banner error" role="alert"><b>The query could not run.</b><span class="wrap-text">{{.Fail}}</span></div>
+{{else}}<div class="sqlres-head"><div class="sqlres-meta">
+<span class="sqlres-sum{{if .Err}} bad{{end}}" role="status">{{.Summary}}</span><span class="muted">{{.MS}} ms &middot; as {{.Role}} &middot; {{.LimitLabel}}</span>
+{{if .RolledBack}}<span class="badge warn">Rolled back</span>{{end}}{{if .Reloaded}}<span class="badge">Schema cache reloaded</span>{{end}}{{if .Elevated}}<span class="badge">ran as supabase_admin</span>{{end}}</div>
+{{if .HasTable}}<div class="sqlres-actions">
+<details class="menu"><summary class="btn btn-sm btn-quiet" aria-label="Copy result">{{icon "copy" 14}}Copy{{icon "chevron-down" 12}}</summary><div class="pop sql-pop">
+<button type="button" data-copy-url="/projects/{{.Ref}}/sql/export?id={{.ID}}&stmt={{sub .Cur 1}}&fmt=csv">Copy as CSV</button>
+<button type="button" data-copy-url="/projects/{{.Ref}}/sql/export?id={{.ID}}&stmt={{sub .Cur 1}}&fmt=json">Copy as JSON</button>
+<button type="button" data-copy-url="/projects/{{.Ref}}/sql/export?id={{.ID}}&stmt={{sub .Cur 1}}&fmt=md">Copy as Markdown</button></div></details>
+<details class="menu"><summary class="btn btn-sm btn-quiet" aria-label="Download result">{{icon "download" 14}}Download{{icon "chevron-down" 12}}</summary><div class="pop sql-pop">
+<a href="/projects/{{.Ref}}/sql/export?id={{.ID}}&stmt={{sub .Cur 1}}&fmt=csv&dl=1" hx-boost="false" download>Download CSV</a>
+<a href="/projects/{{.Ref}}/sql/export?id={{.ID}}&stmt={{sub .Cur 1}}&fmt=json&dl=1" hx-boost="false" download>Download JSON</a>
+<a href="/projects/{{.Ref}}/sql/export?id={{.ID}}&stmt={{sub .Cur 1}}&fmt=md&dl=1" hx-boost="false" download>Download Markdown</a></div></details>
+</div>{{end}}</div>
+{{range .Warnings}}<div class="banner warn" role="status"><b>{{.}}</b></div>{{end}}
+{{with .Err}}<div class="banner error sqlerr" role="alert"><b>{{if gt (len $.Stmts) 1}}Statement {{.N}} failed: {{end}}{{.Message}}</b>
+<span class="wrap-text">{{if .Code}}Code {{.Code}}{{end}}{{if .Line}}{{if .Code}} at {{else}}At {{end}}line {{.Line}}{{if .Col}}, column {{.Col}}{{end}}{{end}}{{if .Detail}}
+{{.Detail}}{{end}}{{if .Hint}}
+Hint: {{.Hint}}{{end}}</span>
+{{if .Line}}<span id="sql-errpos" data-line="{{.Line}}" data-col="{{.Col}}" hidden></span><div class="acts"><button type="button" data-sql-goto="{{.Line}}" data-col="{{.Col}}">Go to line {{.Line}}</button></div>{{end}}
+{{if $.NeedsElevate}}<form class="acts" hx-post="/projects/{{$.Ref}}/sql/run" hx-target="#sql-result" hx-swap="innerHTML"><span class="muted">postgres lacks this right. supabase_admin is the database owner account and ignores row level security.</span>
+{{range $k, $v := $.ElevateFields}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}<input type="hidden" name="ack" value="1"><button type="submit" class="btn-danger">Run as supabase_admin</button></form>{{end}}</div>{{end}}
+{{if gt (len .Stmts) 1}}<div class="sql-chips" role="tablist" aria-label="Statements">{{range .Stmts}}<button type="button" role="tab" class="sql-chip{{if .Cur}} on{{end}}" aria-selected="{{if .Cur}}true{{else}}false{{end}}"{{if .HasRows}} hx-get="{{.Href}}" hx-target="#sql-result" hx-swap="innerHTML"{{end}} title="{{.SQL}}"><span class="n">{{.N}}</span><span class="{{if .OK}}st-running{{else}}st-error{{end}}">{{if .OK}}ok{{else}}error{{end}}</span>{{if .Tag}}<span>{{cut .Tag 24}}</span>{{end}}<span class="muted">{{.MS}} ms</span>{{if .Elevated}}<span class="badge">supabase_admin</span>{{end}}</button>{{end}}</div>{{end}}
+{{if .Rows}}{{template "sql-rows" .Rows}}{{else if not .Err}}<div class="sqlres-ok">{{icon "check" 16}}<span>Success. No rows returned.</span></div>{{end}}
+{{end}}{{end}}
+
+{{define "sql-rows"}}<div id="sql-rows" class="sql-grid">
+{{if .KeptNote}}<div class="sql-note">{{.KeptNote}}</div>{{end}}
+<div class="tbl-wrap"><table><thead><tr>{{range .Columns}}<th scope="col" title="{{.Name}} ({{.Type}})">{{.Name}}<span class="ty">{{.Type}}</span></th>{{end}}</tr></thead>
+<tbody>{{$cols := .Columns}}{{range .Rows}}<tr>{{range $j, $v := .}}{{$c := cell $v}}<td {{if $c.Full}}class="cell-link" tabindex="0" data-full="{{$c.Full}}" data-col="{{(index $cols $j).Name}}"{{end}}>{{if $c.Null}}<span class="null">null</span>{{else}}{{$c.Text}}{{end}}</td>{{end}}</tr>
+{{else}}<tr><td colspan="{{len $cols}}" class="wrap">The query returned no rows.</td></tr>{{end}}</tbody></table></div>
+{{template "pager" .Pager}}</div>{{end}}
+{{define "sql-rows-gone"}}<div id="sql-rows" class="banner warn"><b>The result expired.</b>Run the query again.</div>{{end}}
+
+{{define "danger-dialog"}}<dialog aria-labelledby="dg-title"><div class="dlg"><h2 id="dg-title">{{if .Title}}{{.Title}}{{else}}Run this SQL?{{end}}</h2>
+<form hx-post="/projects/{{.Ref}}/sql/run" hx-target="#sql-result" hx-swap="innerHTML">
+<ul>{{range .Warns}}<li>{{.}}</li>{{end}}</ul>
+{{if .Rollback}}<p class="muted">Roll back is on, so nothing is saved.</p><input type="hidden" name="rollback" value="1">{{end}}
+{{range $k, $v := .Fields}}{{if ne $k "rollback"}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}{{end}}<input type="hidden" name="ack" value="1">
+<div class="check"><input id="dg-noask" type="checkbox" name="noask" value="1"><label for="dg-noask">Do not ask again this session</label></div>
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button>{{if not .Rollback}}<button type="submit" name="rollback" value="1" title="Run it inside a transaction and roll back at the end. Nothing is saved.">Run and roll back</button>{{end}}<button type="submit" class="btn-danger">Run anyway</button></div></form></div></dialog>{{end}}
+
+{{define "sql-rename-dialog"}}<dialog aria-labelledby="rn-title"><div class="dlg"><h2 id="rn-title">Rename query</h2>{{template "sql-rename-form" .}}</div></dialog>{{end}}
+{{define "sql-rename-form"}}<form id="sql-rename-form" hx-post="/projects/{{.Ref}}/sql/rename" hx-target="this" hx-swap="outerHTML">
+<input type="hidden" name="id" value="{{.ID}}">
+<div class="field"><label for="rn-name">Name</label><input id="rn-name" type="text" name="name" value="{{.Name}}" maxlength="120" autocomplete="off" required autofocus></div>
+{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-primary">Rename</button></div></form>{{end}}
+
+{{define "sql-users"}}{{if .Err}}<div class="sql-userempty err">{{.Err}}</div>{{else}}{{range .Users}}<button type="button" role="option" data-sql-user="{{.ID}}" data-label="{{.Label}}"><span class="em">{{.Label}}</span><span class="muted mono">{{cut .ID 8}}</span></button>{{else}}<div class="sql-userempty muted">No users match.</div>{{end}}{{end}}{{end}}
+
+{{/* ---- templates and examples ---- */}}
+{{define "sql-cards"}}{{template "page-head" (dict "Title" .Title "Desc" .Desc)}}
+<div class="sql-cards">{{$k := .Kind}}{{$ref := .Ref}}{{range .Items}}<a class="sql-card" href="/projects/{{$ref}}/sql?{{$k}}={{.Slug}}"><span class="sqlbadge">SQL</span><span class="txt"><b>{{.Title}}</b><span>{{.Desc}}</span></span></a>{{end}}</div>{{end}}
+
+{{/* ---- running queries ---- */}}
+{{define "sql-activity-page"}}{{$ref := .Ref}}
+<div class="page-head"><div class="ph-text"><h1>Database connections <span class="badge ok live" id="sql-live">LIVE</span></h1><p class="page-desc">Sessions on this project's database, refreshed every 3 seconds.</p></div>
+<div class="actions"><button type="button" id="sql-pause" data-sql-pause aria-pressed="false">Pause</button></div></div>
+<div id="sql-actwrap">
+<div class="toolbar" role="search">
+<label class="search-input">{{icon "search"}}<span class="sr">Search sessions</span><input class="sess-filter" type="search" name="q" value="{{.Act.Q}}" placeholder="Search query" autocomplete="off" hx-get="/projects/{{$ref}}/sql/_activity" hx-trigger="input changed delay:300ms, search" hx-target="#sql-act" hx-swap="outerHTML" hx-include=".sess-filter"></label>
+<label class="sr" for="sess-state">State</label>
+<select id="sess-state" class="sess-filter" name="state" hx-get="/projects/{{$ref}}/sql/_activity" hx-trigger="change" hx-target="#sql-act" hx-swap="outerHTML" hx-include=".sess-filter">
+<option value="">State: any</option><option value="active" {{sel .Act.State "active"}}>Active</option><option value="idle" {{sel .Act.State "idle"}}>Idle</option><option value="idle in transaction" {{sel .Act.State "idle in transaction"}}>Idle in transaction</option></select>
+</div>
+{{template "sql-activity" .Act}}</div>{{end}}
+
+{{define "sql-activity"}}<div id="sql-act" hx-get="{{.PollURL}}" hx-trigger="every 3s" hx-target="this" hx-swap="outerHTML" data-poll>{{template "sql-activity-in" .}}</div>{{end}}
+{{define "sql-activity-oob"}}<div id="sql-act" hx-swap-oob="true" hx-get="{{.PollURL}}" hx-trigger="every 3s" hx-target="this" hx-swap="outerHTML" data-poll>{{template "sql-activity-in" .}}</div>{{end}}
+{{define "sql-activity-in"}}{{$ref := .Ref}}
+{{if .Err}}<div class="banner error" role="alert"><b>Could not load the sessions.</b><span class="wrap-text">{{.Err}}</span></div>{{end}}
+<div class="sql-stats">
+<div class="stat"><span class="mono-label">Connections</span><b>{{.Conns}}</b></div>
+<div class="stat"><span class="mono-label">Active queries</span><b>{{.Active}}</b></div>
+<div class="stat"><span class="mono-label">Idle in transaction</span><b>{{.IdleTx}}</b></div>
+<div class="stat"><span class="mono-label">Blocked queries</span><b>{{.Blocked}}</b></div>
+<div class="stat"><span class="mono-label">Top blocker</span><b>{{.Top}}</b></div>
+<div class="stat"><span class="mono-label">Longest running</span><b>{{.Longest}}</b></div>
+</div>
+<h2>Sessions <span class="muted">({{len .Sessions}}{{if ne (len .Sessions) .Total}} of {{.Total}}{{end}})</span></h2>
+<div class="tbl-wrap visible"><table class="sess"><thead><tr><th scope="col">State</th><th scope="col">Query &middot; session</th><th scope="col">Duration</th><th scope="col">Blocked by</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
+<tbody>{{range .Sessions}}<tr>
+<td><span class="badge {{.Kind}}">{{.State}}</span></td>
+<td class="wrap"><div class="sess-q mono" title="{{.Query}}">{{if .Query}}{{.Query}}{{else}}<span class="null">no query</span>{{end}}</div><div class="sess-m muted">PID {{.PID}} &middot; {{.User}}{{if .App}} &middot; {{.App}}{{end}}{{if .Wait}} &middot; waiting on {{.Wait}}{{end}}</div></td>
+<td class="nowrap">{{.Dur}}</td>
+<td>{{if .BlockedBy}}{{.BlockedBy}}{{else}}<span class="muted">-</span>{{end}}</td>
+<td class="act">{{template "menu-open" "Session actions"}}
+{{if not .Idle}}<button type="button" hx-get="/projects/{{$ref}}/sql/_session?pid={{.PID}}&act=cancel" hx-target="#modal-root" hx-swap="innerHTML">Cancel query</button>{{end}}
+<button type="button" class="dng" hx-get="/projects/{{$ref}}/sql/_session?pid={{.PID}}&act=terminate" hx-target="#modal-root" hx-swap="innerHTML">Terminate session</button>
+{{template "menu-close"}}</td></tr>
+{{else}}<tr><td colspan="5" class="wrap muted">{{if .Total}}No session matches the filter.{{else}}No other sessions are connected to this database.{{end}}</td></tr>{{end}}</tbody></table></div>
+{{end}}

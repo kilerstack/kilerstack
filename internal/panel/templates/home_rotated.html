@@ -1,0 +1,9 @@
+{{define "title"}}New keys{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" (printf "New keys for %s" .Name) "Desc" "Copy the new keys now. Update your apps.")}}
+<div class="banner warn"><b>Copy the keys now.</b>The old keys no longer work and all users were signed out. The same keys stay visible in Overview.</div>
+<div class="w760">
+<div class="lbl">anon key</div><div class="copyrow"><div class="val" id="k-anon">{{.Anon}}</div>{{template "copy" "#k-anon"}}</div>
+<div class="lbl">service_role key</div><div class="copyrow"><div class="val" id="k-svc">{{.Service}}</div>{{template "copy" "#k-svc"}}</div>
+<div class="form-actions"><a class="btn-primary btn" href="/projects/{{.Ref}}">Back to overview</a></div></div>
+{{end}}{{end}}

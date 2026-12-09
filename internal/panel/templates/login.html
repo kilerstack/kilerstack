@@ -1,0 +1,25 @@
+{{define "login-page"}}<!doctype html>
+<html lang="en"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in - kilerstack</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v={{.Ver}}">
+<script src="/static/theme.js?v={{.Ver}}"></script>
+</head>
+<body>
+<div class="login"><div class="box">
+<h1>{{icon "brand" 22}}kilerstack</h1>
+<form method="post" action="/login">
+<input type="hidden" name="_login" value="{{.Token}}">
+<input type="hidden" name="next" value="{{.Next}}">
+{{if .Locked}}<div class="banner error" role="alert"><b>Too many attempts.</b>Try again in {{minutes .Locked}} min.</div>{{end}}
+{{if .Error}}<div class="banner error" role="alert"><b>{{.Error}}</b></div>{{end}}
+<div class="field"><label for="pw">Password</label>
+<input id="pw" type="password" name="password" autocomplete="current-password" required autofocus {{if .Locked}}disabled{{end}}></div>
+<button class="btn-primary" type="submit" {{if .Locked}}disabled{{end}}>Sign in</button>
+</form>
+</div></div>
+</body>
+</html>{{end}}

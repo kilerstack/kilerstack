@@ -1,0 +1,182 @@
+{{/* Table Editor sheets: Insert/Edit row, New table (+ foreign key panel), Insert column, Edit table. Names start with te-. */}}
+
+{{define "te-unsaved"}}<dialog class="te-unsaved" id="te-unsaved" aria-labelledby="te-unsaved-t"><div class="dlg"><h2 id="te-unsaved-t">Unsaved changes</h2>
+<p>You have changes in this panel. If you close it, they are lost.</p>
+<div class="dlg-actions"><button type="button" data-close>Keep editing</button><button type="button" class="btn-danger" data-te-discard>Discard changes</button></div></div></dialog>{{end}}
+
+{{/* ---- Insert row / Edit row ---- */}}
+{{define "te-row-sheet"}}{{template "sheet-open" (dict "Title" .Title "Wide" true "Close" .Close)}}
+{{template "te-row-form" .}}
+{{template "sheet-foot"}}
+{{if eq .Op "insert"}}<label class="te-more"><input type="checkbox" name="more" form="te-row-form" value="1" class="te-switch"{{if .More}} checked{{end}}><span>Create more</span></label>{{end}}
+<span class="spacer"></span>
+<a class="btn" href="{{.Close}}" data-sheet-close>Cancel</a>
+<button type="submit" form="te-row-form" id="te-row-save" class="btn-primary">Save <kbd>{{"Ctrl"}} &crarr;</kbd></button>
+{{template "te-unsaved"}}
+{{template "sheet-end"}}{{end}}
+
+{{define "te-row-form"}}<form id="te-row-form" class="te-form" data-dirty-guard hx-post="/projects/{{.Ref}}/tables/row" hx-target="#te-row-form" hx-swap="outerHTML" hx-disabled-elt="#te-row-save" hx-push-url="false">
+<input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="table" value="{{.Table}}"><input type="hidden" name="role" value="{{.Role}}"><input type="hidden" name="uid" value="{{.UID}}">
+<input type="hidden" name="op" value="{{.Op}}"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="n" value="{{.N}}">
+{{with .Err}}<div class="banner error" role="alert"><b>{{.}}</b></div>{{end}}
+{{with .Note}}<div class="banner te-testnote" role="status"><b>Tested as {{$.Role}}</b>{{.}}</div>{{end}}
+{{if ne .Role "postgres"}}{{if not .Note}}<div class="banner te-testnote" role="status"><b>Role is {{.Role}}</b>Saving is a test: row level security decides, then the change is rolled back.</div>{{end}}{{end}}
+{{range .Required}}{{template "te-field" .}}{{end}}
+{{if .Optional}}<div class="te-optional"><h3>Optional Fields</h3><p class="muted">These are columns that do not need any value</p></div>
+{{range .Optional}}{{template "te-field" .}}{{end}}{{end}}
+</form>{{end}}
+
+{{define "te-field"}}<div class="te-field{{if .Err}} bad{{end}}">
+<div class="te-flabel"><label for="te-v{{.I}}">{{.Col.Name}}</label><span class="te-fty">{{.Col.Type}}</span>{{if .Col.PK}}<span class="badge">primary key</span>{{end}}</div>
+<div class="te-fctl">
+<input type="hidden" name="c{{.I}}" value="{{.Col.Name}}"><input type="hidden" name="o{{.I}}" value="{{.Orig}}">{{if .OrigNull}}<input type="hidden" name="on{{.I}}" value="1">{{end}}
+{{if .Locked}}<div class="te-locked muted">{{.Locked}}</div><input type="hidden" name="m{{.I}}" value="default">
+{{else}}
+<div class="te-inrow">
+{{if eq .Kind "bool"}}<select id="te-v{{.I}}" name="v{{.I}}" data-te-v{{if ne .Mode "value"}} disabled{{end}}><option value="true" {{sel .Value "true"}}>true</option><option value="false" {{sel .Value "false"}}>false</option></select>
+{{else if eq .Kind "enum"}}<select id="te-v{{.I}}" name="v{{.I}}" data-te-v{{if ne .Mode "value"}} disabled{{end}}>{{$v := .Value}}{{range .Col.Enum}}<option value="{{.}}" {{sel . $v}}>{{.}}</option>{{end}}</select>
+{{else if or (eq .Kind "textarea") (eq .Kind "json")}}<textarea id="te-v{{.I}}" name="v{{.I}}" rows="{{if eq .Kind "json"}}5{{else}}3{{end}}" placeholder="{{.Placeholder}}" data-te-v{{if eq .Kind "json"}} class="code"{{end}}{{if ne .Mode "value"}} readonly data-te-idle{{end}}>{{.Value}}</textarea>
+{{else}}<input id="te-v{{.I}}" type="text" name="v{{.I}}" value="{{.Value}}" placeholder="{{.Placeholder}}" autocomplete="off" data-te-v{{if ne .Mode "value"}} readonly data-te-idle{{end}}>{{end}}
+{{if or .CanNull .HasDefault}}<select class="te-mode" name="m{{.I}}" aria-label="Value of {{.Col.Name}}" data-te-mode><option value="value" {{sel .Mode "value"}}>Value</option>{{if .CanNull}}<option value="null" {{sel .Mode "null"}}>NULL</option>{{end}}{{if .HasDefault}}<option value="default" {{sel .Mode "default"}}>Default</option>{{end}}</select>
+{{else}}<input type="hidden" name="m{{.I}}" value="value">{{end}}
+</div>
+{{end}}
+{{with .FKNote}}<div class="hint">Has a foreign key relation to <code>{{.}}</code></div>{{end}}
+</div></div>{{end}}
+
+{{/* ---- New table ---- */}}
+{{define "te-nt-sheet"}}{{template "sheet-open" (dict "Title" (printf "Create a new table under %s" .Schema) "Wide" true "Close" .Close)}}
+{{template "te-nt-form" .}}
+{{template "sheet-foot"}}
+<span class="spacer"></span>
+<a class="btn" href="{{.Close}}" data-sheet-close>Cancel</a>
+<button type="submit" form="te-nt-form" id="te-nt-save" class="btn-primary">Save <kbd>Ctrl &crarr;</kbd></button>
+<div id="te-fk-slot"></div>
+{{template "te-unsaved"}}
+{{template "sheet-end"}}{{end}}
+
+{{define "te-nt-form"}}<form id="te-nt-form" class="te-form te-ntform" data-dirty-guard hx-post="/projects/{{.Ref}}/tables/new" hx-target="#te-nt-form" hx-swap="outerHTML" hx-disabled-elt="#te-nt-save" hx-push-url="false">
+<input type="hidden" name="close" value="{{.Close}}"><input type="hidden" name="ncols" value="{{len .Cols}}"><input type="hidden" name="nfk" value="{{len .FKs}}">
+{{with .Errors.sql}}<div class="banner error" role="alert"><b>Could not create the table.</b>{{.}}</div>{{end}}
+<div id="te-nt-fields" hx-post="/projects/{{.Ref}}/tables/_new/preview" hx-trigger="input changed delay:300ms, change" hx-target="#te-nt-sql" hx-swap="innerHTML" hx-include="#te-nt-form" hx-push-url="false">
+<div class="te-field"><div class="te-flabel"><label for="te-nt-schema">Schema</label></div><div class="te-fctl"><select id="te-nt-schema" name="schema">{{$sc := .Schema}}{{range .Schemas}}<option {{sel . $sc}}>{{.}}</option>{{end}}</select></div></div>
+<div class="te-field{{if .Errors.name}} bad{{end}}"><div class="te-flabel"><label for="te-nt-name">Name</label></div><div class="te-fctl"><input id="te-nt-name" type="text" name="name" value="{{.Name}}" autocomplete="off"{{if .Focus}} autofocus{{end}}>{{with .Errors.name}}<div class="err">{{.}}</div>{{end}}</div></div>
+<div class="te-field"><div class="te-flabel"><label for="te-nt-desc">Description</label></div><div class="te-fctl"><input id="te-nt-desc" type="text" name="comment" value="{{.Comment}}" placeholder="Optional" autocomplete="off"></div></div>
+<div class="te-sec">
+<label class="te-check"><input type="checkbox" name="rls" value="1" {{chk .RLS}} data-show-on="#te-rls-info"><span><b>Enable Row Level Security (RLS)</b> <span class="badge ok">Recommended</span><small>Restrict access to your table by enabling RLS and writing Postgres policies.</small></span></label>
+<div id="te-rls-info" class="te-info{{if not .RLS}} hidden{{end}}">{{icon "info" 18}}<div><b>Policies are required to query data</b><p>You need to create an access policy before you can query data from this table. Without a policy, querying this table returns an empty list of rows. You can create policies after saving this table.</p></div></div>
+<label class="te-check"><input type="checkbox" name="rt" value="1" {{chk .Realtime}}><span><b>Enable Realtime</b><small>Broadcast changes on this table to authorized subscribers.</small></span></label>
+</div>
+<div class="te-sec">
+<div class="te-sechead"><h3>Columns</h3><span class="muted">Type a type name or pick one from the list.</span></div>
+<datalist id="te-types">{{range .Types}}<option value="{{.Name}}" label="{{.Desc}}"></option>{{end}}</datalist>
+<div class="te-cols" role="table" aria-label="Columns">
+<div class="te-colhead" role="row"><span>Name</span><span>Type</span><span>Default value</span><span class="c">Primary</span><span class="c">Nullable</span><span class="c">Unique</span><span class="c">Array</span><span></span></div>
+{{range $i, $c := .Cols}}<div class="te-colrow" role="row">
+<input type="text" name="c{{$i}}_name" value="{{$c.Name}}" aria-label="Column {{add $i 1}} name" class="code" autocomplete="off" placeholder="name">
+<input type="text" name="c{{$i}}_type" value="{{$c.Type}}" list="te-types" aria-label="Column {{add $i 1}} type" class="code" autocomplete="off" placeholder="type">
+<input type="text" name="c{{$i}}_def" value="{{$c.Default}}" aria-label="Column {{add $i 1}} default value" class="code" autocomplete="off" placeholder="NULL">
+<span class="c"><input type="checkbox" name="c{{$i}}_pk" value="1" {{chk $c.PK}} aria-label="Column {{add $i 1}} is primary key"></span>
+<span class="c"><input type="checkbox" name="c{{$i}}_null" value="1" {{chk $c.Null}} aria-label="Column {{add $i 1}} is nullable"></span>
+<span class="c"><input type="checkbox" name="c{{$i}}_uq" value="1" {{chk $c.Unique}} aria-label="Column {{add $i 1}} is unique"></span>
+<span class="c"><input type="checkbox" name="c{{$i}}_arr" value="1" {{chk $c.Array}} aria-label="Column {{add $i 1}} is an array"></span>
+<button type="button" class="icon-btn" aria-label="Remove column {{add $i 1}}" hx-post="/projects/{{$.Ref}}/tables/_new/op" hx-vals='{"op":"delcol","arg":"{{$i}}"}' hx-include="#te-nt-form" hx-target="#te-nt-form" hx-swap="outerHTML">{{icon "x" 14}}</button>
+</div>
+{{with index $.Errors (printf "col%d" $i)}}<div class="err te-colerr">{{.}}</div>{{end}}{{end}}
+</div>
+{{with .Errors.columns}}<div class="err">{{.}}</div>{{end}}
+<button type="button" class="te-dashed" hx-post="/projects/{{.Ref}}/tables/_new/op" hx-vals='{"op":"addcol"}' hx-include="#te-nt-form" hx-target="#te-nt-form" hx-swap="outerHTML">{{icon "plus" 14}}Add column</button>
+</div>
+<div class="te-sec">
+<div class="te-sechead"><h3>Foreign keys</h3></div>
+{{range $i, $fk := .FKs}}<div class="te-fkrow"><input type="hidden" name="fk{{$i}}_cols" value="{{join $fk.Cols ","}}"><input type="hidden" name="fk{{$i}}_rs" value="{{$fk.RefSchema}}"><input type="hidden" name="fk{{$i}}_rt" value="{{$fk.RefTable}}"><input type="hidden" name="fk{{$i}}_rc" value="{{join $fk.RefCols ","}}"><input type="hidden" name="fk{{$i}}_upd" value="{{$fk.OnUpdate}}"><input type="hidden" name="fk{{$i}}_del" value="{{$fk.OnDelete}}">
+<span class="te-fklabel">{{icon "link" 14}}<code>{{$fk.Label}}</code>{{if and $fk.OnDelete (ne $fk.OnDelete "no action")}}<span class="muted"> on delete {{$fk.OnDelete}}</span>{{end}}{{if and $fk.OnUpdate (ne $fk.OnUpdate "no action")}}<span class="muted"> on update {{$fk.OnUpdate}}</span>{{end}}</span>
+<button type="button" class="icon-btn" aria-label="Remove foreign key {{add $i 1}}" hx-post="/projects/{{$.Ref}}/tables/_new/op" hx-vals='{"op":"delfk","arg":"{{$i}}"}' hx-include="#te-nt-form" hx-target="#te-nt-form" hx-swap="outerHTML">{{icon "x" 14}}</button></div>{{end}}
+<button type="button" class="te-dashed" id="te-fk-open" hx-post="/projects/{{.Ref}}/tables/_new/fk" hx-vals='{"fkop":"open"}' hx-include="#te-nt-form" hx-target="#te-fk-slot" hx-swap="innerHTML">{{icon "link" 14}}Add foreign key relation</button>
+</div>
+<div class="te-sec">
+<label class="te-check"><input type="checkbox" name="api" value="1" {{chk .DataAPI}} class="te-switch"><span><b>Data API access</b><small>Allow this table to be queried through the REST API (supabase-js) with the anon and authenticated roles.</small></span></label>
+</div>
+</div>
+<div class="te-sec"><div class="te-sechead"><h3>SQL preview</h3></div><div id="te-nt-sql">{{template "te-nt-sql" .}}</div></div>
+</form>
+{{if .ClearFK}}<div id="te-fk-slot" hx-swap-oob="true"></div>{{end}}{{end}}
+
+{{define "te-nt-sql"}}{{if .SQL}}<pre class="block te-sql">{{.SQL}}</pre>{{else}}<div class="muted">{{.SQLNote}}</div>{{end}}{{end}}
+
+{{define "te-fk-panel"}}<section class="te-sub" role="dialog" aria-modal="true" aria-labelledby="te-fk-t">
+<header class="sheet-head"><div><h2 id="te-fk-t">Add foreign key relationship to new table</h2></div><button type="button" class="icon-btn" data-fk-close aria-label="Close foreign key panel">{{icon "x"}}</button></header>
+<form id="te-fk-form" class="te-form te-subbody" hx-post="/projects/{{.Ref}}/tables/_new/fk" hx-include="#te-nt-form" hx-trigger="change" hx-target="#te-fk-slot" hx-swap="innerHTML" hx-push-url="false">
+<input type="hidden" name="fkn_n" value="{{len .Rows}}"><input type="hidden" name="fkn_prevs" value="{{.Schema}}"><input type="hidden" name="fkn_prevt" value="{{.Table}}">
+<details class="te-help"><summary>What are foreign keys?</summary><p>A foreign key points a column of this table at a column of another table. The database then makes sure every value you store exists in the other table.</p></details>
+<details class="te-help"><summary>Which action is most appropriate?</summary><p>Pick <b>No action</b> to refuse a change that would break the link. Pick <b>Cascade</b> to carry the change to the rows that point here. Pick <b>Set null</b> or <b>Set default</b> to keep those rows with a neutral value.</p></details>
+<div class="te-field"><div class="te-flabel"><label for="te-fk-schema">Select a schema</label></div><div class="te-fctl"><select id="te-fk-schema" name="fkn_schema">{{$sc := .Schema}}{{range .Schemas}}<option {{sel . $sc}}>{{.}}</option>{{end}}</select></div></div>
+<div class="te-field"><div class="te-flabel"><label for="te-fk-table">Select a table to reference to</label></div><div class="te-fctl"><select id="te-fk-table" name="fkn_table"><option value="">Select a table...</option>{{$t := .Table}}{{range .Tables}}<option {{sel . $t}}>{{.}}</option>{{end}}</select></div></div>
+{{if .Table}}<div class="te-sechead"><h3>Select columns from {{.Schema}}.{{.Table}} to reference to</h3></div>
+{{range $i, $r := .Rows}}<div class="te-fkmap">
+<select name="fkn_l{{$i}}" aria-label="Column {{add $i 1}} in this table"><option value="">Select a column</option>{{$l := $r.L}}{{range $.LocalCols}}<option {{sel . $l}}>{{.}}</option>{{end}}</select>
+<span aria-hidden="true">{{icon "arrow-right" 14}}</span>
+<select name="fkn_r{{$i}}" aria-label="Column {{add $i 1}} in {{$.Table}}"><option value="">Select a column</option>{{$rc := $r.R}}{{range $.RefCols}}<option {{sel . $rc}}>{{.}}</option>{{end}}</select>
+{{if gt (len $.Rows) 1}}<button type="button" class="icon-btn" aria-label="Remove mapping {{add $i 1}}" hx-post="/projects/{{$.Ref}}/tables/_new/fk" hx-vals='{"fkop":"delrow","fkarg":"{{$i}}"}' hx-include="#te-nt-form, #te-fk-form" hx-target="#te-fk-slot" hx-swap="innerHTML">{{icon "x" 14}}</button>{{end}}
+</div>{{end}}
+<button type="button" class="te-dashed" hx-post="/projects/{{.Ref}}/tables/_new/fk" hx-vals='{"fkop":"addrow"}' hx-include="#te-nt-form, #te-fk-form" hx-target="#te-fk-slot" hx-swap="innerHTML">Add another column</button>
+<div class="te-field"><div class="te-flabel"><label for="te-fk-upd">Action if referenced row is updated</label></div><div class="te-fctl"><select id="te-fk-upd" name="fkn_upd">{{$u := .Upd}}{{range .Actions}}<option {{sel . $u}}>{{.}}</option>{{end}}</select><div class="hint">{{index .Effect .Upd}}</div></div></div>
+<div class="te-field"><div class="te-flabel"><label for="te-fk-del">Action if referenced row is removed</label></div><div class="te-fctl"><select id="te-fk-del" name="fkn_del">{{$d := .Del}}{{range .Actions}}<option {{sel . $d}}>{{.}}</option>{{end}}</select><div class="hint">{{index .Effect .Del}}</div></div></div>
+{{end}}
+{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+</form>
+<footer class="sheet-foot"><span class="spacer"></span><button type="button" data-fk-close>Cancel</button>
+<button type="button" class="btn-primary" hx-post="/projects/{{.Ref}}/tables/_new/op" hx-vals='{"op":"fk-save"}' hx-include="#te-nt-form, #te-fk-form" hx-target="#te-nt-form" hx-swap="outerHTML" hx-push-url="false"{{if not .Table}} disabled{{end}}>Save</button></footer>
+</section>{{end}}
+
+{{/* ---- Insert column ---- */}}
+{{define "te-col-sheet"}}{{template "sheet-open" (dict "Title" .SheetTitle "Close" .Close)}}
+{{template "te-col-form" .}}
+{{template "sheet-foot"}}
+<span class="spacer"></span>
+<a class="btn" href="{{.Close}}" data-sheet-close>Cancel</a>
+<button type="submit" form="te-col-form" id="te-col-save" class="btn-primary">Save <kbd>Ctrl &crarr;</kbd></button>
+{{template "te-unsaved"}}
+{{template "sheet-end"}}{{end}}
+
+{{define "te-col-form"}}<form id="te-col-form" class="te-form" data-dirty-guard hx-post="/projects/{{.Ref}}/tables/col" hx-target="#te-col-form" hx-swap="outerHTML" hx-disabled-elt="#te-col-save" hx-push-url="false">
+<input type="hidden" name="close" value="{{.Close}}"><input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="table" value="{{.Table}}">
+{{if .Edit}}<input type="hidden" name="orig_name" value="{{.Orig.Name}}"><input type="hidden" name="orig_type" value="{{.Orig.Type}}"><input type="hidden" name="orig_def" value="{{.Orig.Default}}"><input type="hidden" name="orig_null" value="{{if .Orig.Nullable}}1{{end}}"><input type="hidden" name="orig_uq" value="{{if .Orig.Unique}}1{{end}}">{{end}}
+{{with .Err}}<div class="banner error" role="alert"><b>Could not {{if $.Edit}}change{{else}}add{{end}} the column.</b>{{.}}</div>{{end}}
+<div hx-post="/projects/{{.Ref}}/tables/_col/preview" hx-trigger="input changed delay:300ms, change" hx-target="#te-col-sql" hx-swap="innerHTML" hx-include="#te-col-form" hx-push-url="false">
+<div class="te-field{{if .Errors.name}} bad{{end}}"><div class="te-flabel"><label for="te-c-name">Name</label></div><div class="te-fctl"><input id="te-c-name" type="text" name="name" value="{{.Col.Name}}" autocomplete="off" autofocus>{{with .Errors.name}}<div class="err">{{.}}</div>{{end}}</div></div>
+<div class="te-field"><div class="te-flabel"><label for="te-c-type">Type</label></div><div class="te-fctl"><input id="te-c-type" type="text" name="type" value="{{.Col.Type}}" list="te-ctypes" autocomplete="off"><datalist id="te-ctypes">{{range .Types}}<option value="{{.Name}}" label="{{.Desc}}"></option>{{end}}</datalist></div></div>
+<div class="te-field"><div class="te-flabel"><label for="te-c-def">Default value</label></div><div class="te-fctl"><input id="te-c-def" type="text" name="def" value="{{.Col.Default}}" placeholder="NULL" autocomplete="off" class="code"></div></div>
+<div class="te-sec">
+<label class="te-check"><input type="checkbox" name="null" value="1" {{chk .Col.Null}}><span><b>Is nullable</b><small>The column can hold NULL. A NOT NULL column needs a default when the table already has rows.</small></span></label>
+<label class="te-check"><input type="checkbox" name="uq" value="1" {{chk .Col.Unique}}><span><b>Is unique</b><small>No two rows can hold the same value.</small></span></label>
+{{if not .Edit}}<label class="te-check"><input type="checkbox" name="arr" value="1" {{chk .Col.Array}}><span><b>Define as array</b><small>The column holds a list of values of this type.</small></span></label>{{else}}<p class="muted te-note">Changing the type converts every value in the column. The change fails when a value does not fit the new type.</p>{{end}}
+</div>
+</div>
+<div class="te-sec"><div class="te-sechead"><h3>SQL preview</h3></div><div id="te-col-sql">{{template "te-col-sql" .}}</div></div>
+</form>{{end}}
+{{define "te-col-sql"}}{{if .SQL}}<pre class="block te-sql">{{.SQL}}</pre>{{else}}<div class="muted">{{.SQLNote}}</div>{{end}}{{end}}
+
+{{/* ---- Edit table ---- */}}
+{{define "te-edit-sheet"}}{{template "sheet-open" (dict "Title" (printf "Edit table %s" .Table) "Close" .Close)}}
+{{template "te-edit-form" .}}
+{{template "sheet-foot"}}
+<span class="spacer"></span>
+<a class="btn" href="{{.Close}}" data-sheet-close>Cancel</a>
+<button type="submit" form="te-edit-form" id="te-edit-save" class="btn-primary">Save <kbd>Ctrl &crarr;</kbd></button>
+{{template "te-unsaved"}}
+{{template "sheet-end"}}{{end}}
+
+{{define "te-edit-form"}}<form id="te-edit-form" class="te-form" data-dirty-guard hx-post="/projects/{{.Ref}}/tables/edit" hx-target="#te-edit-form" hx-swap="outerHTML" hx-disabled-elt="#te-edit-save" hx-push-url="false">
+<input type="hidden" name="close" value="{{.Close}}"><input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="table" value="{{.Table}}">
+{{with .Err}}<div class="banner error" role="alert"><b>Could not save the table.</b>{{.}}</div>{{end}}
+<div hx-post="/projects/{{.Ref}}/tables/_edit/preview" hx-trigger="input changed delay:300ms, change" hx-target="#te-edit-sql" hx-swap="innerHTML" hx-include="#te-edit-form" hx-push-url="false">
+<div class="te-field"><div class="te-flabel"><label for="te-e-name">Name</label></div><div class="te-fctl"><input id="te-e-name" type="text" name="name" value="{{.Name}}" autocomplete="off"></div></div>
+<div class="te-field"><div class="te-flabel"><label for="te-e-desc">Description</label></div><div class="te-fctl"><input id="te-e-desc" type="text" name="comment" value="{{.Comment}}" placeholder="Optional" autocomplete="off"></div></div>
+<div class="te-sec">
+<label class="te-check"><input type="checkbox" name="rls" value="1" {{chk .RLS}}><span><b>Enable Row Level Security (RLS)</b><small>With RLS on and no policy, apps get no rows.</small></span></label>
+<label class="te-check"><input type="checkbox" name="rt" value="1" {{chk .Realtime}}><span><b>Enable Realtime</b><small>Broadcast changes on this table to authorized subscribers.</small></span></label>
+</div></div>
+<div class="te-sec"><div class="te-sechead"><h3>SQL preview</h3></div><div id="te-edit-sql">{{template "te-edit-sql" .}}</div></div>
+</form>{{end}}
+{{define "te-edit-sql"}}{{if .SQL}}<pre class="block te-sql">{{.SQL}}</pre>{{else}}<div class="muted">{{.SQLNote}}</div>{{end}}{{end}}

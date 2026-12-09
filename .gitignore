@@ -1,0 +1,7 @@
+/data/
+/bin/
+node_modules/
+.env
+*.local
+/docs/ux-reference/
+/.deploy.env

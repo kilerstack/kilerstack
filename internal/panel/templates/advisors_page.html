@@ -1,0 +1,53 @@
+{{define "title"}}{{with .Data}}{{.Heading}}{{else}}Advisors{{end}}{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" .Heading "Desc" (or (and (eq .Kind "security") "Checks that find holes in who can read or change your data.") "Checks that find slow or wasteful settings in your database."))}}
+{{template "banner" $.Banner}}
+<div id="adv-region">{{template "adv-region" .}}</div>
+{{end}}{{end}}
+
+{{define "frag-adv-region"}}{{with .Data}}{{template "adv-region" .}}{{end}}{{end}}
+
+{{define "adv-region"}}{{$d := .}}
+<nav class="adv-tabs" aria-label="Severity">
+{{template "adv-tab" (dict "D" $d "Key" "error" "Label" "Errors" "N" .Counts.Error "Unit" "errors" "Single" "error" "Sev" "error")}}
+{{template "adv-tab" (dict "D" $d "Key" "warn" "Label" "Warnings" "N" .Counts.Warn "Unit" "warnings" "Single" "warning" "Sev" "warn")}}
+{{template "adv-tab" (dict "D" $d "Key" "info" "Label" "Info" "N" .Counts.Info "Unit" "suggestions" "Single" "suggestion" "Sev" "info")}}
+</nav>
+<div class="toolbar" role="toolbar" aria-label="Advisor tools">
+<form class="lg-bar" hx-get="{{.Base}}" hx-trigger="change" hx-target="#adv-region" hx-push-url="true"><input type="hidden" name="level" value="{{.Level}}">
+<label class="pill-select"><span class="mono-label">rule</span><select name="rule" aria-label="Filter by rule"><option value="">All rules</option>{{$r := .Rule}}{{range .Rules}}<option value="{{.Name}}" {{sel .Name $r}}>{{.Title}}</option>{{end}}</select></label></form>
+{{template "toolbar-fill"}}
+<a class="btn" href="{{.Base}}{{qs "level" .Level "rule" .Rule}}" hx-get="{{.Base}}{{qs "level" .Level "rule" .Rule}}" hx-target="#adv-region" hx-push-url="false">{{icon "refresh"}}Refresh</a>
+<details class="menu"><summary class="btn plain" aria-label="Export">Export{{icon "chevron-down" 14}}</summary><div class="pop">
+<button type="button" data-copy-url="{{.Base}}/export?format=md">{{icon "copy"}}Copy as Markdown</button>
+<button type="button" data-copy-url="{{.Base}}/export?format=json">{{icon "copy"}}Copy as JSON</button>
+<button type="button" data-copy-url="{{.Base}}/export?format=csv">{{icon "copy"}}Copy as CSV</button>
+<a href="{{.Base}}/export?format=csv&amp;download=1" hx-boost="false">{{icon "download"}}Download CSV</a>
+<a href="{{.Base}}/export?format=md&amp;download=1" hx-boost="false">{{icon "download"}}Download Markdown</a>
+{{template "menu-close"}}
+</div>
+{{range .Errors}}<div class="banner warn"><b>One check could not run.</b><span class="wrap-text">{{.}}</span></div>{{end}}
+<div class="adv-split{{if .Sel}} has-detail{{end}}">
+<div>
+{{if .Shown}}<div class="tbl-wrap"><table><thead><tr><th scope="col">Issue type</th><th scope="col">Entity</th><th scope="col">Description</th></tr></thead><tbody>
+{{range .Shown}}<tr class="adv-row cell-link" tabindex="0" {{if and $d.Sel (eq $d.Sel.ID .ID)}}aria-selected="true"{{end}} hx-get="{{$d.Base}}{{qs "level" $d.Level "rule" $d.Rule "id" .ID}}" hx-target="#adv-region" hx-push-url="true">
+<td><span class="sev sev-{{lower .Level}}" aria-hidden="true"></span> <span class="strong">{{.Title}}</span></td><td class="mono" title="{{.Entity}}">{{.Entity}}</td><td title="{{.Detail}}">{{.Detail}}</td></tr>{{end}}</tbody></table>
+<div class="foot"><span>{{len .Shown}} {{plural (len .Shown) "finding" "findings"}}</span><span class="muted">Checked {{ago .CheckedAt}}</span></div></div>
+{{else}}{{template "empty-state" (dict "Icon" "shield" "Title" (printf "No %s detected. Congrats!" (or (and (eq .Level "error") "errors") (and (eq .Level "warn") "warnings") "suggestions")) "Text" (or (and .Rule "No finding matches this rule in this tab.") "Every check of this tab passed."))}}{{end}}
+</div>
+{{with .Sel}}<aside class="adv-detail" aria-label="Finding details"><header><h2>{{.Title}}</h2><div class="lg-bar">{{if eq .Category "SECURITY"}}<span class="badge sec">Security</span>{{else}}<span class="badge perf">Performance</span>{{end}}
+<a class="icon-btn" href="{{$d.Base}}{{qs "level" $d.Level "rule" $d.Rule}}" hx-get="{{$d.Base}}{{qs "level" $d.Level "rule" $d.Rule}}" hx-target="#adv-region" hx-push-url="true" aria-label="Close details">{{icon "x"}}</a></div></header>
+<div class="ad-sec"><h3>Entity</h3><code>{{.Entity}}</code></div>
+<div class="ad-sec"><h3>Issue</h3><p>{{.Detail}}</p></div>
+<div class="ad-sec"><h3>Description</h3><p>{{.Description}}</p></div>
+<div class="ad-sec"><h3>How to fix</h3><p>{{.Remediation}}</p>
+{{if .FixSQL}}<pre class="block" id="adv-fix">{{.FixSQL}}</pre><div class="lg-bar">{{template "copy" "#adv-fix"}}<a class="btn btn-sm" href="/projects/{{$d.Ref}}/sql?sql={{.FixSQL}}">Open in the SQL editor</a></div>{{end}}</div>
+</aside>{{end}}
+</div>
+<div class="adv-bar"><div><h3>Reset suggestions</h3><p>Run the checks again after you change the database.</p></div>
+<a class="btn" href="{{.Base}}{{qs "level" .Level "rule" .Rule}}" hx-get="{{.Base}}{{qs "level" .Level "rule" .Rule}}" hx-target="#adv-region" hx-push-url="false">Rerun linter</a></div>
+<p class="muted small">These checks are SQL rules written for kilerstack. They read the catalog of the project database and change nothing.</p>
+{{end}}
+
+{{define "adv-tab"}}{{$d := .D}}<a href="{{$d.Base}}{{qs "level" .Key "rule" $d.Rule}}" hx-get="{{$d.Base}}{{qs "level" .Key "rule" $d.Rule}}" hx-target="#adv-region" hx-push-url="true" {{if eq $d.Level .Key}}aria-current="page"{{end}}>
+<span class="at-name"><span class="sev sev-{{.Sev}}" aria-hidden="true"></span>{{.Label}}</span><span class="at-count muted">{{.N}} {{plural .N .Single .Unit}}</span></a>{{end}}

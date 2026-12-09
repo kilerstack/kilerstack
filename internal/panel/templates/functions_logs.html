@@ -1,0 +1,14 @@
+{{define "title"}}Logs - Edge Functions{{end}}
+{{define "main"}}<link rel="stylesheet" href="/static/functions.css?v={{.Ver}}">{{with .Data}}
+{{template "page-head" (dict "Title" "Function logs" "Desc" "Output of the edge runtime. The runtime is shared by all projects.")}}
+<form class="toolbar fn-filter" role="search" aria-label="Filter logs" hx-get="/projects/{{.Ref}}/functions/logs" hx-target="#fn-logs-all" hx-swap="outerHTML" hx-push-url="true">
+<label class="search-input">{{icon "search"}}<span class="sr">Filter logs</span><input type="search" name="q" value="{{.Q}}" placeholder="Filter lines" data-slash autocomplete="off" hx-get="/projects/{{.Ref}}/functions/logs" hx-include="closest form" hx-trigger="input changed delay:300ms, search" hx-target="#fn-logs-all" hx-swap="outerHTML" hx-push-url="true"></label>
+<div class="check"><input id="fl-live" type="checkbox" name="live" value="1" {{chk .Live}} hx-get="/projects/{{.Ref}}/functions/logs" hx-include="closest form" hx-target="#fn-logs-all" hx-swap="outerHTML" hx-push-url="true"><label for="fl-live">Live</label></div>
+<button type="submit">{{icon "refresh"}}Refresh</button></form>
+{{template "fn-logs-all" .}}
+{{end}}{{end}}
+
+{{define "frag-fn-logs-all"}}{{template "fn-logs-all" .Data}}{{end}}
+{{define "fn-logs-all"}}<div id="fn-logs-all" {{if .Live}}hx-get="/projects/{{.Ref}}/functions/logs?live=1&amp;q={{esc .Q}}" hx-trigger="every 3s" data-poll hx-target="this" hx-swap="outerHTML"{{end}}>
+<div class="muted">{{.Note}}</div>
+<div class="logbox wrap" id="fn-log-body">{{if .Lines}}{{loglines .Lines}}{{else}}No log lines.{{end}}</div></div>{{end}}

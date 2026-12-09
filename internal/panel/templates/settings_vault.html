@@ -1,0 +1,19 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "Vault" "Desc" "Secrets that this project stores. Values are never shown in the panel.")}}
+{{template "banner" $.Banner}}
+<div class="spage">
+<section class="ssec"><h2>Postgres Vault</h2>
+{{if not .Installed}}{{template "empty-state" (dict "Icon" "lock" "Title" "The Vault extension is not enabled" "Text" "Enable supabase_vault in Database > Extensions to store encrypted secrets in Postgres." "Label" "Open extensions" "Href" (print "/projects/" .Ref "/database/extensions"))}}
+{{else if not .Secrets}}{{template "empty-state" (dict "Icon" "lock" "Title" "No secrets added yet" "Text" "Add secrets with SQL: select vault.create_secret('value', 'name');")}}
+{{else}}<div class="tbl-wrap visible"><table><thead><tr><th scope="col">Name</th><th scope="col">Description</th><th scope="col">ID</th><th scope="col">Value</th><th scope="col">Last updated</th></tr></thead><tbody>
+{{range .Secrets}}<tr><td>{{.Name}}</td><td class="muted">{{.Description}}</td><td class="mono">{{cut .ID 8}}</td><td class="muted">hidden</td><td>{{ts .UpdatedAt}}</td></tr>{{end}}</tbody></table></div>{{end}}
+</section>
+<section class="ssec"><h2>Function secrets</h2>
+{{if .Functions}}<div class="tbl-wrap visible"><table><thead><tr><th scope="col">Name</th><th scope="col">Value</th></tr></thead><tbody>
+{{range .Functions}}<tr><td class="mono">{{.}}</td><td class="muted">set (hidden)</td></tr>{{end}}</tbody></table></div>
+<p class="muted"><a href="/projects/{{.Ref}}/functions/secrets">Manage function secrets</a></p>
+{{else}}{{template "empty-state" (dict "Icon" "key" "Title" "No function secrets" "Text" "Secrets for Edge Functions live under Edge Functions > Secrets." "Label" "Open secrets" "Href" (print "/projects/" .Ref "/functions/secrets"))}}{{end}}
+</section>
+</div>
+{{end}}{{end}}

@@ -1,0 +1,9 @@
+{{/* API key row: masked, Reveal (30 s), Copy. Used by the Connect sheet and Settings > API Keys.
+     dict: Ref, Kind (anon or service), Label, Key (only when Reveal), Reveal (bool), Pfx (id prefix, "" or "cn-"). */}}
+{{define "key-row"}}{{$id := print .Pfx "key-" .Kind}}<div id="{{$id}}" class="keyrow" {{if .Reveal}}hx-get="/projects/{{.Ref}}/_key/{{.Kind}}?mask=1&amp;pfx={{.Pfx}}" hx-trigger="load delay:30s" hx-target="this" hx-swap="outerHTML"{{end}}>
+<code class="keyval{{if .Reveal}} shown{{end}}" aria-label="{{.Label}} key">{{if .Reveal}}{{.Key}}{{else}}&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;{{end}}</code>
+{{if .Reveal}}<button type="button" class="btn-sm" hx-get="/projects/{{.Ref}}/_key/{{.Kind}}?mask=1&amp;pfx={{.Pfx}}" hx-target="#{{$id}}" hx-swap="outerHTML">Hide</button>
+{{else}}<button type="button" class="btn-sm" hx-get="/projects/{{.Ref}}/_key/{{.Kind}}?pfx={{.Pfx}}" hx-target="#{{$id}}" hx-swap="outerHTML">Reveal</button>{{end}}
+<button type="button" class="btn-sm" data-copy-url="/projects/{{.Ref}}/_key/{{.Kind}}?raw=1">Copy</button></div>{{end}}
+
+{{define "verify-result"}}{{if .Err}}<span class="st-error">{{.Err}}</span>{{else}}{{range .Results}}{{if .Err}}<span class="st-error">{{.Name}} failed: {{.Err}}</span> {{else if lt .Code 400}}<span class="st-running">{{.Name}} {{.Code}}</span> {{else}}<span class="st-error">{{.Name}} {{.Code}}</span> {{end}}&middot; {{end}}{{.MS}} ms{{end}}{{end}}

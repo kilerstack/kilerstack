@@ -1,0 +1,78 @@
+{{define "title"}}{{.Data.Title}}{{end}}
+{{define "main"}}{{with .Data}}{{template "auth-css"}}
+{{template "page-head" (dict "Title" .Title "Desc" .Desc)}}
+{{template "banner" $.Banner}}
+<div class="auth-page">
+{{if eq .Kind "hooks"}}{{template "hooks-list" .}}{{else}}
+{{range .Cards}}{{template "settings-card" .}}{{end}}
+{{if eq .Kind "url-configuration"}}{{template "redirect-list" (dict "D" . "Ref" $.Project.Ref)}}{{end}}
+{{if eq .Kind "audit-logs"}}{{template "audit-list" .}}{{end}}
+{{end}}
+</div>
+{{end}}{{end}}
+
+{{define "frag-main"}}{{template "main" .}}{{end}}
+
+{{/* ---- redirect URLs ---- */}}
+{{define "redirect-list"}}{{$ref := .Ref}}{{with .D}}
+<h2 class="sec-title">Redirect URLs</h2>
+<p class="sec-desc">URLs that auth may redirect to after sign-in or sign-up. Use <code>*</code> and <code>**</code> as wildcards, such as <code>https://*.example.com/**</code>. A mobile deep link such as <code>myapp://callback</code> must be listed here, or the link falls back to the Site URL without an error.</p>
+<form id="redirect-urls" class="cardx" hx-post="/projects/{{$ref}}/auth/redirect-urls/delete" hx-target="#main" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
+<div class="cardx-bar"><span class="total">Total URLs: {{len .Redirects}}</span>
+<span class="bar-actions"><button type="submit" class="btn-sm danger-outline">Remove selected</button><button type="button" class="btn-primary btn-sm" hx-get="/projects/{{$ref}}/auth/_redirect" hx-target="#modal-root" hx-swap="innerHTML">{{icon "plus" 14}}Add URL</button></span></div>
+{{range .Redirects}}<label class="urlrow"><input type="checkbox" name="url" value="{{.}}"><span class="ico">{{icon "globe" 16}}</span><span class="mono">{{.}}</span></label>
+{{else}}<div class="cardx-empty">No redirect URLs yet. Only the Site URL is allowed.</div>{{end}}
+</form>{{end}}{{end}}
+
+{{define "redirect-dialog"}}<dialog aria-labelledby="ru-t"><div class="dlg"><h2 id="ru-t">Add a new redirect URL</h2>{{template "redirect-form" .}}</div></dialog>{{end}}
+{{define "redirect-form"}}<form id="redirect-form" hx-post="/projects/{{.Ref}}/auth/redirect-urls/add" hx-target="#redirect-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<div class="field"><label for="ru-url">URL</label><input id="ru-url" type="text" name="url" value="{{.URL}}" placeholder="https://app.example.com/**" class="code" autocomplete="off" required autofocus>
+<div class="hint">Include the scheme. Wildcards are allowed.</div>{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}</div>
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-primary">Save URL</button></div></form>{{end}}
+
+{{/* ---- audit logs ---- */}}
+{{define "audit-list"}}
+<h2 class="sec-title">Latest entries</h2>
+{{if not .Entries}}{{template "empty-state" (dict "Icon" "logs" "Title" "No audit entries" "Text" "Entries appear when people sign up or sign in, and when an admin changes a user.")}}
+{{else}}<div class="tbl-wrap"><table><thead><tr><th scope="col">Time</th><th scope="col">Action</th><th scope="col">Actor</th><th scope="col">Type</th><th scope="col">IP address</th></tr></thead><tbody>
+{{range .Entries}}<tr><td class="nowrap">{{ago .CreatedAt}}</td><td class="mono">{{.Action}}</td><td>{{if .Actor}}{{.Actor}}{{else}}<span class="muted">--</span>{{end}}</td><td>{{.LogType}}</td><td class="mono">{{if .IP}}{{.IP}}{{else}}<span class="muted">--</span>{{end}}</td></tr>{{end}}
+</tbody></table>{{template "pager" .Pager}}</div>{{end}}{{end}}
+
+{{/* ---- hooks ---- */}}
+{{define "hooks-list"}}
+<div class="cardx hooks">
+{{range .Hooks}}<a class="hookrow" href="?edit={{.Def.Key}}" hx-get="?edit={{.Def.Key}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">
+<span class="hr-text"><b>{{.Def.Title}}</b><span>{{.Def.Desc}}</span></span>
+<span class="hr-state">{{if .Enabled}}{{template "badge" (dict "Kind" "ok" "Text" "Enabled")}}{{else}}{{template "badge" (dict "Text" "Disabled")}}{{end}}{{icon "chevron-right" 16}}</span></a>{{end}}
+</div>
+<p class="sec-desc">Hooks run inside auth. A Postgres hook calls a SQL function as the role <code>supabase_auth_admin</code>. An HTTPS hook posts to your endpoint and signs the call with a secret.</p>{{end}}
+
+{{define "sheet"}}{{with .Data}}{{if .Hook}}{{template "sheet-open" (dict "Title" .Hook.Def.Title "Desc" .Hook.Def.Desc "Wide" true "Close" (urlClose $.URL))}}
+{{template "hook-form" (dict "H" .Hook "Ref" $.Project.Ref "Functions" .Functions)}}
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Cancel</a><button type="submit" form="hook-form" class="btn-primary">Save</button>{{template "sheet-end"}}{{end}}{{end}}{{end}}
+
+{{define "hook-form"}}{{$h := .H}}<form id="hook-form" class="cardx sheetx" hx-post="/projects/{{.Ref}}/auth/hooks/{{$h.Def.Key}}" hx-target="#hook-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" autocomplete="off">
+{{with $h.Errors.form}}<div class="banner error" role="alert"><b>{{.}}</b></div>{{end}}
+<div class="srow"><div class="srow-text"><label for="h-en">Enable hook</label><p>When off, auth skips this hook.</p></div>
+<div class="srow-ctl"><label class="tgl"><input id="h-en" type="checkbox" role="switch" name="enabled" value="1" {{chk $h.Enabled}}><span class="tgl-ui" aria-hidden="true"></span><span class="sr">Enable hook</span></label></div></div>
+<fieldset class="srow hookkind"><legend class="sr">Hook type</legend><div class="srow-text"><span class="lbl">Type</span><p>Where auth sends the call.</p></div>
+<div class="srow-ctl pe-pills"><label class="pe-pill"><input type="radio" name="kind" value="pg" {{chk (ne $h.Kind "https")}}><span>Postgres function</span></label><label class="pe-pill"><input type="radio" name="kind" value="https" {{chk (eq $h.Kind "https")}}><span>HTTPS endpoint</span></label></div></fieldset>
+<div class="hk-pg">
+<div class="srow"><div class="srow-text"><label for="h-schema">Schema</label></div><div class="srow-ctl"><input id="h-schema" type="text" name="schema" value="{{$h.Schema}}" class="code" autocomplete="off">{{with $h.Errors.schema}}<div class="err">{{.}}</div>{{end}}</div></div>
+<div class="srow"><div class="srow-text"><label for="h-fn">Function</label><p>A function that takes one <code>jsonb</code> argument and returns <code>jsonb</code>.</p></div><div class="srow-ctl"><input id="h-fn" type="text" name="function" value="{{$h.Fn}}" list="h-fns" class="code" autocomplete="off">
+<datalist id="h-fns">{{range .Functions}}<option value="{{.Name}}">{{.Schema}}.{{.Name}}</option>{{end}}</datalist>{{with $h.Errors.function}}<div class="err">{{.}}</div>{{end}}</div></div>
+<div class="srow"><div class="srow-text"><span class="lbl">Grant access</span><p>Auth runs the function as <code>supabase_auth_admin</code>. Run this once in the SQL editor.</p></div>
+<div class="srow-ctl"><pre class="block">grant usage on schema {{if $h.Schema}}{{$h.Schema}}{{else}}public{{end}} to supabase_auth_admin;
+grant execute on function {{if $h.Schema}}{{$h.Schema}}{{else}}public{{end}}.{{if $h.Fn}}{{$h.Fn}}{{else}}my_hook{{end}} to supabase_auth_admin;</pre></div></div>
+</div>
+<div class="hk-https">
+<div class="srow"><div class="srow-text"><label for="h-url">Endpoint URL</label><p>Auth posts the hook payload here.</p></div><div class="srow-ctl"><input id="h-url" type="url" name="url" value="{{$h.URL}}" class="code" placeholder="https://example.com/hooks/auth" autocomplete="off">{{with $h.Errors.url}}<div class="err">{{.}}</div>{{end}}</div></div>
+<div class="srow"><div class="srow-text"><label for="h-secret">Signing secret</label><p>Verify the signature of each call with it. Stored and never shown again, so copy a generated secret before you save.</p></div>
+<div class="srow-ctl"><div id="hook-secret-box">{{template "hook-secret-input" ""}}</div>
+<div class="secret-state">{{if $h.HasSecret}}{{template "badge" (dict "Kind" "ok" "Text" "Set")}} Leave blank to keep it.{{else}}{{template "badge" (dict "Text" "Not set")}}{{end}}
+<button type="button" class="btn-sm" hx-post="/projects/{{.Ref}}/auth/hooks/_secret" hx-target="#hook-secret-box" hx-swap="innerHTML">Generate</button></div>
+{{with $h.Errors.secret}}<div class="err">{{.}}</div>{{end}}</div></div>
+</div>
+</form>{{end}}
+{{define "hook-secret-input"}}<input id="h-secret" type="{{if .}}text{{else}}password{{end}}" name="secret" value="{{.}}" class="code" autocomplete="new-password" placeholder="v1,whsec_...">{{end}}
+{{define "hook-secret"}}{{template "hook-secret-input" .}}{{end}}

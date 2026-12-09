@@ -1,0 +1,76 @@
+{{define "title"}}Emails{{end}}
+{{define "main"}}{{with .Data}}{{template "auth-css"}}
+{{if eq .Tab "editor"}}{{template "tpl-editor" (dict "D" . "V" $)}}{{else}}
+{{template "page-head" (dict "Title" "Emails" "Desc" "Customize the e-mails that auth sends, and choose the mail server.")}}
+{{template "banner" $.Banner}}
+{{template "tabs" (dict "Cur" .Tab "Items" (list (dict "Key" "templates" "Label" "Templates" "Href" (printf "/projects/%s/auth/templates" .Ref)) (dict "Key" "smtp" "Label" "SMTP Settings" "Href" (printf "/projects/%s/auth/templates?tab=smtp" .Ref))))}}
+<div class="auth-page">
+{{if eq .Tab "templates"}}{{template "tpl-list" .}}{{else}}{{template "smtp-pane" .}}{{end}}
+</div>{{end}}
+{{end}}{{end}}
+
+{{define "tpl-list"}}
+{{if not .HasSMTP}}<div class="banner warn"><b>No SMTP server is set.</b>Sign-up, invite and recovery e-mails are not sent until you set one. <a href="/projects/{{.Ref}}/auth/templates?tab=smtp">Set up SMTP</a></div>{{end}}
+<h2 class="sec-title first">Authentication</h2>
+<p class="sec-desc">Edit the subject and the body of the messages that auth sends. Auth fetches a changed template from kilerstack, so saving restarts auth.</p>
+<div class="cardx hooks">{{$ref := .Ref}}
+{{range .Rows}}<a class="hookrow" href="/projects/{{$ref}}/auth/templates/{{.Slug}}"><span class="hr-text"><b>{{.Name}}</b><span>{{.Desc}}</span></span><span class="hr-state">{{if .Custom}}{{template "badge" (dict "Kind" "accent" "Text" "Customized")}}{{end}}{{icon "chevron-right" 16}}</span></a>{{end}}
+</div>
+<h2 class="sec-title">Security</h2>
+{{template "settings-card" .Notify}}{{end}}
+
+{{define "tpl-editor"}}{{$d := .D}}{{$ref := $d.Ref}}{{with $d.Def}}
+{{template "page-head-open" (dict "Title" .Name "Desc" .Desc)}}<a class="btn" href="/projects/{{$ref}}/auth/templates">Back to templates</a>{{template "page-head-close"}}
+{{template "banner" $.V.Banner}}
+<div class="tpl-layout">
+<form id="tpl-form" class="cardx tpl-form" hx-post="/projects/{{$ref}}/auth/templates/{{.Slug}}" hx-target="#tpl-status" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" autocomplete="off">
+<div class="srow stacked"><div class="srow-text"><label for="t-subject">Subject heading</label></div><div class="srow-ctl"><input id="t-subject" type="text" name="subject" value="{{$d.Subject}}" maxlength="300"></div></div>
+<div class="srow stacked"><div class="srow-text"><span class="lbl" id="t-body-l">Message body</span></div>
+<div class="srow-ctl tpl-tabs">
+<input type="radio" name="view" id="v-src" value="source" checked><label for="v-src" class="vt">Source</label>
+<input type="radio" name="view" id="v-pre" value="preview"><label for="v-pre" class="vt">Preview</label>
+<div class="pane pane-src"><textarea id="t-body" name="body" rows="18" class="code" spellcheck="false" aria-labelledby="t-body-l">{{$d.Body}}</textarea></div>
+<div class="pane pane-pre"><div id="tpl-frame-box">{{template "tpl-frame" (dict "Ref" $ref "Slug" .Slug "Draft" "")}}</div>
+<button type="button" class="btn-sm" hx-post="/projects/{{$ref}}/auth/templates/{{.Slug}}/draft" hx-include="#tpl-form" hx-target="#tpl-frame-box" hx-swap="innerHTML">Refresh preview</button></div>
+</div></div>
+<div class="cardx-foot"><span class="cardx-note">{{if $d.Custom}}This template is customized.{{else}}This is the built-in template. Save to customize it.{{end}}</span>{{template "tpl-status" (dict "OK" false "Msg" "" "Logs" "")}}
+<span class="bar-actions">{{if $d.Custom}}<button type="button" hx-get="/projects/{{$ref}}/auth/templates/{{.Slug}}/_reset" hx-target="#modal-root" hx-swap="innerHTML">Reset template</button>{{end}}<button type="submit" class="btn-primary">Save changes</button></span></div>
+</form>
+<aside class="tpl-vars" aria-label="Template variables"><h3>Template variables</h3><p class="muted">Auth fills these in when it sends the message.</p>
+<ul>{{range .Variables}}<li><code>{{.}}</code></li>{{end}}</ul></aside>
+</div>{{end}}{{end}}
+
+{{define "tpl-status"}}<span id="tpl-status" class="cardx-note{{if .OK}} ok{{else if .Msg}} bad{{end}}" aria-live="polite">{{.Msg}}{{with .Logs}} <a href="{{.}}">Open auth logs</a>{{end}}<span class="ind">Applying... auth restarts.</span></span>{{end}}
+{{define "tpl-frame"}}<iframe class="tpl-frame" title="Template preview" sandbox src="/projects/{{.Ref}}/auth/templates/{{.Slug}}/preview{{if .Draft}}?draft={{.Draft}}{{end}}"></iframe>{{end}}
+
+{{/* ---- SMTP ---- */}}
+{{define "smtp-pane"}}
+{{if not .HasSMTP}}<div class="banner warn"><b>No SMTP server is set.</b>Invites, confirmations and password resets cannot be sent.</div>{{end}}
+{{template "smtp-card" (dict "F" .SMTP "Ref" .Ref)}}
+<h2 class="sec-title">Send test email</h2>
+<form id="smtp-test" class="cardx" hx-post="/projects/{{.Ref}}/auth/smtp/test" hx-target="#smtp-test-result" hx-swap="outerHTML" hx-indicator="#smtp-test" hx-disabled-elt="find button[type=submit]">
+<div class="srow"><div class="srow-text"><label for="t-to">To</label><p>Sends one message with the saved settings. The test runs from the kilerstack server, so a host name that only Docker knows can fail here and still work for auth.</p></div>
+<div class="srow-ctl"><input id="t-to" type="email" name="to" autocomplete="off" placeholder="you@example.com" required></div></div>
+<div class="cardx-foot"><span id="smtp-test-result" aria-live="polite"></span><button id="smtp-test-btn" type="submit" class="btn-primary" {{if not .HasSMTP}}disabled{{end}}>Send test email</button></div></form>
+{{end}}
+
+{{define "smtp-card"}}{{$f := .F}}<form id="smtp-form" class="cardx" hx-post="/projects/{{.Ref}}/auth/smtp" hx-target="#smtp-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" data-card-form autocomplete="off">
+<input type="hidden" name="has_pass" value="{{if $f.HasPass}}1{{end}}">
+<div class="cardx-head"><h3>SMTP provider settings</h3><p>Send auth e-mails through your own SMTP server. Credentials are stored and never shown again.</p></div>
+<div class="srow"><div class="srow-text"><label for="m-en">Enable custom SMTP</label><p>Send auth e-mails through your custom SMTP provider. Turn it off and save to remove the settings.</p></div>
+<div class="srow-ctl"><input type="hidden" name="enabled" value="0"><label class="tgl"><input id="m-en" type="checkbox" role="switch" name="enabled" value="1" {{chk $f.Enabled}}><span class="tgl-ui" aria-hidden="true"></span><span class="sr">Enable custom SMTP</span></label></div></div>
+<div class="smtp-fields">
+<div class="mono-label subhead">Sender details</div>
+<div class="srow{{if $f.Errors.sender_email}} has-err{{end}}"><div class="srow-text"><label for="m-email">Sender email address</label><p>The address the e-mails come from.</p></div><div class="srow-ctl"><input id="m-email" type="text" name="sender_email" value="{{$f.Email}}" placeholder="no-reply@example.com">{{with $f.Errors.sender_email}}<div class="err" role="alert">{{.}}</div>{{end}}</div></div>
+<div class="srow"><div class="srow-text"><label for="m-name">Sender name</label><p>Shown as the name of the sender.</p></div><div class="srow-ctl"><input id="m-name" type="text" name="sender_name" value="{{$f.Name}}"></div></div>
+<div class="mono-label subhead">SMTP provider settings</div>
+<div class="srow{{if $f.Errors.host}} has-err{{end}}"><div class="srow-text"><label for="m-host">Host</label><p>Host address of your SMTP provider.</p></div><div class="srow-ctl"><input id="m-host" type="text" name="host" value="{{$f.Host}}" placeholder="smtp.example.com">{{with $f.Errors.host}}<div class="err" role="alert">{{.}}</div>{{end}}</div></div>
+<div class="srow{{if $f.Errors.port}} has-err{{end}}"><div class="srow-text"><label for="m-port">Port number</label><p>Port 465 uses TLS at once. Ports 587 and 25 use STARTTLS when the server offers it. Avoid port 25.</p></div><div class="srow-ctl"><input id="m-port" type="number" name="port" value="{{$f.Port}}" min="1" max="65535">{{with $f.Errors.port}}<div class="err" role="alert">{{.}}</div>{{end}}</div></div>
+<div class="srow"><div class="srow-text"><label for="m-user">Username</label></div><div class="srow-ctl"><input id="m-user" type="text" name="user" value="{{$f.User}}" autocomplete="off"></div></div>
+<div class="srow{{if $f.Errors.password}} has-err{{end}}"><div class="srow-text"><label for="m-pass">Password</label></div><div class="srow-ctl"><input id="m-pass" type="password" name="password" autocomplete="new-password" placeholder="{{if $f.HasPass}}stored; leave blank to keep{{end}}">
+<div class="secret-state">{{if $f.HasPass}}{{template "badge" (dict "Kind" "ok" "Text" "Set")}}{{else}}{{template "badge" (dict "Text" "Not set")}}{{end}}</div>{{with $f.Errors.password}}<div class="err" role="alert">{{.}}</div>{{end}}</div></div>
+</div>
+<div class="cardx-foot"><span class="cardx-note{{if $f.NoteOK}} ok{{else if $f.Note}} bad{{end}}" aria-live="polite">{{$f.Note}}{{with $f.Logs}} <a href="{{.}}">Open auth logs</a>{{end}}<span class="ind">Applying... auth restarts, this takes a few seconds.</span></span><button type="submit" class="btn-primary" disabled>Save changes</button></div>
+</form>{{end}}
+
+{{define "smtp-test-result"}}<span id="smtp-test-result" aria-live="polite">{{if .Err}}<span class="st-error">{{.Err}}</span>{{else if .R.OK}}<span class="st-running">Sent in {{.Sec}} s.</span> <span class="muted">Server: {{.R.Response}}</span>{{else}}<span class="st-error">Failed at {{.R.Step}}: {{.R.Error}}</span>{{end}}</span>{{end}}

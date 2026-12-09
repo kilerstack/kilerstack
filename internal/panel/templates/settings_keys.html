@@ -1,0 +1,20 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "API Keys" "Desc" "Keys that apps use to call this project. Both are JWTs signed with the project JWT secret.")}}
+{{template "banner" $.Banner}}
+<div class="spage">
+<section class="ssec"><h2>anon key</h2>
+<div class="scard static"><div class="kcard">
+<p>Safe to use in a browser or mobile app when Row Level Security is on for your tables.</p>
+{{template "key-row" (dict "Ref" .Ref "Kind" "anon" "Label" "anon" "Key" "" "Reveal" false "Pfx" "")}}
+<div class="kmeta"><span class="mono-label">Role</span> <code>anon</code></div></div></div></section>
+<section class="ssec"><h2>service_role key</h2>
+<div class="scard static"><div class="kcard">
+<div class="banner warn" role="note"><b>Keep this key secret.</b>It bypasses Row Level Security. Use it only on a server. Reveal hides itself after 30 seconds. Every reveal and copy is written to the kilerstack log.</div>
+{{template "key-row" (dict "Ref" .Ref "Kind" "service" "Label" "service_role" "Key" "" "Reveal" false "Pfx" "")}}
+<div class="kmeta"><span class="mono-label">Role</span> <code>service_role</code></div></div></div></section>
+<section class="ssec"><h2>Rotate keys</h2>
+<div class="scard static danger"><div class="srow"><div class="sl"><h3>Rotate keys</h3><p>Creates a new JWT secret and signs both keys again. The old keys stop working and all users sign out. The new keys show once.</p></div>
+<div class="sr-in"><button type="button" class="btn-danger" hx-get="/projects/{{.Ref}}/_rotate" hx-target="#modal-root" hx-swap="innerHTML">{{icon "refresh" 14}} Rotate keys...</button></div></div></div></section>
+</div>
+{{end}}{{end}}

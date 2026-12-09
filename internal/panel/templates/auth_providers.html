@@ -1,0 +1,50 @@
+{{define "title"}}Sign In / Providers{{end}}
+{{define "main"}}{{with .Data}}{{template "auth-css"}}
+{{template "page-head" (dict "Title" "Sign In / Providers" "Desc" "Configure authentication providers and login methods for your users.")}}
+{{template "banner" $.Banner}}
+<div class="auth-page">
+<h2 class="sec-title first">User signups</h2>
+{{template "settings-card" .Signups}}
+<h2 class="sec-title">Auth providers</h2>
+<p class="sec-desc">Authenticate your users through a suite of providers and login methods.</p>
+<div class="cardx plist">
+{{range .Items}}<a class="provrow" href="?edit={{.Key}}" hx-get="?edit={{.Key}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true" aria-label="{{.Label}}, {{if .Enabled}}enabled{{else}}disabled{{end}}. Open settings">
+<span class="pglyph" aria-hidden="true">{{if eq .Key "email"}}{{icon "mail" 16}}{{else}}{{slice .Label 0 1}}{{end}}</span>
+<span class="pname">{{.Label}}</span>
+<span class="pstate">{{if .Enabled}}<span class="pill on">ENABLED</span>{{else}}<span class="pill">DISABLED</span>{{end}}{{icon "chevron-right" 16}}</span></a>{{end}}
+</div>
+<p class="sec-desc">Not available in kilerstack: Phone (SMS), SAML 2.0, Web3 wallets, custom OIDC providers and third-party auth.</p>
+</div>
+{{end}}{{end}}
+
+{{define "sheet"}}{{with .Data}}{{if .Email}}
+{{template "sheet-open" (dict "Title" "Email" "Desc" "Sign in with e-mail and password, a magic link or a one-time code." "Wide" true "Close" (urlClose $.URL))}}
+{{template "settings-sheet-form" .Email}}
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Cancel</a><button type="submit" form="sheet-form" class="btn-primary">Save</button>{{template "sheet-end"}}
+{{else if .Prov}}
+{{template "sheet-open" (dict "Title" .Prov.Def.Label "Desc" "Sign in with an external account." "Wide" true "Close" (urlClose $.URL))}}
+{{template "prov-form" .Prov}}
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Cancel</a><button type="submit" form="prov-form" class="btn-primary">Save</button>{{template "sheet-end"}}
+{{else if .Edit}}
+{{template "sheet-open" (dict "Title" "Unknown provider" "Close" (urlClose $.URL))}}<p class="muted">There is no provider named {{.Edit}}.</p>{{template "sheet-foot"}}{{template "sheet-end"}}
+{{end}}{{end}}{{end}}
+
+{{define "prov-form"}}{{$d := .Def}}<form id="prov-form" class="cardx sheetx" hx-post="/projects/{{.Ref}}/auth/providers/{{$d.Key}}" hx-target="#prov-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" autocomplete="off">
+{{with .Message}}<div class="banner error" role="alert"><b>{{.}}</b></div>{{end}}
+<div class="srow"><div class="srow-text"><label for="p-en">Enable Sign in with {{$d.Label}}</label><p>Let people sign in with their {{$d.Label}} account.</p></div>
+<div class="srow-ctl"><label class="tgl"><input id="p-en" type="checkbox" role="switch" name="enabled" value="1" {{chk .Enabled}}><span class="tgl-ui" aria-hidden="true"></span><span class="sr">Enable {{$d.Label}}</span></label></div></div>
+<div class="srow{{if .Errors.client_ids}} has-err{{end}}"><div class="srow-text"><label for="p-ids">{{$d.IDLabel}}</label>{{with $d.Hint}}<p>{{.}}</p>{{end}}</div>
+<div class="srow-ctl"><input id="p-ids" type="text" name="client_ids" value="{{.ClientIDs}}" class="code" autocomplete="off">{{with .Errors.client_ids}}<div class="err" role="alert">{{.}}</div>{{end}}</div></div>
+<div class="srow{{if .Errors.secret}} has-err{{end}}"><div class="srow-text"><label for="p-sec">{{$d.SecretLabel}}</label><p>Stored and never shown again.</p></div>
+<div class="srow-ctl"><input id="p-sec" type="password" name="secret" autocomplete="new-password" placeholder="{{if .HasSecret}}Stored. Leave blank to keep.{{else}}Not set{{end}}">
+<div class="secret-state">{{if .HasSecret}}{{template "badge" (dict "Kind" "ok" "Text" "Set")}} <label class="check inline"><input type="checkbox" name="clear_secret" value="1"> Remove the stored value</label>{{else}}{{template "badge" (dict "Text" "Not set")}}{{end}}</div>
+{{with .Errors.secret}}<div class="err" role="alert">{{.}}</div>{{end}}</div></div>
+{{if $d.URLLabel}}<div class="srow{{if .Errors.url}} has-err{{end}}"><div class="srow-text"><label for="p-url">{{$d.URLLabel}}</label></div><div class="srow-ctl"><input id="p-url" type="url" name="url" value="{{.URL}}" class="code" autocomplete="off">{{with .Errors.url}}<div class="err" role="alert">{{.}}</div>{{end}}</div></div>{{end}}
+{{if $d.SkipNonce}}<div class="srow"><div class="srow-text"><label for="p-nonce">Skip nonce checks</label><p>Allow ID tokens with any nonce. Turn it on for iOS apps that sign in with <code>signInWithIdToken</code>, because the Google iOS SDK does not let your app pass a nonce.</p></div>
+<div class="srow-ctl"><label class="tgl"><input id="p-nonce" type="checkbox" role="switch" name="skip_nonce" value="1" {{chk .SkipNonce}}><span class="tgl-ui" aria-hidden="true"></span><span class="sr">Skip nonce checks</span></label></div></div>{{end}}
+<div class="srow"><div class="srow-text"><label for="p-opt">Allow users without an email</label><p>Allow sign-ins when {{$d.Label}} gives no e-mail address. The user row then has no e-mail.</p></div>
+<div class="srow-ctl"><label class="tgl"><input id="p-opt" type="checkbox" role="switch" name="email_optional" value="1" {{chk .EmailOptional}}><span class="tgl-ui" aria-hidden="true"></span><span class="sr">Allow users without an email</span></label></div></div>
+{{with $d.Warn}}<div class="srow warnrow"><div class="banner warn"><b>Heads up.</b>{{.}}</div></div>{{end}}
+<div class="srow"><div class="srow-text"><label for="p-cb">Callback URL (for OAuth)</label><p>Add this URL to the allowed redirect URLs in the {{$d.Label}} console.</p></div>
+<div class="srow-ctl"><div class="copyrow"><div class="val" id="p-cb">{{.Callback}}</div>{{template "copy-text" .Callback}}</div></div></div>
+</form>{{end}}

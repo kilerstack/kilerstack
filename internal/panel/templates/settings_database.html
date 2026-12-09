@@ -1,0 +1,27 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "Database" "Desc" "Where the database listens and how many connections the services use.")}}
+{{template "banner" $.Banner}}
+<div class="spage">
+<section class="ssec"><h2>Connection</h2>
+<div class="scard static"><dl class="kv svers">
+<dt>Host</dt><dd class="mono">{{.Host}}</dd>
+<dt>Port</dt><dd class="mono">{{.Port}}</dd>
+<dt>Database</dt><dd class="mono">{{.DB}}</dd>
+<dt>User</dt><dd class="mono">{{.User}}</dd>
+<dt>Password</dt><dd><span class="muted">Not shown. It is set in the server environment (<code>KILERSTACK_DB_PASSWORD</code>).</span></dd>
+<dt>Version</dt><dd class="mono">{{.Image}}</dd>
+<dt>Size</dt><dd>{{bytes .DBBytes}}</dd>
+</dl></div>
+<div class="banner" role="note"><b>The database port is bound to {{.Host}} on the server.</b>Reach it on the same machine, over Tailscale, or with an SSH tunnel. <a href="?sheet=connect&amp;ctab=direct">See the connection string</a>.</div>
+</section>
+<section class="ssec"><h2>Connection pooling</h2>
+<div class="scard static"><dl class="kv svers">
+<dt>REST pool size</dt><dd>{{.PostgRESTPool}} <span class="muted">connections per project</span></dd>
+<dt>Auth pool size</dt><dd>{{.GoTruePool}} <span class="muted">connections per project</span></dd>
+<dt>Max connections</dt><dd>{{.MaxConns}} <span class="muted">for the whole instance</span></dd>
+<dt>In use now</dt><dd>{{.Conns}} of {{.MaxConns}}</dd>
+</dl><p class="muted scard-p">kilerstack has no connection pooler. Services connect directly with these fixed pool sizes. kilerstack manages them; they cannot change here.</p></div>
+</section>
+</div>
+{{end}}{{end}}

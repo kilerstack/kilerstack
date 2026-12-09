@@ -1,0 +1,47 @@
+{{define "title"}}Edge Functions{{end}}
+{{define "main"}}<link rel="stylesheet" href="/static/functions.css?v={{.Ver}}">{{with .Data}}
+{{template "page-head-open" (dict "Title" "Edge Functions" "Desc" "Run server-side logic close to your users.")}}
+<details class="menu"><summary class="btn" aria-label="Deploy a new function">Deploy a new function {{icon "chevron-down"}}</summary><div class="pop">
+<a href="/projects/{{.Ref}}/functions/new#upload">{{icon "upload"}}<span>Via upload<br><span class="muted">Drop a tar.gz or zip</span></span></a>
+<a href="/projects/{{.Ref}}/functions/new#cli">{{icon "code"}}<span>Via CLI<br><span class="muted">Write locally, deploy with the CLI</span></span></a></div></details>
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+{{if .RTDown}}<div class="banner warn" role="alert"><b>Functions runtime is not running.</b>It starts on the next deploy or call.<div class="acts"><a href="/projects/{{.Ref}}/logs?service=functions">Open logs</a></div></div>{{end}}
+{{if not .Total}}{{if not $.Banner}}
+{{template "empty-state" (dict "Icon" "bolt" "Title" "Deploy your first function" "Text" "Write a function locally and deploy it with the CLI, or drop a tar.gz or zip of your functions folder." "Label" "New function" "Href" (printf "/projects/%s/functions/new" .Ref))}}
+{{end}}
+{{else}}
+<div class="toolbar" role="toolbar" aria-label="Function tools">
+<label class="search-input">{{icon "search"}}<span class="sr">Search function names</span><input type="search" name="q" value="{{.Q}}" placeholder="Search function names" data-slash autocomplete="off"
+ hx-get="/projects/{{.Ref}}/functions" hx-include="[name=sort]" hx-trigger="input changed delay:250ms, search" hx-target="#fn-table" hx-swap="outerHTML" hx-push-url="true"></label>
+<input type="hidden" name="sort" value="{{.Sort}}">
+<details class="menu"><summary class="btn btn-plain" aria-label="Sort">{{icon "updown"}}Sorted by {{if eq .Sort "updated"}}last update{{else}}name{{end}}</summary><div class="pop">
+<a href="/projects/{{.Ref}}/functions{{qs "q" .Q}}" hx-get="/projects/{{.Ref}}/functions{{qs "q" .Q}}" hx-target="#fn-table" hx-swap="outerHTML" hx-push-url="true">Name</a>
+<a href="/projects/{{.Ref}}/functions{{qs "q" .Q "sort" "updated"}}" hx-get="/projects/{{.Ref}}/functions{{qs "q" .Q "sort" "updated"}}" hx-target="#fn-table" hx-swap="outerHTML" hx-push-url="true">Last update</a></div></details>
+<a class="btn" href="/projects/{{.Ref}}/functions{{qs "q" .Q "sort" .Sort}}" hx-get="/projects/{{.Ref}}/functions{{qs "q" .Q "sort" .Sort}}" hx-target="#fn-table" hx-swap="outerHTML">{{icon "refresh"}}Refresh</a>
+<span class="muted">Viewing {{.Total}} {{plural .Total "function" "functions"}} in total</span>
+</div>
+{{template "fn-table" $}}
+{{end}}
+{{if not $.Banner}}<h2 class="fn-h">Deploy from your machine</h2>
+<div class="copyrow fn-wide"><div class="val" id="deploy-cmd">{{.Deploy}}</div>{{template "copy-text" .Deploy}}</div>{{end}}
+{{end}}{{end}}
+
+{{define "frag-fn-table"}}{{template "fn-table" .}}{{end}}
+{{define "fn-table"}}{{with .Data}}<div id="fn-table">
+{{if .Fns}}<div class="tbl-wrap visible"><table class="fn-tbl"><thead><tr><th scope="col">Name</th><th scope="col">URL</th><th scope="col">verify_jwt</th><th scope="col" class="num">Version</th><th scope="col">Updated</th></tr></thead><tbody>
+{{range .Fns}}<tr><td><a href="/projects/{{$.Data.Ref}}/functions/{{path .Slug}}">{{.Slug}}</a></td>
+<td><div class="fn-url"><span class="mono" title="{{.URL}}">{{.URL}}</span>{{template "copy-text" .URL}}</div></td>
+<td>{{template "fn-jwt-switch" (dict "Ref" $.Data.Ref "Slug" .Slug "On" .VerifyJWT "Err" "")}}</td>
+<td class="num">{{.Version}}</td><td title="{{.UpdatedFull}}">{{.Updated}}</td></tr>{{end}}
+</tbody></table></div>
+{{else}}<div class="empty"><p>No function name contains "{{.Q}}".</p></div>{{end}}
+</div>{{end}}{{end}}
+
+{{define "fn-jwt-switch"}}<span id="verify-jwt-{{.Slug}}">{{if .On}}<button type="button" class="btn-sm" hx-get="/projects/{{.Ref}}/functions/{{path .Slug}}/_jwt-off" hx-target="#modal-root" hx-swap="innerHTML" aria-label="verify_jwt is on for {{.Slug}}. Turn off.">{{icon "lock" 14}}on</button>
+{{else}}<button type="button" class="btn-sm btn-warn" hx-post="/projects/{{.Ref}}/functions/{{path .Slug}}/verify-jwt" hx-vals='{"value":"on"}' hx-target="#verify-jwt-{{.Slug}}" hx-swap="outerHTML" hx-disabled-elt="this" aria-label="verify_jwt is off for {{.Slug}}. Turn on.">off</button>{{end}}{{with .Err}} <span class="st-error">{{.}}</span>{{end}}</span>{{end}}
+
+{{define "fn-jwt-off-dialog"}}<dialog aria-labelledby="jo-title"><div class="dlg"><h2 id="jo-title">Turn off verify_jwt for {{.Slug}}?</h2>
+<p>Anyone on the internet can call {{.Slug}} without a token.</p>
+<form hx-post="/projects/{{.Ref}}/functions/{{path .Slug}}/verify-jwt" hx-target="#verify-jwt-{{.Slug}}" hx-swap="outerHTML"><input type="hidden" name="value" value="off"><input type="hidden" name="ack" value="1">
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-danger">Turn off verify_jwt</button></div></form></div></dialog>{{end}}

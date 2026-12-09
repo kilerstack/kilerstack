@@ -1,0 +1,140 @@
+{{define "title"}}Projects{{end}}
+{{define "main"}}
+{{template "page-head-open" (dict "Title" "Projects" "Desc" "Each project has its own database, auth, storage and functions.")}}<a class="btn" href="/settings">{{icon "sliders" 14}} Instance settings</a>{{template "page-head-close"}}
+<div id="job-steps"></div>
+{{template "banner" .Banner}}
+<div class="pj-layout">
+<div class="pj-main">
+<form id="pj-tools" class="toolbar pj-tools" role="search" aria-label="Find projects" action="/projects" method="get" hx-get="/projects" hx-target="#project-list" hx-swap="innerHTML" hx-push-url="true" hx-trigger="input delay:250ms, submit">
+{{template "search-input" (dict "Name" "q" "Value" .Data.Opts.Q "Placeholder" "Search for a project" "Label" "Search for a project" "Slash" true)}}
+<label class="sr" for="pj-status">Status</label>
+<select id="pj-status" name="status" class="pj-status">{{$st := .Data.Opts.Status}}{{range .Data.Opts.StatusChoices}}<option value="{{.Key}}" {{if eq .Key $st}}selected{{end}}>{{.Label}}</option>{{end}}</select>
+<label class="sr" for="pj-sort">Sort</label>
+<select id="pj-sort" name="sort">{{$so := .Data.Opts.Sort}}{{range .Data.Opts.SortChoices}}<option value="{{.Key}}" {{if eq .Key $so}}selected{{end}}>{{.Label}}</option>{{end}}</select>
+<input type="hidden" name="view" value="{{.Data.Opts.View}}">
+<span class="spacer"></span>
+<div class="viewtoggle" role="group" aria-label="View">
+<a class="icon-btn" href="{{.Data.Opts.Href "grid"}}" aria-label="Grid view" title="Grid view" {{if eq .Data.Opts.View "grid"}}aria-current="true"{{end}}>{{icon "grid"}}</a>
+<a class="icon-btn" href="{{.Data.Opts.Href "list"}}" aria-label="List view" title="List view" {{if eq .Data.Opts.View "list"}}aria-current="true"{{end}}>{{icon "list"}}</a>
+</div>
+<button class="btn-primary" type="button" hx-get="/projects/_new" hx-target="#modal-root" hx-swap="innerHTML">{{icon "plus" 14}} New project</button>
+</form>
+<div id="project-list" hx-get="/projects?{{.Data.Opts.QS}}" hx-trigger="every 10s" data-poll hx-target="this" hx-swap="innerHTML">{{template "project-list" .}}</div>
+<div id="project-ram" hx-get="/projects/_stats" hx-trigger="load, every 10s" data-poll hx-target="this" hx-swap="none"></div>
+</div>
+<aside class="usage" aria-label="Instance usage">
+<div class="us-head"><h2>Instance usage</h2><p>Right now, on this server</p></div>
+<div id="project-usage" hx-get="/projects/_usage" hx-trigger="load, every 15s" data-poll hx-target="this" hx-swap="innerHTML">{{template "skeleton" 5}}</div>
+</aside>
+</div>
+{{if .Data.OpenNew}}<div hx-get="/projects/_new" hx-trigger="load" hx-target="#modal-root" hx-swap="innerHTML"></div>{{end}}
+{{end}}
+
+{{define "frag-project-list"}}{{template "banner" .Banner}}{{template "project-list" .}}{{end}}
+
+{{define "usage-card"}}{{if not .OK}}<div class="banner warn" role="status"><b>{{.Err}}</b></div>{{else}}<ul class="us-list">
+{{range .Rows}}<li><div class="us-line"><span>{{.Label}}</span><span class="us-v{{if .Tone}} tone-{{.Tone}}{{end}}">{{.Value}}{{with .Sub}} <span class="muted">{{.}}</span>{{end}}</span></div>
+{{if .HasMeter}}<meter min="0" max="100" value="{{.Pct}}" low="70" high="85" optimum="10" aria-label="{{.Label}}">{{.Pct}}%</meter>{{end}}</li>{{end}}
+</ul>{{end}}{{end}}
+
+{{define "project-list"}}{{with .Data}}
+{{if .DockerDown}}<div class="banner warn" role="alert"><b>{{.DockerDown}}</b></div>{{end}}
+{{if not .Rows}}
+{{if .Opts.Filtered}}{{template "empty-state" (dict "Icon" "search" "Title" "No projects match" "Text" "Change the search or the status filter." "Label" "Clear filters" "Href" "/projects")}}
+{{else}}{{template "empty-state" (dict "Icon" "cube" "Title" "No projects yet" "Text" "Create a project to get a database, auth, storage and an API." "Label" "New project" "Dialog" "/projects/_new")}}{{end}}
+{{else if eq .Opts.View "list"}}
+<div class="tbl-wrap visible">
+<table class="pj-table"><thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col" class="num">Database</th><th scope="col" class="num">RAM</th><th scope="col">Created</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td>{{if .HasRow}}<a class="pj-name" href="/projects/{{.Ref}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}<div class="mono muted ref">{{.Ref}}</div></td>
+<td>{{template "status" .Status}}</td>
+<td class="num">{{if .HasRow}}{{bytes .DBBytes}}{{else}}--{{end}}</td>
+<td class="num"><span id="ram-{{.Ref}}">{{mem .RAM}}</span></td>
+<td>{{if .HasRow}}{{day .Created}}{{else}}--{{end}}</td>
+<td class="act">{{template "pj-menu" .}}</td></tr>{{end}}
+</tbody></table>
+{{template "pj-foot" .}}
+</div>
+{{else}}
+<ul class="pgrid">
+{{range .Rows}}<li class="pcard">
+<div class="pc-top"><span class="pc-icon" aria-hidden="true">{{icon "cube" 18}}</span>
+<div class="pc-name">{{if .HasRow}}<a class="pj-name pc-link" href="/projects/{{.Ref}}">{{.Name}}</a>{{else}}<span class="pj-name">{{.Name}}</span>{{end}}<span class="mono ref">{{.Ref}}</span></div>
+<div class="pc-menu">{{template "pj-menu" .}}</div></div>
+<div class="pc-meta"><span class="pc-status">{{template "status" .Status}}</span>
+<span class="pc-stat"><span class="mono-label">Database</span>{{if .HasRow}}{{bytes .DBBytes}}{{else}}--{{end}}</span>
+<span class="pc-stat"><span class="mono-label">RAM</span><span id="ram-{{.Ref}}">{{mem .RAM}}</span></span>
+<span class="pc-stat"><span class="mono-label">Created</span>{{if .HasRow}}{{day .Created}}{{else}}--{{end}}</span></div>
+</li>{{end}}
+</ul>
+{{template "pj-foot" .}}
+{{end}}{{end}}{{end}}
+
+{{define "pj-foot"}}<div class="foot"><span>{{len .Rows}} {{plural (len .Rows) "project" "projects"}}{{if .Opts.Filtered}} of {{.All}}{{end}}</span>
+<span>Total RAM <span id="ram-total">{{mem .TotalRAM}}</span></span>
+<span>DB connections {{if .ConnWarn}}<span class="badge warn">{{.ConnUsed}} / {{.ConnMax}} (above 80%)</span>{{else}}{{.ConnUsed}} / {{.ConnMax}}{{end}}</span></div>{{end}}
+
+{{define "pj-menu"}}<details class="menu"><summary aria-label="Actions for {{.Name}}">{{template "i-more"}}</summary><div class="pop">
+{{if .HasRow}}<a href="/projects/{{.Ref}}">{{icon "home"}}Open project</a>
+<a href="/projects/{{.Ref}}/settings">{{icon "sliders"}}Settings</a>
+<button type="button" hx-post="/projects/{{.Ref}}/restart" hx-target="#project-list" hx-swap="innerHTML" hx-disabled-elt="this">{{icon "restart"}}Restart</button>
+<a href="/projects/{{.Ref}}/logs">{{icon "logs"}}Logs</a>
+<hr>
+<button type="button" class="dng" hx-get="/projects/{{.Ref}}/_delete" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete project...</button>
+{{else}}<button type="button" hx-get="/jobs/create/{{.Ref}}?modal=1&amp;name={{esc .Name}}" hx-target="#modal-root" hx-swap="innerHTML">Show error</button>{{end}}
+</div></details>{{end}}
+
+{{define "ram-oob"}}{{range $ref, $n := .RAM}}<span id="ram-{{$ref}}" hx-swap-oob="true">{{mem $n}}</span>{{end}}<span id="ram-total" hx-swap-oob="true">{{mem .Total}}</span>{{end}}
+
+{{define "new-dialog"}}<dialog aria-labelledby="np-title"><div class="dlg"><h2 id="np-title">New project</h2>{{template "new-form" .}}</div></dialog>{{end}}
+
+{{define "new-form"}}<form id="new-project-form" hx-post="/projects" hx-target="#job-steps" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<div class="field"><label for="f-name">Name</label><input id="f-name" type="text" name="name" value="{{.Name}}" data-slug="#f-ref" required autofocus autocomplete="off">
+{{with .Errors.name}}<div class="err">{{.}}</div>{{end}}</div>
+<div class="field"><label for="f-ref">Ref</label><input id="f-ref" class="code" type="text" name="ref" value="{{.Ref}}" data-touched-mark autocomplete="off" {{if .Ref}}data-touched="1"{{end}}>
+<div class="hint">a-z 0-9, 4-30 chars. Ref cannot change later.</div>{{with .Errors.ref}}<div class="err">{{.}}</div>{{end}}</div>
+<details class="sect" {{if .JWT}}open{{end}}><summary>Use an existing JWT secret (migration)</summary>
+<div class="field"><label for="f-jwt">JWT secret</label><input id="f-jwt" type="password" name="jwt_secret" value="{{.JWT}}" autocomplete="off">
+<div class="hint">Keys will match your cloud project. Find it in the Supabase dashboard under API settings.</div>{{with .Errors.jwt}}<div class="err">{{.}}</div>{{end}}</div></details>
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-primary">Create project</button></div>
+</form>{{end}}
+
+{{define "create-steps"}}<div id="job-steps" {{if not .Done}}hx-get="/jobs/create/{{.Ref}}?name={{esc .Name}}" hx-trigger="every 1s" data-poll hx-target="this" hx-swap="outerHTML"{{end}}>
+{{if .Ready}}<div class="banner"><b>Project {{.Name}} is ready.</b><div class="acts"><a class="btn" href="/projects/{{.Ref}}">Open project</a></div></div>
+{{else if .Err}}<div class="banner error" role="alert"><b>Creating project "{{.Name}}" failed.</b>{{template "steps" .}}<pre class="block">{{tail .Err 10}}</pre>
+<div class="acts"><button type="button" hx-get="/projects/_new?name={{esc .Name}}&amp;ref={{esc .Ref}}" hx-target="#modal-root" hx-swap="innerHTML">Retry</button>
+<button type="button" hx-post="/jobs/dismiss/{{.Ref}}" hx-target="#job-steps" hx-swap="outerHTML">Delete project</button></div></div>
+{{else}}<div class="banner"><b>Creating project "{{.Name}}"</b>{{template "steps" .}}</div>{{end}}
+</div>{{end}}
+
+{{define "empty-steps"}}<div id="job-steps"></div>{{end}}
+
+{{define "error-dialog"}}<dialog aria-labelledby="er-title"><div class="dlg"><h2 id="er-title">Project "{{.Name}}" failed</h2>
+{{template "steps" .}}<pre class="block">{{tail .Err 10}}</pre>
+<div class="dlg-actions"><button type="button" data-close>Close</button>
+<button type="button" hx-get="/projects/_new?name={{esc .Name}}&amp;ref={{esc .Ref}}" hx-target="#modal-root" hx-swap="innerHTML">Retry</button>
+<button type="button" class="btn-danger" hx-post="/jobs/dismiss/{{.Ref}}" hx-target="#job-steps" hx-swap="outerHTML">Delete project</button></div></div></dialog>{{end}}
+
+{{define "delete-dialog"}}<dialog aria-labelledby="dp-title"><div class="dlg"><h2 id="dp-title">Delete project "{{.Im.Name}}"?</h2>{{template "delete-form" .}}</div></dialog>{{end}}
+
+{{define "delete-form"}}<form id="delete-form" hx-post="/projects/{{.Im.Ref}}/delete" hx-target="#job-steps" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<p>This permanently removes:</p>
+<ul>
+<li>database <code>p_{{.Im.Ref}}</code>{{if .Im.DB}} ({{.Im.DB}}, {{.Im.Tables}} {{plural .Im.Tables "table" "tables"}} in public){{end}}</li>
+<li>{{.Im.Users}} {{plural .Im.Users "user" "users"}} and all their sessions</li>
+<li>{{if .Im.Files}}{{.Im.Files}} of files in {{.Im.Buckets}} {{plural .Im.Buckets "bucket" "buckets"}}{{else}}all files{{end}}</li>
+<li>{{.Im.Functions}} {{plural .Im.Functions "function" "functions"}} and their secrets</li>
+</ul>
+<p>Apps using this project stop working immediately.</p>
+<div class="check"><input id="dp-backup" type="checkbox" name="backup" value="1" data-warn-off="#dp-nobackup" {{if or (not .Err) .Backup}}checked{{end}}><label for="dp-backup">Take a backup first (kept after delete)</label></div>
+<div id="dp-nobackup" class="banner warn {{if or (not .Err) .Backup}}hidden{{end}}" role="status"><b>No backup will exist.</b>The database and files cannot be restored after this.</div>
+<div class="field"><label for="dp-confirm">Type the project name to confirm</label>
+<input id="dp-confirm" type="text" name="confirm" data-confirm="{{.Im.Name}}" autocomplete="off">
+{{with .Err}}<div class="err">{{.}}</div>{{end}}</div>
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-danger" data-confirm-btn disabled>Delete project {{.Im.Name}}</button></div>
+</form>{{end}}
+
+{{define "delete-steps"}}<div id="job-steps" {{if not .Done}}hx-get="/jobs/delete/{{.Ref}}" hx-trigger="every 1s" data-poll hx-target="this" hx-swap="outerHTML"{{end}}>
+<div class="banner {{if .Err}}error{{end}}" role="{{if .Err}}alert{{else}}status{{end}}"><b>{{if .Err}}Deleting project "{{.Title}}" failed.{{else}}Deleting project "{{.Title}}"{{end}}</b>{{template "steps" .}}
+{{if .Err}}<pre class="block">{{tail .Err 10}}</pre><div class="acts"><a class="btn" href="/projects">Reload list</a></div>{{end}}</div></div>{{end}}

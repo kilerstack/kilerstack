@@ -1,0 +1,26 @@
+{{define "title"}}Roles{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "Database Roles" "Desc" "Postgres roles and what they may do. Connections are counted for this project database.")}}
+{{template "banner" $.Banner}}
+<form class="toolbar" hx-get="/projects/{{.Ref}}/database/roles" hx-trigger="change, input changed delay:250ms from:find input[type=search]" hx-target="#db-list" hx-push-url="true">
+{{template "search-input" (dict "Name" "q" "Value" .Q "Placeholder" "Search for a role" "Label" "Search for a role" "Slash" true)}}
+<nav class="seg-tabs" aria-label="Which roles"><a href="/projects/{{.Ref}}/database/roles{{qs "q" .Q}}" {{if eq .Show "all"}}aria-current="page"{{end}}>All roles</a><a href="/projects/{{.Ref}}/database/roles{{qs "q" .Q "show" "active"}}" {{if eq .Show "active"}}aria-current="page"{{end}}>Active roles</a></nav>
+{{template "toolbar-fill"}}
+<div class="conn-meter" title="Client connections to the whole Postgres instance"><span class="muted">Active connections</span> <b>{{.Active}}/{{.Max}}</b><progress max="100" value="{{.ActivePct}}" aria-label="Connections used">{{.ActivePct}}%</progress></div>
+</form>
+<div id="db-list">{{template "role-list" .}}</div>
+{{end}}{{end}}
+
+{{define "frag-db-list"}}{{with .Data}}{{template "role-list" .}}{{end}}{{end}}
+
+{{define "role-list"}}
+{{if or .Custom .Managed}}
+{{if .Custom}}<div class="mono-label sect-label">Project database roles</div>{{template "role-table" (dict "Roles" .Custom "Managed" false)}}{{end}}
+{{if .Managed}}<div class="mono-label sect-label">Roles managed by kilerstack {{template "badge" (dict "Text" "Protected")}}</div>{{template "role-table" (dict "Roles" .Managed "Managed" true)}}{{end}}
+{{else}}{{template "empty-state" (dict "Icon" "users" "Title" "No roles match" "Text" "Change the search, or show all roles.")}}{{end}}{{end}}
+
+{{define "role-table"}}<div class="tbl-wrap"><table><thead><tr><th scope="col">Role</th><th scope="col" class="num">Connections</th><th scope="col">Can log in</th><th scope="col">Create roles</th><th scope="col">Create databases</th><th scope="col">Bypass RLS</th><th scope="col">Superuser</th><th scope="col">Replication</th></tr></thead><tbody>
+{{range .Roles}}<tr><td class="mono strong">{{.Name}}</td><td class="num">{{if .Connections}}<span class="dot dot-running" aria-hidden="true"></span> {{.Connections}}{{else}}0{{end}}</td>
+<td>{{template "yn" .CanLogin}}</td><td>{{template "yn" .CreateRole}}</td><td>{{template "yn" .CreateDB}}</td><td>{{template "yn" .BypassRLS}}</td><td>{{template "yn" .Superuser}}</td><td>{{template "yn" .Replication}}</td></tr>{{end}}</tbody></table></div>{{end}}
+
+{{define "yn"}}{{if .}}<span class="yn yes">{{icon "check" 14}}<span class="sr">Yes</span></span>{{else}}<span class="yn no" aria-label="No">--</span>{{end}}{{end}}

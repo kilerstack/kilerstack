@@ -1,0 +1,12 @@
+{
+  "name": "kilerstack-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Acceptance tests: real supabase-js against a real kilerstack server",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=600000 ./*.test.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0"
+  }
+}

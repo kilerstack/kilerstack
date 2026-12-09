@@ -1,0 +1,45 @@
+{{define "title"}}Functions{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head-open" (dict "Title" "Database Functions" "Desc" "Functions and procedures of a schema. Edit the definition as SQL.")}}
+<a class="btn btn-primary" href="{{urlSet $.URL "new" "1"}}" hx-get="{{urlSet $.URL "new" "1"}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "plus"}}New function</a>
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+<form class="toolbar" hx-get="/projects/{{.Ref}}/database/functions" hx-trigger="change, input changed delay:250ms from:find input[type=search]" hx-target="#db-list" hx-push-url="true">
+{{template "db-schema-select" .}}
+{{template "search-input" (dict "Name" "q" "Value" .Q "Placeholder" "Search for a function" "Label" "Search for a function" "Slash" true)}}
+<label class="pill-select"><span class="mono-label">return type</span><select name="ret" aria-label="Return type"><option value="">All</option>{{$r := .Ret}}{{range .Returns}}<option {{sel . $r}}>{{.}}</option>{{end}}</select></label>
+<label class="pill-select"><span class="mono-label">security</span><select name="sec" aria-label="Security"><option value="">All</option><option value="definer" {{sel .Sec "definer"}}>Definer</option><option value="invoker" {{sel .Sec "invoker"}}>Invoker</option></select></label>
+</form>
+<div id="db-list">{{template "fn-list" .}}</div>
+{{end}}{{end}}
+
+{{define "frag-db-list"}}{{with .Data}}{{template "fn-list" .}}{{end}}{{end}}
+
+{{define "fn-list"}}{{if .Items}}
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Arguments</th><th scope="col">Return type</th><th scope="col">Security</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{$d := .}}{{range .Items}}<tr><td><a class="strong mono" href="{{urlSet (printf "/projects/%s/database/functions?schema=%s" $d.Ref $d.Schema) "edit" (str .OID)}}" hx-get="{{urlSet (printf "/projects/%s/database/functions?schema=%s" $d.Ref $d.Schema) "edit" (str .OID)}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{.Name}}</a></td>
+<td>{{.Kind}}</td><td class="mono" title="{{.Args}}">{{if .Args}}{{cut .Args 40}}{{else}}<span class="null">none</span>{{end}}</td><td class="mono">{{if .ReturnType}}{{.ReturnType}}{{else}}--{{end}}</td>
+<td>{{if .SecDef}}{{template "badge" (dict "Kind" "warn" "Text" "Definer")}}{{else}}{{template "badge" (dict "Text" "Invoker")}}{{end}}</td>
+<td class="act">{{template "menu-open" "Function actions"}}
+<a href="{{urlSet (printf "/projects/%s/database/functions?schema=%s" $d.Ref $d.Schema) "edit" (str .OID)}}" hx-get="{{urlSet (printf "/projects/%s/database/functions?schema=%s" $d.Ref $d.Schema) "edit" (str .OID)}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "edit"}}Edit function</a>
+<a href="{{urlSet (printf "/projects/%s/database/functions?schema=%s" $d.Ref $d.Schema) "new" "1" "from" (str .OID)}}" hx-get="{{urlSet (printf "/projects/%s/database/functions?schema=%s" $d.Ref $d.Schema) "new" "1" "from" (str .OID)}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "copy"}}Duplicate function</a>
+<button type="button" class="dng" hx-get="/projects/{{$d.Ref}}/database/functions/_delete?oid={{.OID}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete function...</button>
+{{template "menu-close"}}</td></tr>{{end}}</tbody></table>
+<div class="foot"><span>{{len .Items}} of {{.Total}} in schema {{.Schema}}</span></div></div>
+{{else}}{{if .Total}}{{template "empty-state" (dict "Icon" "search" "Title" "No functions match" "Text" "Change the search or the filters.")}}{{else}}{{template "empty-state" (dict "Icon" "bolt" "Title" (printf "No functions in schema %s" .Schema) "Text" "Functions hold logic that runs inside the database, for example trigger code." "Label" "New function" "Href" (urlSet (printf "/projects/%s/database/functions?schema=%s" .Ref .Schema) "new" "1"))}}{{end}}{{end}}{{end}}
+
+{{define "sheet"}}{{with .Data}}{{if or .Edit .New}}
+{{template "sheet-open" (dict "Title" (or (and .Edit "Edit function") "Create a function") "Desc" (or (and .Edit (printf "%s.%s" .Edit.Schema .Edit.Name)) "Runs CREATE OR REPLACE FUNCTION with the text below.") "Wide" true "Close" (urlClose $.URL))}}
+{{template "fn-form" .}}
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Cancel</a><button type="submit" form="fn-form" class="btn-primary">Save function</button>
+{{template "sheet-end"}}
+{{end}}{{end}}{{end}}
+
+{{define "fn-form"}}<form id="fn-form" hx-post="/projects/{{.Ref}}/database/functions" hx-target="#fn-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="schema" value="{{if .Edit}}{{.Edit.Schema}}{{else}}{{.Schema}}{{end}}">
+{{with .Edit}}<input type="hidden" name="oid" value="{{.OID}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="fschema" value="{{.Schema}}"><input type="hidden" name="args" value="{{.Args}}"><input type="hidden" name="ret" value="{{.ReturnType}}">
+<dl class="kv"><dt>Schema</dt><dd class="mono">{{.Schema}}</dd><dt>Name</dt><dd class="mono">{{.Name}}</dd><dt>Type</dt><dd>{{.Kind}} ({{.Language}})</dd><dt>Arguments</dt><dd class="mono">{{if .Args}}{{.Args}}{{else}}none{{end}}</dd>{{if .ReturnType}}<dt>Return type</dt><dd class="mono">{{.ReturnType}}</dd>{{end}}</dl>{{end}}
+{{with .Err}}<div class="banner error" role="alert"><b>Could not save the function.</b><span class="wrap-text">{{.}}</span></div>{{end}}
+<div class="field"><label for="fn-sql">Definition</label><textarea id="fn-sql" name="sql" class="code sqlbox sheet-code" rows="22" spellcheck="false" autofocus>{{.SQL}}</textarea>
+<div class="hint">Save runs this statement as the database owner. To rename a function or change its arguments, create a new one and delete the old one.</div></div>
+</form>{{end}}

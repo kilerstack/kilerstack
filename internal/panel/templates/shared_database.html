@@ -1,0 +1,9 @@
+{{/* Shared partials of the Database screens (prefix database_*). */}}
+
+{{/* Schema pill with a select. Data: Schema, Schemas. Put it inside a form that sends the select by GET. */}}
+{{define "db-schema-select"}}<label class="pill-select"><span class="mono-label">schema</span><select name="schema" aria-label="Schema">{{$cur := .Schema}}{{range .Schemas}}<option value="{{.Name}}" {{sel .Name $cur}}>{{.Name}}</option>{{else}}<option value="{{$cur}}">{{$cur}}</option>{{end}}</select></label>{{end}}
+
+{{/* Realtime switch of a table row (answered by POST .../database/tables/realtime). dict: Ref, Schema, Name, On */}}
+{{define "rt-cell"}}<form class="tgl-form" id="rt-{{.Name}}" hx-post="/projects/{{.Ref}}/database/tables/realtime" hx-trigger="change" hx-target="this" hx-swap="outerHTML" hx-disabled-elt="find input">
+<input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="table" value="{{.Name}}"><input type="hidden" name="on" value="{{if .On}}0{{else}}1{{end}}">
+<input type="checkbox" class="tgl" role="switch" {{chk .On}} aria-label="Realtime for {{.Name}}"><span class="tgl-text">{{if .On}}Enabled{{else}}Disabled{{end}}</span></form>{{end}}

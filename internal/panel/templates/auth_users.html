@@ -1,0 +1,107 @@
+{{define "title"}}Users{{end}}
+{{define "main"}}{{with .Data}}{{template "auth-css"}}
+{{template "page-head-open" (dict "Title" "Users" "Desc" "Create, invite and manage the people who sign in to your app.")}}
+<details class="menu"><summary class="btn btn-primary" aria-label="Add user">Add user {{template "i-chevron"}}</summary><div class="pop" role="menu">
+<button type="button" role="menuitem" hx-get="/projects/{{.Ref}}/auth/_add?kind=create" hx-target="#modal-root" hx-swap="innerHTML">{{icon "plus"}}Create new user</button>
+<button type="button" role="menuitem" hx-get="/projects/{{.Ref}}/auth/_add?kind=invite" hx-target="#modal-root" hx-swap="innerHTML">{{icon "mail"}}Send invitation</button></div></details>
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+{{if or (eq ($.Query.Get "add") "create") (eq ($.Query.Get "add") "invite")}}<div hx-get="/projects/{{.Ref}}/auth/_add?kind={{$.Query.Get "add"}}" hx-trigger="load" hx-target="#modal-root" hx-swap="innerHTML"></div>{{end}}
+<form id="users-filter" class="toolbar ufilter" role="search" hx-get="{{.Base}}" hx-target="#users-table" hx-swap="innerHTML" hx-push-url="true" hx-trigger="input changed delay:300ms, change, search">
+<label class="search-input field-sel">{{icon "search"}}<span class="sr">Search field</span><select name="field" aria-label="Search by">{{$f := .Field}}{{range .Fields}}<option value="{{.V}}" {{sel .V $f}}>{{.L}}</option>{{end}}</select></label>
+<label class="search-input">{{icon "search"}}<span class="sr">Search users</span><input type="search" name="q" value="{{.Q}}" placeholder="Search by {{if eq .Field "id"}}user ID{{else if eq .Field "phone"}}phone number{{else if eq .Field "unified"}}anything{{else}}email{{end}}" autocomplete="off" data-slash></label>
+<details class="menu cols-menu"><summary class="btn" aria-label="Choose columns">{{icon "list"}}Columns {{template "i-chevron"}}</summary><div class="pop" role="group" aria-label="Columns">
+{{range .Cols}}<div class="colrow"><label class="check"><input type="checkbox" name="cols" value="{{.ID}}" {{chk .On}}>{{.Label}}</label><a class="only" href="{{.Only}}" hx-get="{{.Only}}" hx-target="#users-table" hx-swap="innerHTML" hx-push-url="true">Only</a></div>{{end}}
+<hr><div class="colfoot"><a class="btn btn-sm" href="{{.Base}}{{qs "field" $.Data.Field "q" $.Data.Q "cols" "id,name,email,providers,created,last"}}" hx-get="{{.Base}}{{qs "field" $.Data.Field "q" $.Data.Q "cols" "id,name,email,providers,created,last"}}" hx-target="#users-table" hx-swap="innerHTML" hx-push-url="true">Reset</a></div></div></details>
+<span class="toolbar-sep" aria-hidden="true"></span>
+<label class="sortsel"><span class="muted">Sorted by</span><select name="sort" aria-label="Sort by">{{$s := .Sort}}{{range .Sorts}}<option value="{{.V}}" {{sel .V $s}}>{{.L}}</option>{{end}}</select>
+<select name="dir" aria-label="Sort direction"><option value="desc" {{sel .Dir "desc"}}>Newest first</option><option value="asc" {{sel .Dir "asc"}}>Oldest first</option></select></label>
+<span class="spacer"></span>
+<a class="icon-btn" href="{{.ListHref}}" hx-get="{{.ListHref}}" hx-target="#users-table" hx-swap="innerHTML" aria-label="Refresh" title="Refresh">{{icon "refresh"}}</a>
+</form>
+<div id="users-table" hx-get="{{.ListHref}}" hx-trigger="refreshUsers from:body" hx-target="this" hx-swap="innerHTML">{{template "users-table" $}}</div>
+{{end}}{{end}}
+
+{{define "frag-users-table"}}{{template "banner" .Banner}}{{template "users-table" .}}{{end}}
+
+{{define "users-table"}}{{with .Data}}{{$d := .}}
+{{if not .Users}}<div class="empty">{{if .Q}}<p>No users match "{{.Q}}".</p>{{else}}<p>No users yet.</p><button type="button" class="btn-primary" hx-get="/projects/{{.Ref}}/auth/_add?kind=create" hx-target="#modal-root" hx-swap="innerHTML">Add user</button>{{end}}</div>
+{{else}}<div class="tbl-wrap users"><table><thead><tr><th scope="col" class="av"><span class="sr">Avatar</span></th>
+{{range .Cols}}{{if .On}}<th scope="col"{{if .Arrow}} aria-sort="{{if eq .Arrow "asc"}}ascending{{else}}descending{{end}}"{{end}}>{{if .Sort}}<a class="sort" href="{{.SortURL}}" hx-get="{{.SortURL}}" hx-target="#users-table" hx-swap="innerHTML" hx-push-url="true">{{.Label}}{{if .Arrow}} {{if eq .Arrow "asc"}}&uarr;{{else}}&darr;{{end}}{{end}}</a>{{else}}{{.Label}}{{end}}</th>{{end}}{{end}}</tr></thead><tbody>
+{{range .Users}}{{$u := .}}{{$href := urlSet $d.ListHref "edit" $u.ID}}<tr class="cell-link" tabindex="0" hx-get="{{$href}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true" aria-label="Open user {{if $u.Email}}{{$u.Email}}{{else}}{{$u.ID}}{{end}}">
+<td class="av"><span class="avatar-sm" aria-hidden="true">{{icon "user" 14}}</span></td>
+{{range $d.Cols}}{{if .On}}{{if eq .ID "id"}}<td class="mono">{{$u.ID}}</td>
+{{else if eq .ID "name"}}<td>{{if $u.DisplayName}}{{$u.DisplayName}}{{else}}<span class="muted">--</span>{{end}}</td>
+{{else if eq .ID "email"}}<td>{{if $u.Email}}{{$u.Email}}{{else}}<span class="muted">--</span>{{end}}{{if $u.BannedUntil}} {{template "badge" (dict "Kind" "danger" "Text" "Banned")}}{{end}}{{if not $u.Confirmed}} {{template "badge" (dict "Kind" "warn" "Text" "Unconfirmed")}}{{end}}</td>
+{{else if eq .ID "phone"}}<td>{{if $u.Phone}}{{$u.Phone}}{{else}}<span class="muted">--</span>{{end}}</td>
+{{else if eq .ID "providers"}}<td>{{if $u.Providers}}{{join $u.Providers ", "}}{{else}}<span class="muted">--</span>{{end}}</td>
+{{else if eq .ID "ptype"}}<td>{{if $u.ProviderType}}{{$u.ProviderType}}{{else}}<span class="muted">--</span>{{end}}</td>
+{{else if eq .ID "created"}}<td class="nowrap">{{ago $u.CreatedAt}}</td>
+{{else if eq .ID "last"}}<td class="nowrap">{{if $u.LastSignIn}}{{ago (deref $u.LastSignIn)}}{{else}}<span class="muted">Never</span>{{end}}</td>{{end}}{{end}}{{end}}
+</tr>{{end}}</tbody></table></div>
+<div class="foot ufoot"><span>Total: {{num .Total}} {{plural .Total "user" "users"}}</span><span class="pager">{{with .Pager}}{{if gt .Page 1}}<a class="btn" href="{{.Prev}}" hx-get="{{.Prev}}" hx-target="#users-table" hx-push-url="true" hx-swap="innerHTML">Prev</a>{{else}}<button type="button" disabled>Prev</button>{{end}}{{if .HasMore}}<a class="btn" href="{{.Next}}" hx-get="{{.Next}}" hx-target="#users-table" hx-push-url="true" hx-swap="innerHTML">Next</a>{{else}}<button type="button" disabled>Next</button>{{end}}{{end}}</span></div>{{end}}
+{{end}}{{end}}
+
+{{/* ---- the user sheet: ?edit=<id> ---- */}}
+{{define "sheet"}}{{with .Data}}{{if .EditID}}
+{{$title := "User"}}{{with .U}}{{if .Email}}{{$title = .Email}}{{else if .Phone}}{{$title = .Phone}}{{else if .DisplayName}}{{$title = .DisplayName}}{{else}}{{$title = "Anonymous user"}}{{end}}{{end}}
+{{template "sheet-open" (dict "Title" $title "Desc" .EditID "Close" (urlClose $.URL))}}
+{{if .Err}}<div class="banner error" role="alert"><b>Could not load this user.</b><span class="wrap-text">{{.Err}}</span></div>
+{{else}}{{with .U}}{{$ref := $.Project.Ref}}
+<link rel="stylesheet" href="/static/auth.css">
+<div class="usheet">
+<div class="ubadges">{{if .BannedUntil}}{{template "badge" (dict "Kind" "danger" "Text" "Banned")}}{{end}}{{if .Confirmed}}{{template "badge" (dict "Kind" "ok" "Text" "Confirmed")}}{{else}}{{template "badge" (dict "Kind" "warn" "Text" "Unconfirmed")}}{{end}}{{if .Anonymous}}{{template "badge" (dict "Text" "Anonymous")}}{{end}}</div>
+<div class="mono-label">User information</div>
+<dl class="kv">
+<dt>User UID</dt><dd class="mono"><span id="uid">{{.ID}}</span> {{template "copy-text" .ID}}</dd>
+<dt>Email</dt><dd>{{if .Email}}{{.Email}}{{else}}<span class="muted">--</span>{{end}}</dd>
+<dt>Phone</dt><dd>{{if .Phone}}{{.Phone}}{{else}}<span class="muted">--</span>{{end}}</dd>
+<dt>Display name</dt><dd>{{if .DisplayName}}{{.DisplayName}}{{else}}<span class="muted">--</span>{{end}}</dd>
+<dt>Created at</dt><dd>{{ago .CreatedAt}}</dd>
+<dt>Confirmed at</dt><dd>{{if .ConfirmedAt}}{{ago (deref .ConfirmedAt)}}{{else}}<span class="muted">Not confirmed</span>{{end}}</dd>
+<dt>Last signed in</dt><dd>{{if .LastSignIn}}{{ago (deref .LastSignIn)}}{{else}}<span class="muted">Never</span>{{end}}</dd>
+{{if .InvitedAt}}<dt>Invited at</dt><dd>{{ago (deref .InvitedAt)}}</dd>{{end}}
+{{if .BannedUntil}}<dt>Banned until</dt><dd>{{ago (deref .BannedUntil)}}</dd>{{end}}
+</dl>
+<div class="mono-label">Actions</div>
+<div class="uactions">
+<div class="uaction"><div><b>Send password recovery</b><p>Send the user an e-mail with a link to choose a new password.</p></div><button type="button" hx-get="/projects/{{$ref}}/auth/users/{{.ID}}/_recover" hx-target="#modal-root" hx-swap="innerHTML">{{icon "mail"}}Send</button></div>
+<div class="uaction"><div><b>Sign out everywhere</b><p>End every open session. The user signs in again once the access token expires.</p></div><button type="button" hx-post="/projects/{{$ref}}/auth/users/{{.ID}}/signout" hx-swap="none">Sign out</button></div>
+{{if .BannedUntil}}<div class="uaction"><div><b>Unban user</b><p>Let this user sign in again.</p></div><button type="button" hx-get="/projects/{{$ref}}/auth/users/{{.ID}}/_ban?unban=1" hx-target="#modal-root" hx-swap="innerHTML">{{icon "ban"}}Unban</button></div>
+{{else}}<div class="uaction"><div><b>Ban user</b><p>Block sign-in and token refresh for a time you choose.</p></div><button type="button" hx-get="/projects/{{$ref}}/auth/users/{{.ID}}/_ban" hx-target="#modal-root" hx-swap="innerHTML">{{icon "ban"}}Ban</button></div>{{end}}
+<div class="uaction danger"><div><b>Delete user</b><p>Remove the user and every session. This cannot be undone.</p></div><button type="button" class="btn-danger" hx-get="/projects/{{$ref}}/auth/users/{{.ID}}/_delete" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete user</button></div>
+</div>
+<div class="mono-label">Linked identities</div>
+{{if .Identities}}<ul class="idlist">{{range .Identities}}<li><span class="prov">{{.Provider}}</span><span class="muted">linked {{ago .CreatedAt}}{{if .LastSignIn}}, last used {{ago (deref .LastSignIn)}}{{end}}</span></li>{{end}}</ul>{{else}}<p class="muted">No identities.</p>{{end}}
+<div class="mono-label">Sessions ({{.Sessions}})</div>
+{{if .Recent}}<ul class="idlist">{{range .Recent}}<li><span class="mono">{{if .IP}}{{.IP}}{{else}}--{{end}}</span><span class="muted">{{ago .UpdatedAt}}{{if .UserAgent}}, {{cut .UserAgent 48}}{{end}}</span></li>{{end}}</ul>{{else}}<p class="muted">No open sessions.</p>{{end}}
+<div class="mono-label">app_metadata</div><pre class="block">{{$.Data.App}}</pre>
+<div class="mono-label">user_metadata</div><pre class="block">{{$.Data.User}}</pre>
+</div>
+{{end}}{{end}}
+{{template "sheet-foot"}}{{template "sheet-end"}}{{end}}{{end}}{{end}}
+
+{{/* ---- dialogs ---- */}}
+{{define "create-dialog"}}<dialog aria-labelledby="cu-title"><div class="dlg"><h2 id="cu-title">Create a new user</h2>{{template "create-form" .}}</div></dialog>{{end}}
+{{define "create-form"}}<form id="create-user-form" hx-post="/projects/{{.Ref}}/auth/users" hx-target="this" hx-swap="none" hx-disabled-elt="find button[type=submit]">
+<div class="field"><label for="cu-email">Email address</label><input id="cu-email" type="email" name="email" value="{{.Email}}" placeholder="user@example.com" autocomplete="off" required autofocus>{{with .Errors.email}}<div class="err">{{.}}</div>{{end}}</div>
+<div class="field"><label for="cu-pw">User password</label><input id="cu-pw" type="password" name="password" autocomplete="new-password" placeholder="At least 6 characters" required>{{with .Errors.password}}<div class="err">{{.}}</div>{{end}}</div>
+<input type="hidden" name="auto_confirm" value="0">
+<div class="check"><input id="cu-auto" type="checkbox" name="auto_confirm" value="1" {{chk .Auto}}><label for="cu-auto">Auto confirm user?</label></div>
+<p class="muted">A confirmation e-mail is not sent when you create a user with this form.</p>
+<div class="dlg-actions"><button type="button" data-close>Close</button><button type="submit" class="btn-primary">Create user</button></div></form>{{end}}
+
+{{define "invite-dialog"}}<dialog aria-labelledby="iu-title"><div class="dlg"><h2 id="iu-title">Send an invitation</h2>{{template "invite-form" .}}</div></dialog>{{end}}
+{{define "invite-form"}}<form id="invite-form" hx-post="/projects/{{.Ref}}/auth/invite" hx-target="this" hx-swap="none" hx-disabled-elt="find button[type=submit]">
+<div class="field"><label for="iu-email">User email</label><input id="iu-email" type="email" name="email" value="{{.Email}}" placeholder="user@example.com" autocomplete="off" required autofocus>
+{{with .Errors.email}}<div class="err" role="alert">{{.}}</div>{{end}}{{if .SMTPMissing}}<div class="hint"><a href="/projects/{{.Ref}}/auth/templates?tab=smtp">Open SMTP settings</a></div>{{end}}</div>
+<p class="muted">The user gets an e-mail with a link to accept the invitation and choose a password. This needs SMTP.</p>
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-primary">Invite user</button></div></form>{{end}}
+
+{{define "ban-dialog"}}<dialog aria-labelledby="bn-title"><div class="dlg"><h2 id="bn-title">{{if .Unban}}Unban{{else}}Ban{{end}} {{.Label}}?</h2>{{template "ban-form" .}}</div></dialog>{{end}}
+{{define "ban-form"}}<form id="ban-form" hx-post="/projects/{{.Ref}}/auth/users/{{.ID}}/ban" hx-target="#ban-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+{{if .Unban}}<p>This user can sign in again.</p><input type="hidden" name="duration" value="none">
+{{else}}<p>A banned user cannot sign in or refresh a token. Their data stays.</p>
+<div class="field"><label for="bn-dur">Ban for</label><select id="bn-dur" name="duration"><option value="24h">24 hours</option><option value="168h">7 days</option><option value="720h">30 days</option><option value="876000h">Until I remove the ban</option></select></div>{{end}}
+{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="{{if .Unban}}btn-primary{{else}}btn-danger{{end}}">{{if .Unban}}Unban user{{else}}Ban user{{end}}</button></div></form>{{end}}

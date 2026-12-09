@@ -1,0 +1,38 @@
+/* Projects page: toolbar, grid/list, usage card. Tokens only. */
+.pj-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; max-width: 1280px; }
+.pj-tools { gap: 8px; }
+.pj-tools .search-input input[type=search] { min-width: 260px; }
+.pj-tools select { height: 30px; }
+.viewtoggle { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius); overflow: hidden; }
+.viewtoggle .icon-btn { border-radius: 0; width: 32px; height: 28px; }
+.viewtoggle .icon-btn[aria-current="true"] { background: var(--surface-3); color: var(--text); }
+.pgrid { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.pcard { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 14px; }
+.pcard:hover, .pcard:focus-within { border-color: var(--border-strong); background: var(--surface-2); }
+.pc-top { display: flex; align-items: flex-start; gap: 10px; }
+.pc-icon { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted); }
+.pc-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pj-name { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-link::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
+.ref { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-menu { position: relative; z-index: 2; flex: none; }
+.pc-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.pc-status { grid-column: 1 / -1; }
+.pc-stat { display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+.pj-table td { vertical-align: middle; }
+.usage { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; position: sticky; top: 0; }
+.us-head h2 { margin: 0; font-size: 14px; }
+.us-head p { margin: 2px 0 10px; color: var(--text-muted); font-size: 13px; }
+.us-list { list-style: none; margin: 0; padding: 0; }
+.us-list li { padding: 10px 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+.us-line { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.us-v { font-variant-numeric: tabular-nums; }
+.us-v.tone-warn { color: var(--warning); }
+.us-v.tone-bad { color: var(--danger); }
+@media (max-width: 1000px) { .pj-layout { grid-template-columns: minmax(0, 1fr); } .usage { position: static; } }
+@media (max-width: 640px) { .pj-tools .search-input input[type=search] { min-width: 0; width: 100%; } .pj-tools .search-input { flex: 1 1 100%; } }
+
+/* Narrow screens: the list keeps name, status and actions. Size, memory and date are in the card view. */
+@media (max-width: 640px) {
+  .pj-table th:nth-child(n+3):nth-child(-n+5), .pj-table td:nth-child(n+3):nth-child(-n+5) { display: none; }
+}

@@ -1,0 +1,267 @@
+{{define "title"}}Table Editor{{end}}
+
+{{/* ---- context sidebar: schema, New table, search, table list ---- */}}
+{{define "sidebar-body"}}{{with .Data}}{{$s := .S}}{{$sheetNew := urlSet $.URL "new" "table"}}
+<link rel="stylesheet" href="/static/tables.css?v={{$.Ver}}">
+<div class="ctx-head">Table Editor</div>
+<div class="te-side">
+<form class="te-schema" hx-get="{{$s.Path}}" hx-trigger="change" hx-target="#main" hx-push-url="true">
+{{if ne $s.Role "postgres"}}<input type="hidden" name="role" value="{{$s.Role}}">{{with $s.UID}}<input type="hidden" name="uid" value="{{.}}">{{end}}{{end}}
+<label for="te-schema-sel"><span>schema</span>
+<select id="te-schema-sel" name="schema" aria-label="Schema">{{range .Schemas}}<option value="{{.Name}}" {{sel .Name $s.Schema}}>{{.Name}}</option>{{end}}</select></label>
+</form>
+{{if not .System}}<a class="te-new" href="{{$sheetNew}}" hx-get="{{$sheetNew}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true" data-te-new>{{icon "plus"}}<span>New table</span></a>{{end}}
+<div class="te-searchrow">
+<label class="search-input te-q">{{icon "search"}}<span class="sr">Search tables</span><input type="search" id="te-q" placeholder="Search tables..." autocomplete="off" data-te-search></label>
+<details class="menu te-fmenu"><summary aria-label="Sort and filter the table list" title="Sort and filter">{{icon "filter"}}</summary>
+<div class="pop te-fpop">
+<div class="mono-label">Sort by</div>
+<label class="te-opt"><input type="radio" name="te-sort" value="name" checked data-te-sort>Alphabetical</label>
+<label class="te-opt"><input type="radio" name="te-sort" value="kind" data-te-sort>Entity type</label>
+<div class="mono-label te-gap">Filter entity types</div>
+<label class="te-opt"><input type="checkbox" value="table" checked data-te-kind>Table</label>
+<label class="te-opt"><input type="checkbox" value="view" checked data-te-kind>View</label>
+<label class="te-opt"><input type="checkbox" value="materialized view" checked data-te-kind>Materialized view</label>
+<label class="te-opt"><input type="checkbox" value="foreign table" checked data-te-kind>Foreign table</label>
+</div></details>
+</div>
+<ul class="te-list" id="te-list" aria-label="Tables in {{$s.Schema}}">
+{{range .Tables}}<li data-name="{{.Name}}" data-kind="{{.Kind}}" class="te-li">
+<a class="te-item" href="{{$s.Nav .Name}}"{{if eq .Name $s.Table}} aria-current="page"{{end}}>
+<span class="te-kind">{{if eq .Kind "table"}}{{icon "table" 15}}{{else if eq .Kind "view"}}{{icon "eye" 15}}{{else}}{{icon "layers" 15}}{{end}}</span>
+<span class="te-nm">{{.Name}}</span>
+{{if and (eq .Kind "table") (not $.Data.System)}}{{if .RLS}}<span class="te-rls on" title="Row level security is on">{{icon "lock" 13}}<span class="sr">RLS on</span></span>{{else}}<span class="te-rls off" title="Row level security is off">{{icon "alert" 13}}<span class="sr">RLS off</span></span>{{end}}{{else if ne .Kind "table"}}<span class="badge">{{.Kind}}</span>{{end}}
+</a>
+{{template "te-tmenu" (dict "S" $s "T" . "Sys" $.Data.System)}}
+</li>{{else}}<li class="te-none muted">No tables in this schema.</li>{{end}}
+<li class="te-none muted" id="te-nomatch" hidden>No tables match.</li>
+</ul>
+</div>
+{{end}}{{end}}
+
+{{define "te-tmenu"}}{{$s := .S}}{{$t := .T}}
+<details class="menu te-rowmenu"><summary aria-label="Actions for {{$t.Name}}">{{icon "more"}}</summary><div class="pop" role="menu">
+<button type="button" role="menuitem" data-copy-text="{{$t.Name}}">{{icon "copy"}}Copy name</button>
+<button type="button" role="menuitem" data-copy-url="/projects/{{$s.Ref}}/tables/definition?schema={{$s.Schema}}&amp;table={{$t.Name}}">{{icon "copy"}}Copy table schema</button>
+{{if and (eq $t.Kind "table") (not .Sys)}}<a role="menuitem" href="{{$s.NavWith $t.Name "edit" "table"}}">{{icon "edit"}}Edit table</a>
+<button type="button" role="menuitem" hx-get="/projects/{{$s.Ref}}/tables/_dup?schema={{esc $s.Schema}}&amp;table={{esc $t.Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "rows"}}Duplicate table</button>{{end}}
+<a role="menuitem" href="{{$s.NavWith $t.Name "view" "policies"}}">{{icon "policy"}}View policies</a>
+<div class="te-msub" role="group" aria-label="Export data">
+<div class="mono-label">Export data</div>
+<a role="menuitem" href="/projects/{{$s.Ref}}/tables/export?schema={{$s.Schema}}&amp;table={{$t.Name}}&amp;format=csv" hx-boost="false" download>{{icon "download"}}Export as CSV</a>
+<a role="menuitem" href="/projects/{{$s.Ref}}/tables/export?schema={{$s.Schema}}&amp;table={{$t.Name}}&amp;format=json" hx-boost="false" download>{{icon "download"}}Export as JSON</a>
+<a role="menuitem" href="/projects/{{$s.Ref}}/tables/export?schema={{$s.Schema}}&amp;table={{$t.Name}}&amp;format=sql" hx-boost="false" download>{{icon "download"}}Export as SQL</a>
+</div>
+{{if not .Sys}}<hr><button type="button" role="menuitem" class="dng" hx-get="/projects/{{$s.Ref}}/tables/_drop?schema={{esc $s.Schema}}&amp;table={{esc $t.Name}}&amp;kind={{esc $t.Kind}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete {{if eq $t.Kind "table"}}table{{else}}{{$t.Kind}}{{end}}</button>{{end}}
+</div></details>
+{{end}}
+
+{{/* ---- main: open tabs, then the view ---- */}}
+{{define "main"}}{{with .Data}}
+<h1 class="sr">Table Editor{{if .S.Table}}: {{.S.Table}}{{end}}</h1>
+<link rel="stylesheet" href="/static/tables.css?v={{$.Ver}}">
+<div class="te">
+{{template "te-tabs" .}}
+{{if .Meta}}{{template "te-view" .}}{{else}}{{template "te-home" .}}{{end}}
+</div>
+{{end}}{{end}}
+
+{{define "frag-te-view"}}{{with .Data}}{{if .Meta}}{{template "te-view" .}}{{end}}{{end}}{{end}}
+
+{{define "te-tabs"}}{{$s := .S}}
+<nav class="te-tabs" aria-label="Open tables">
+{{range .Tabs}}<div class="te-tab{{if .Active}} on{{end}}"><a class="te-tl" href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{icon "table" 14}}<span>{{.Name}}</span></a><a class="te-x" href="{{.Close}}" aria-label="Close {{.Name}}">{{icon "x" 12}}</a></div>{{end}}
+<a class="te-plus" href="{{$s.Home}}" aria-label="Show the table list" title="Show the table list">{{icon "plus"}}</a>
+</nav>
+{{end}}
+
+{{define "te-home"}}{{$s := .S}}{{$sheetNew := $s.Keep "new" "table"}}
+<div class="te-home">
+{{template "banner" .Banner}}
+<div class="empty-card">
+<div class="ec-icon">{{icon "table" 22}}</div>
+{{if .Tables}}<h2>Select a table</h2><p>Pick a table from the list to browse its rows, or create a new one.</p>
+{{else}}<h2>Create a table</h2><p>Schema <code>{{$s.Schema}}</code> has no tables yet. A table is where your app keeps its data.</p>{{end}}
+{{if not .System}}<a class="btn btn-primary" href="{{$sheetNew}}" hx-get="{{$sheetNew}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">New table</a>{{end}}
+<p class="muted">Or open the <a href="{{.SQLLink}}">SQL editor</a>.</p>
+</div>
+</div>
+{{end}}
+
+{{/* ---- the view: toolbar + grid/definition/policies + footer. Region swaps replace this whole element. ---- */}}
+{{define "te-view"}}{{$s := .S}}{{$m := .Meta}}
+<div id="te-view" class="te-view" hx-boost="false" hx-target="#te-view" hx-swap="outerHTML" hx-push-url="true"
+ data-ref="{{$s.Ref}}" data-schema="{{$s.Schema}}" data-table="{{$s.Table}}" data-role="{{$s.Role}}" data-uid="{{$s.UID}}" data-editable="{{if .Editable}}1{{end}}">
+{{if eq $s.View "definition"}}{{template "te-def" .}}
+{{else if eq $s.View "policies"}}{{template "te-polhead" .}}{{template "te-policies" .}}
+{{else}}{{template "te-toolbar" .}}{{template "te-grid" .}}{{end}}
+{{template "te-foot" .}}
+</div>
+{{end}}
+
+{{define "te-toolbar"}}{{$s := .S}}{{$m := .Meta}}
+<div class="te-bar" role="toolbar" aria-label="Table tools">
+<form class="te-filter" id="te-filter" hx-get="{{$s.Path}}" role="search">
+{{range $s.Hidden "page"}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{icon "search"}}<input type="text" id="te-fq" name="fq" placeholder="Filter rows: {{range $i, $c := .Cols}}{{if lt $i 2}}{{if $i}}, {{end}}{{$c.Name}} = ...{{end}}{{end}} or type to search" aria-label="Filter rows" autocomplete="off" data-slash>
+</form>
+<div class="te-selbar" id="te-selbar" hidden>
+<span id="te-selcount" aria-live="polite">0 rows selected</span>
+<button type="button" class="te-btn te-danger" data-te-delete-selected>{{icon "trash"}}<span>Delete rows</span></button>
+<details class="menu te-xmenu"><summary class="te-btn">{{icon "download"}}<span>Export</span></summary><div class="pop" role="menu">
+<a role="menuitem" href="#" data-te-export="csv" hx-boost="false">Export as CSV</a><a role="menuitem" href="#" data-te-export="json" hx-boost="false">Export as JSON</a><a role="menuitem" href="#" data-te-export="sql" hx-boost="false">Export as SQL</a></div></details>
+<button type="button" class="te-btn" data-te-clear-sel>Clear</button>
+</div>
+<details class="menu te-sortmenu"><summary class="te-btn" aria-label="Sort rows">{{icon "sort"}}<span>{{if $s.Sort}}Sorted by {{len $s.Sort}} {{plural (len $s.Sort) "rule" "rules"}}{{else}}Sort{{end}}</span></summary>
+<div class="pop te-pop" role="dialog" aria-label="Sort rows">
+<form hx-get="{{$s.Path}}">
+{{range $s.Hidden "page" "sort"}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<p class="muted te-poptext">{{if $s.Sort}}Rows are sorted by the rules below.{{else}}No sorts applied to this view.{{end}}</p>
+{{range .Sorts}}<div class="te-sortrow"><select name="sortc" aria-label="Sort {{.N}}: column"><option value="">{{if eq .N 1}}Pick a column to sort by{{else}}Then by (optional){{end}}</option>{{$c := .Col}}{{range $.Cols}}<option value="{{.Name}}" {{sel .Name $c}}>{{.Name}}</option>{{end}}</select>
+<select name="sortd" aria-label="Sort {{.N}}: direction"><option value="asc" {{sel .Dir "asc"}}>Ascending</option><option value="desc" {{sel .Dir "desc"}}>Descending</option></select></div>{{end}}
+<div class="te-popfoot"><button type="submit" class="btn-primary">Apply sorting</button></div>
+</form></div></details>
+{{if eq $m.Kind "table"}}{{if $m.RLS}}<a class="te-btn te-polbtn{{if not $m.Policies}} warn{{end}}" href="{{$s.With "view" "policies"}}" hx-get="{{$s.With "view" "policies"}}" title="Show the policies of this table"><span class="te-count">{{len $m.Policies}}</span>RLS {{plural (len $m.Policies) "policy" "policies"}}</a>
+{{else if not $m.System}}<a class="te-btn te-polbtn warn" href="{{$s.With "view" "policies"}}" hx-get="{{$s.With "view" "policies"}}" title="Row level security is off: anyone with the anon key can read this table">{{icon "alert"}}RLS disabled</a>{{end}}{{end}}
+{{template "te-role" .}}
+<details class="menu te-morem"><summary class="te-btn te-sq" aria-label="Table actions">{{icon "more"}}</summary><div class="pop" role="menu">
+{{if .Editable}}<form hx-post="/projects/{{$s.Ref}}/tables/realtime" hx-swap="none"><input type="hidden" name="schema" value="{{$s.Schema}}"><input type="hidden" name="table" value="{{$s.Table}}"><input type="hidden" name="on" value="{{if $m.Realtime}}0{{else}}1{{end}}"><button type="submit" role="menuitem">{{icon "realtime"}}{{if $m.Realtime}}Disable Realtime{{else}}Enable Realtime{{end}}</button></form>
+<a role="menuitem" href="{{$s.Keep "edit" "table"}}" hx-get="{{$s.Keep "edit" "table"}}" hx-target="#sheet-root" hx-swap="innerHTML">{{icon "edit"}}Edit table</a>
+<button type="button" role="menuitem" hx-get="/projects/{{$s.Ref}}/tables/_dup?schema={{esc $s.Schema}}&amp;table={{esc $s.Table}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "rows"}}Duplicate table</button>{{end}}
+<a role="menuitem" href="{{.SQLLink}}" hx-boost="true" hx-target="#main">{{icon "sql"}}Open in SQL editor</a>
+<div class="te-msub" role="group" aria-label="Export data"><div class="mono-label">Export data</div>
+<a role="menuitem" href="/projects/{{$s.Ref}}/tables/export?schema={{$s.Schema}}&amp;table={{$s.Table}}&amp;format=csv" download>{{icon "download"}}Export as CSV</a>
+<a role="menuitem" href="/projects/{{$s.Ref}}/tables/export?schema={{$s.Schema}}&amp;table={{$s.Table}}&amp;format=json" download>{{icon "download"}}Export as JSON</a>
+<a role="menuitem" href="/projects/{{$s.Ref}}/tables/export?schema={{$s.Schema}}&amp;table={{$s.Table}}&amp;format=sql" download>{{icon "download"}}Export as SQL</a></div>
+{{if not $m.System}}<hr><button type="button" role="menuitem" class="dng" hx-get="/projects/{{$s.Ref}}/tables/_drop?schema={{esc $s.Schema}}&amp;table={{esc $s.Table}}&amp;kind={{esc $m.Kind}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete {{if eq $m.Kind "table"}}table{{else}}{{$m.Kind}}{{end}}</button>{{end}}
+</div></details>
+<a class="te-btn te-sq" id="te-refresh" href="{{$s.URL}}" hx-get="{{$s.URL}}" hx-push-url="false" aria-label="Refresh rows" title="Refresh">{{icon "refresh"}}</a>
+{{if .Editable}}{{$newRow := $s.Keep "new" "row"}}{{$newCol := $s.Keep "new" "column"}}
+<details class="menu te-insmenu"><summary class="te-btn te-primary">{{icon "plus"}}<span>Insert</span>{{icon "chevron-down" 14}}</summary><div class="pop" role="menu">
+<a role="menuitem" id="te-insert-row" href="{{$newRow}}" hx-get="{{$newRow}}" hx-target="#sheet-root" hx-swap="innerHTML">{{icon "rows"}}Insert row<kbd>i r</kbd></a>
+<a role="menuitem" href="{{$newCol}}" hx-get="{{$newCol}}" hx-target="#sheet-root" hx-swap="innerHTML">{{icon "columns"}}Insert column<kbd>i c</kbd></a>
+<button type="button" role="menuitem" disabled title="CSV import is not available yet. Use the SQL editor with COPY or INSERT.">{{icon "upload"}}Import data from CSV<span class="badge">Soon</span></button>
+</div></details>{{end}}
+</div>
+{{if .Filters}}<div class="te-chips" aria-label="Active filters">{{range .Filters}}<span class="te-chip"><span>{{.Label}}</span><a href="{{.Remove}}" hx-get="{{.Remove}}" aria-label="Remove filter {{.Label}}">{{icon "x" 12}}</a></span>{{end}}<a class="te-clear" href="{{$s.ClearF}}" hx-get="{{$s.ClearF}}">Clear filters</a></div>{{end}}
+{{end}}
+
+{{define "te-role"}}{{$s := .S}}
+<details class="menu te-rolemenu"><summary class="te-btn" aria-label="Role: {{$s.Role}}"><span class="muted">Role</span><b>{{$s.Role}}</b>{{icon "chevron-down" 14}}</summary>
+<div class="pop te-rolepop" role="dialog" aria-label="Role">
+{{range .Roles}}{{$r := .}}<a class="te-rl{{if eq .ID $s.Role}} on{{end}}" href="{{$s.WithRole .ID ""}}" hx-get="{{$s.WithRole .ID ""}}" role="menuitemradio" aria-checked="{{if eq .ID $s.Role}}true{{else}}false{{end}}">{{icon .Icon 18}}<span><b>{{.Label}}</b><small>{{.Sub}}</small></span>{{if eq .ID $s.Role}}{{icon "check" 16}}{{end}}</a>{{end}}
+<div class="te-roleuser{{if ne $s.Role "authenticated"}} off{{end}}">
+<div class="mono-label">User</div>
+{{if eq $s.Role "authenticated"}}
+<div class="te-roleinputs">{{range $s.Hidden "page" "uid"}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<input type="search" name="uq" placeholder="Email or ID" aria-label="Find a user" autocomplete="off" hx-get="/projects/{{$s.Ref}}/tables/_users" hx-trigger="input changed delay:250ms, search" hx-target="#te-users" hx-swap="innerHTML" hx-push-url="false" hx-include="closest .te-roleinputs"></div>
+{{if $s.UID}}<div class="te-picked">As <b>{{if .UserLabel}}{{.UserLabel}}{{else}}{{$s.UID}}{{end}}</b> <a href="{{$s.WithRole "authenticated" ""}}" hx-get="{{$s.WithRole "authenticated" ""}}">No user</a></div>{{else}}<div class="muted te-picked">No user: auth.uid() is null.</div>{{end}}
+<div id="te-users" aria-live="polite"></div>
+{{else}}<div class="muted">Choose Authenticated to pick a user.</div>{{end}}
+</div>
+<div class="te-rolenote muted">{{if eq $s.Role "postgres"}}Bypasses RLS and can return all rows.{{else if eq $s.Role "anon"}}Runs as the anon key does. RLS applies. Writes are tested and rolled back.{{else}}Runs as a signed-in user. RLS applies. Writes are tested and rolled back.{{end}}</div>
+</div></details>
+{{end}}
+
+{{define "te-grid"}}{{$s := .S}}{{$d := .}}
+{{template "banner" .Banner}}
+{{if ne $s.Role "postgres"}}<div class="te-asrole" role="status">{{icon "user-check" 14}}<span>Viewing as <b>{{$s.Role}}</b>{{if .UserLabel}} ({{.UserLabel}}){{end}}. Row level security decides which rows appear.</span></div>{{end}}
+{{if .Created}}{{if and .Meta.RLS (not .Meta.Policies)}}<div class="banner warn te-note"><b>RLS is on with no policies.</b>The table returns no rows to apps until you add a policy.
+<div class="acts"><a href="{{.SQLLink}}">Open SQL editor</a><a href="{{$s.With "view" "policies"}}" hx-get="{{$s.With "view" "policies"}}">View policies</a></div></div>{{end}}{{end}}
+<div class="te-gridwrap" id="te-grid" tabindex="0" aria-label="Rows of {{$s.Table}}">
+<table class="te-table">
+<thead><tr>
+<th class="te-chk" scope="col"><input type="checkbox" data-te-all aria-label="Select all rows on this page"{{if not .Editable}} disabled{{end}}></th>
+{{range .Cols}}<th scope="col" data-col="{{.Name}}"{{if .SortDir}} aria-sort="{{if eq .SortDir "desc"}}descending{{else}}ascending{{end}}"{{end}}>
+<div class="te-th"><span class="te-ico" title="{{if .PK}}Primary key{{else if .FK}}Foreign key to {{.FK.Schema}}.{{.FK.Table}}.{{.FK.Column}}{{end}}">{{if .PK}}{{icon "key" 14}}{{else if .FK}}{{icon "link" 14}}{{end}}</span><span class="te-name">{{.Name}}</span><span class="te-ty">{{.Type}}</span>{{if .SortDir}}<span class="te-sm" title="Sort {{.SortN}}">{{if eq .SortDir "asc"}}&uarr;{{else}}&darr;{{end}}</span>{{end}}
+<details class="menu te-hmenu"><summary aria-label="Column menu for {{.Name}}">{{icon "chevron-down" 14}}</summary><div class="pop" role="menu">
+<a role="menuitem" href="{{$s.SortLink .Name "asc"}}" hx-get="{{$s.SortLink .Name "asc"}}">{{icon "sort"}}Sort ascending</a>
+<a role="menuitem" href="{{$s.SortLink .Name "desc"}}" hx-get="{{$s.SortLink .Name "desc"}}">{{icon "sort"}}Sort descending</a>
+<button type="button" role="menuitem" data-te-filter-col="{{.Name}}">{{icon "filter"}}Filter by this column</button>
+<button type="button" role="menuitem" data-copy-text="{{.Name}}">{{icon "copy"}}Copy name</button>
+{{if $d.Editable}}{{$editCol := $s.Keep "edit" (printf "col~%s" .Name)}}<a role="menuitem" href="{{$editCol}}" hx-get="{{$editCol}}" hx-target="#sheet-root" hx-swap="innerHTML">{{icon "edit"}}Edit column</a><hr><button type="button" role="menuitem" class="dng" hx-get="/projects/{{$s.Ref}}/tables/_col-delete?schema={{esc $s.Schema}}&amp;table={{esc $s.Table}}&amp;col={{esc .Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete column</button>{{end}}
+</div></details></div></th>{{end}}
+</tr></thead>
+<tbody>
+{{range .Rows}}<tr data-key="{{.Key}}">
+<td class="te-chk"><div class="te-chkbox">{{if $d.Editable}}<input type="checkbox" value="{{.Key}}" data-te-sel aria-label="Select row{{with .Label}} {{.}}{{end}}">
+<details class="menu te-rmenu"><summary aria-label="Row actions{{with .Label}} for {{.}}{{end}}">{{icon "more"}}</summary><div class="pop" role="menu">
+<a role="menuitem" data-act="edit" href="{{$s.Keep "edit" .Key}}" hx-get="{{$s.Keep "edit" .Key}}" hx-target="#sheet-root" hx-swap="innerHTML">{{icon "edit"}}Edit row</a>
+<a role="menuitem" data-act="dup" href="{{$s.Keep "new" "row" "from" .Key}}" hx-get="{{$s.Keep "new" "row" "from" .Key}}" hx-target="#sheet-root" hx-swap="innerHTML">{{icon "rows"}}Duplicate row</a>
+<button type="button" role="menuitem" data-act="copyrow">{{icon "copy"}}Copy row as JSON</button>
+<hr><button type="button" role="menuitem" class="dng" data-act="delete">{{icon "trash"}}Delete row</button>
+</div></details>{{end}}</div></td>
+{{range $j, $c := .Cells}}<td data-col="{{(index $d.Cols $j).Name}}"{{if $c.Null}} data-null="1"{{end}}{{if $c.Full}} data-v="{{$c.Full}}"{{end}}>{{if $c.Null}}<span class="null">NULL</span>{{else}}{{$c.Text}}{{end}}</td>{{end}}
+</tr>{{end}}
+</tbody></table>
+{{if not .Rows}}<div class="te-norows">
+{{if .Filters}}<b>No rows match the filters.</b><span class="muted">Change the filters or clear them.</span><a class="btn" href="{{$s.ClearF}}" hx-get="{{$s.ClearF}}">Clear filters</a>
+{{else if .Banner}}<span class="muted">The rows could not be shown.</span>
+{{else if ne $s.Role "postgres"}}<b>No rows visible to {{$s.Role}}.</b><span class="muted">Row level security hides every row for this role, or the table is empty.</span>
+{{else}}<b>This table has no rows.</b>{{if .Editable}}{{$newRow := $s.Keep "new" "row"}}<a class="btn btn-primary" href="{{$newRow}}" hx-get="{{$newRow}}" hx-target="#sheet-root" hx-swap="innerHTML">Insert row</a>{{end}}{{end}}
+</div>{{end}}
+</div>
+<div class="te-ctx" id="te-ctx" role="menu" hidden aria-label="Cell actions">
+<button type="button" role="menuitem" data-ctx="copycell">Copy cell</button>
+<button type="button" role="menuitem" data-ctx="copyrow">Copy row</button>
+<button type="button" role="menuitem" data-ctx="filter">Filter by value</button>
+{{if .Editable}}<hr><button type="button" role="menuitem" data-ctx="edit">Edit row</button>
+<button type="button" role="menuitem" data-ctx="dup">Duplicate row</button>
+<button type="button" role="menuitem" class="dng" data-ctx="delete">Delete row</button>{{end}}
+</div>
+{{if .Grid}}{{if .Grid.Cut}}<div class="muted te-cut">Some values are cut at 10,000 characters.</div>{{end}}{{end}}
+{{end}}
+
+{{define "te-foot"}}{{$s := .S}}
+<footer class="te-foot">
+{{if eq $s.View "data"}}
+<form class="te-pager" id="te-pager" hx-get="{{$s.Path}}" hx-trigger="change, submit">
+{{range $s.Hidden "page" "size"}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{if .PrevURL}}<a class="te-btn te-sq" href="{{.PrevURL}}" hx-get="{{.PrevURL}}" aria-label="Previous page">{{icon "arrow-left"}}</a>{{else}}<button type="button" class="te-btn te-sq" disabled aria-label="Previous page">{{icon "arrow-left"}}</button>{{end}}
+<label class="te-pg">Page <input type="number" name="page" value="{{$s.Page}}" min="1" max="{{.PageCount}}" aria-label="Page number"></label><span>of {{.PageCount}}</span>
+{{if .NextURL}}<a class="te-btn te-sq" href="{{.NextURL}}" hx-get="{{.NextURL}}" aria-label="Next page">{{icon "arrow-right"}}</a>{{else}}<button type="button" class="te-btn te-sq" disabled aria-label="Next page">{{icon "arrow-right"}}</button>{{end}}
+<select name="size" aria-label="Rows per page">{{range .Sizes}}<option value="{{.}}" {{if eq . $s.Size}}selected{{end}}>{{.}} rows</option>{{end}}</select>
+{{if .Total}}<span class="te-total">{{.Total}} {{if eq .Total "1"}}record{{else}}records{{end}}{{if eq .CountNote "estimate"}} <a href="{{$s.Keep "exact" "1"}}" hx-get="{{$s.Keep "exact" "1"}}" title="Count every row. It can take a while on a big table.">(count exactly)</a>{{end}}</span>{{else if .Grid}}<span class="te-total muted">Count not available</span>{{end}}
+</form>
+{{else}}<span></span>{{end}}
+<div class="te-seg" role="group" aria-label="View">
+<a href="{{$s.With "view" ""}}" hx-get="{{$s.With "view" ""}}"{{if eq $s.View "data"}} aria-current="page"{{end}}>Data</a>
+<a href="{{$s.With "view" "definition"}}" hx-get="{{$s.With "view" "definition"}}"{{if eq $s.View "definition"}} aria-current="page"{{end}}>Definition</a>
+</div>
+</footer>
+{{end}}
+
+{{define "te-def"}}{{$s := .S}}
+<div class="te-defhead"><h2>SQL Definition of <code>{{$s.Table}}</code> <span class="muted">(Read only)</span></h2>
+<span class="spacer"></span>
+<button type="button" class="te-btn" data-copy="#te-deftext">{{icon "copy"}}<span>Copy</span></button>
+<a class="te-btn" href="{{.SQLLink}}" hx-boost="true" hx-target="#main" hx-push-url="true">{{icon "sql"}}<span>Open in SQL Editor</span></a></div>
+{{template "banner" .Banner}}
+<div class="te-defwrap" tabindex="0" aria-label="SQL definition of {{$s.Table}}">
+<pre id="te-deftext" class="sr">{{.DefText}}</pre>
+<ol class="te-code" aria-hidden="true">{{range .Def}}<li>{{.}}</li>{{end}}</ol>
+</div>
+{{end}}
+
+{{define "te-polhead"}}{{$s := .S}}{{$m := .Meta}}
+<div class="te-defhead"><h2>Policies of <code>{{$s.Table}}</code></h2><span class="spacer"></span>
+{{if and (eq $m.Kind "table") (not $m.System)}}<a class="te-btn te-primary" href="{{.SQLLink}}" hx-boost="true" hx-target="#main" hx-push-url="true">New policy in SQL editor</a>{{end}}</div>
+{{end}}
+
+{{define "te-policies"}}{{$s := .S}}{{$m := .Meta}}
+<div class="te-pol">
+{{template "banner" .Banner}}
+{{if and (not $m.RLS) (not $m.System) (eq $m.Kind "table")}}<div class="banner warn" role="alert"><b>RLS is off.</b>Anyone with the anon key can read and write this table.
+<div class="acts"><button type="button" hx-get="/projects/{{$s.Ref}}/_rls?schema={{esc $s.Schema}}&amp;table={{esc $s.Table}}" hx-target="#modal-root" hx-swap="innerHTML">Enable RLS</button></div></div>{{end}}
+{{if $m.Policies}}<div class="tbl-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Command</th><th scope="col">Roles</th><th scope="col">USING</th><th scope="col">WITH CHECK</th></tr></thead><tbody>
+{{range $m.Policies}}<tr><td>{{.Name}}{{if not .Permissive}} <span class="badge">restrictive</span>{{end}}</td><td>{{.Command}}</td><td>{{join .Roles ", "}}</td><td class="mono" title="{{deref .Using}}">{{if .Using}}{{deref .Using}}{{else}}<span class="null">none</span>{{end}}</td><td class="mono" title="{{deref .WithCheck}}">{{if .WithCheck}}{{deref .WithCheck}}{{else}}<span class="null">none</span>{{end}}</td></tr>{{end}}
+</tbody></table></div>
+<p class="muted">Policies are read-only here. Change them in the SQL editor.</p>
+{{else}}<div class="empty-card"><div class="ec-icon">{{icon "policy" 22}}</div><h2>No policies on this table</h2>
+<p>{{if $m.RLS}}RLS is on, so apps get no rows until a policy allows them.{{else}}Add a policy, then turn RLS on.{{end}}</p>
+{{if not $m.System}}<a class="btn" href="{{.SQLLink}}" hx-boost="true" hx-target="#main">Open the SQL editor</a>{{end}}</div>{{end}}
+</div>
+{{end}}
+
+{{/* ---- the sheet area: one of the four forms ---- */}}
+{{define "sheet"}}{{with .Data}}{{with .Sheet}}{{if eq .Kind "row"}}{{template "te-row-sheet" .Row}}{{else if eq .Kind "new-table"}}{{template "te-nt-sheet" .NT}}{{else if eq .Kind "column"}}{{template "te-col-sheet" .Col}}{{else if eq .Kind "edit-table"}}{{template "te-edit-sheet" .ET}}{{end}}{{end}}{{end}}{{end}}

@@ -1,0 +1,129 @@
+{{/*
+  Shared components. Every page gets this file. Components that wrap content come in pairs:
+  NAME-open, then your content, then NAME-close (a template cannot take a block).
+  Catalog with every component: /dev/components (LOCAL instances only).
+*/}}
+
+{{define "status"}}<span class="st-{{.}}"><span class="dot dot-{{.}}" aria-hidden="true"></span>{{.}}</span>{{end}}
+
+{{define "i-chevron"}}{{icon "chevron-down"}}{{end}}
+{{define "i-sort"}}{{icon "updown"}}{{end}}
+{{define "i-more"}}{{icon "more"}}{{end}}
+{{define "i-external"}}{{icon "external"}}{{end}}
+
+{{define "banner"}}{{if .}}<div class="banner {{.Kind}}" role="{{if eq .Kind "error"}}alert{{else}}status{{end}}"><b>{{.Title}}</b>{{if .Detail}}<span class="wrap-text">{{.Detail}}</span>{{end}}
+{{if or .Retry .Links}}<div class="acts">{{if .Retry}}<button type="button" hx-get="{{.Retry}}" hx-target="{{if .Target}}{{.Target}}{{else}}#main{{end}}">Retry</button>{{end}}{{range .Links}}{{if .Post}}<button type="button" hx-post="{{.Post}}" hx-target="#main">{{.Label}}</button>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</div>{{end}}</div>{{end}}{{end}}
+
+{{/* Copy a value that sits in an element. Arg: CSS selector of the element. */}}
+{{define "copy"}}<button type="button" class="btn-sm" data-copy="{{.}}">Copy</button>{{end}}
+{{/* Copy button with an icon and a literal value. Arg: the text to copy. */}}
+{{define "copy-text"}}<button type="button" class="icon-btn" data-copy-text="{{.}}" aria-label="Copy to clipboard" title="Copy">{{icon "copy"}}{{icon "check"}}</button>{{end}}
+
+{{define "skel"}}<div class="skel" aria-hidden="true"><i></i><i></i><i></i></div>{{end}}
+{{/* Always-visible skeleton bars. Arg: number of bars. */}}
+{{define "skeleton"}}<div class="skeleton" aria-hidden="true">{{range seq .}}<span class="sk-bar"></span>{{end}}</div>{{end}}
+
+{{define "steps"}}<ul class="steps">{{range .Steps}}<li class="{{.State}}">{{if eq .State "done"}}[x]{{else if eq .State "cur"}}[&gt;]{{else if eq .State "bad"}}[!]{{else}}[ ]{{end}} {{.Name}}{{if .Note}} <span class="muted">({{.Note}})</span>{{end}}</li>{{end}}</ul>{{end}}
+
+{{define "pager"}}{{/* dict: Page, Size, Count (rows on this page), HasMore, Total (0 unknown), Prev, Next (URLs), Target */}}
+<div class="foot"><span>{{if gt .Count 0}}{{add (mul (sub .Page 1) .Size) 1}}-{{add (mul (sub .Page 1) .Size) .Count}}{{if gt .Total 0}} of {{num .Total}}{{end}}{{else}}0 rows{{end}}</span>
+<span class="pager">{{if gt .Page 1}}<a class="btn" href="{{.Prev}}" hx-get="{{.Prev}}" hx-target="{{.Target}}" {{if .Push}}hx-push-url="true"{{end}} hx-swap="{{.Swap}}">Prev</a>{{else}}<button type="button" disabled>Prev</button>{{end}}
+{{if .HasMore}}<a class="btn" href="{{.Next}}" hx-get="{{.Next}}" hx-target="{{.Target}}" {{if .Push}}hx-push-url="true"{{end}} hx-swap="{{.Swap}}">Next</a>{{else}}<button type="button" disabled>Next</button>{{end}}</span></div>{{end}}
+
+{{define "tabs"}}{{/* dict: Items (list of dict Key,Label,Href), Cur */}}
+<nav class="tabs" aria-label="Sections">{{$cur := .Cur}}{{range .Items}}<a href="{{.Href}}" {{if eq .Key $cur}}aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav>{{end}}
+
+{{/* Page header. dict: Title, Desc (one line). Use page-head-open ... page-head-close to add actions on the right. */}}
+{{define "page-head"}}<div class="page-head"><div class="ph-text"><h1>{{.Title}}</h1>{{with .Desc}}<p class="page-desc">{{.}}</p>{{end}}</div></div>{{end}}
+{{define "page-head-open"}}<div class="page-head"><div class="ph-text"><h1>{{.Title}}</h1>{{with .Desc}}<p class="page-desc">{{.}}</p>{{end}}</div><div class="actions">{{end}}
+{{define "page-head-close"}}</div></div>{{end}}
+
+{{/* Toolbar above a table. Put search-input, selects and buttons inside. */}}
+{{define "toolbar-open"}}<div class="toolbar" role="toolbar" aria-label="{{if .}}{{.}}{{else}}Table tools{{end}}">{{end}}
+{{define "toolbar-sep"}}<span class="toolbar-sep" aria-hidden="true"></span>{{end}}
+{{define "toolbar-fill"}}<span class="spacer"></span>{{end}}
+{{define "toolbar-close"}}</div>{{end}}
+{{/* dict: Name, Value, Placeholder, Label (accessible name), Attrs-free; add data-slash with Slash true */}}
+{{define "search-input"}}<label class="search-input">{{icon "search"}}<span class="sr">{{.Label}}</span><input type="search" name="{{.Name}}" value="{{.Value}}" placeholder="{{.Placeholder}}" autocomplete="off"{{if .Slash}} data-slash{{end}}></label>{{end}}
+
+{{/* Badge. dict: Kind (ok, warn, danger, accent, empty = neutral), Text */}}
+{{define "badge"}}<span class="badge{{if .Kind}} {{.Kind}}{{end}}">{{.Text}}</span>{{end}}
+{{/* Upper-case mono label. Arg: text */}}
+{{define "mono-label"}}<span class="mono-label">{{.}}</span>{{end}}
+
+{{/* Empty state card, dashed. dict: Icon, Title, Text (one line), Label + Href (a link) or Label + Dialog (hx-get to the modal area) */}}
+{{define "empty-state"}}<div class="empty-card">{{with .Icon}}<div class="ec-icon">{{icon . 22}}</div>{{end}}<h2>{{.Title}}</h2>{{with .Text}}<p>{{.}}</p>{{end}}
+{{if .Label}}{{if .Dialog}}<button type="button" class="btn-primary" hx-get="{{.Dialog}}" hx-target="#modal-root" hx-swap="innerHTML">{{.Label}}</button>{{else if .Href}}<a class="btn btn-primary" href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</div>{{end}}
+
+{{/* Sheet: a panel that slides in from the right. State lives in the URL (?sheet=, ?new=, ?edit=).
+     dict: Title, Desc, Wide (bool), Close (URL without the sheet params; {{urlClose .URL}}).
+     Use: sheet-open, body, sheet-foot (closes the body, opens the footer), actions, sheet-end. */}}
+{{define "sheet-open"}}<div class="sheet-wrap"><a class="sheet-backdrop" href="{{.Close}}" data-sheet-close tabindex="-1" aria-hidden="true"></a>
+<section class="sheet{{if .Wide}} wide{{end}}" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+<header class="sheet-head"><div><h2 id="sheet-title">{{.Title}}</h2>{{with .Desc}}<p>{{.}}</p>{{end}}</div><a class="icon-btn" href="{{.Close}}" data-sheet-close aria-label="Close panel">{{icon "x"}}</a></header>
+<div class="sheet-body">{{end}}
+{{define "sheet-foot"}}</div><footer class="sheet-foot">{{end}}
+{{define "sheet-end"}}</footer></section></div>{{end}}
+
+{{/* What the sheet area holds: a shell sheet (?sheet=name) or the "sheet" block of the page. */}}
+{{define "sheet-root-content"}}{{if .Sheet}}{{template "sheet-host" .}}{{else}}{{block "sheet" .}}{{end}}{{end}}{{end}}
+{{define "sheet-host"}}{{with .Sheet}}{{template "sheet-open" (dict "Title" .Title "Desc" .Desc "Wide" .Wide "Close" (urlClose $.URL))}}{{partial .Template .Data}}{{template "sheet-foot"}}{{template "sheet-end"}}{{end}}{{end}}
+
+{{/* Row menu (dot-dot-dot). dict: Label. Put <a> or <button> inside; class "dng" marks a dangerous item. */}}
+{{define "menu-open"}}<details class="menu"><summary aria-label="{{if .}}{{.}}{{else}}Row actions{{end}}">{{icon "more"}}</summary><div class="pop">{{end}}
+{{define "menu-close"}}</div></details>{{end}}
+
+{{/* Confirm dialog for a dangerous action. Load it with hx-get into #modal-root.
+     dict: ID, Title, Body (plain text), Confirm (text the user must type; empty = no typing),
+           Action (hx-post URL), Button (label), Danger (bool), Fields (map of hidden form values), Err */}}
+{{define "confirm-dialog"}}<dialog aria-labelledby="{{.ID}}-t"><div class="dlg"><h2 id="{{.ID}}-t">{{.Title}}</h2>{{template "confirm-form" .}}</div></dialog>{{end}}
+{{define "confirm-form"}}<form id="{{.ID}}-form" hx-post="{{.Action}}" hx-target="#{{.ID}}-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+{{range $k, $v := .Fields}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
+<p>{{.Body}}</p>
+{{if .Confirm}}<div class="field"><label for="{{.ID}}-c">Type <code>{{.Confirm}}</code> to confirm</label><input id="{{.ID}}-c" type="text" name="confirm" data-confirm="{{.Confirm}}" autocomplete="off" autofocus></div>{{end}}
+{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+<div class="dlg-actions"><button type="button" data-close{{if not .Confirm}} autofocus{{end}}>Cancel</button><button type="submit" class="{{if .Danger}}btn-danger{{else}}btn-primary{{end}}"{{if .Confirm}} data-confirm-btn disabled{{end}}>{{.Button}}</button></div></form>{{end}}
+
+{{/* Settings card with its own Save. dict: ID, Title, Desc, Action (hx-post URL), Target (default: the card itself).
+     scard-open, fields, scard-close (dict Note, Label). The Save button wakes up when a field changes. */}}
+{{define "scard-open"}}<form class="scard" id="{{.ID}}" data-card-form hx-post="{{.Action}}" hx-target="{{if .Target}}{{.Target}}{{else}}#{{.ID}}{{end}}" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<div class="scard-body"><div class="scard-head"><h3>{{.Title}}</h3>{{with .Desc}}<p>{{.}}</p>{{end}}</div><div class="scard-fields">{{end}}
+{{define "scard-close"}}</div></div><div class="scard-foot"><span class="scard-note">{{.Note}}</span><button type="submit" class="btn-primary" disabled>{{if .Label}}{{.Label}}{{else}}Save{{end}}</button></div></form>{{end}}
+
+{{/* Policy editor: see shared_policies.html (templates) and policy_editor.go (PolicyEditorData). */}}
+
+{{define "shortcuts-sheet"}}<div class="kb">
+<div class="mono-label">General</div>
+<dl class="kb-list">
+<dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Open the command menu</dd>
+<dt><kbd>?</kbd></dt><dd>Show this panel</dd>
+<dt><kbd>O</kbd> <kbd>C</kbd></dt><dd>Open the Connect panel</dd>
+<dt><kbd>/</kbd></dt><dd>Focus the search field of the page</dd>
+<dt><kbd>Esc</kbd></dt><dd>Close a panel, menu or dialog</dd>
+</dl>
+<div class="mono-label">Go to (press <kbd>G</kbd>, then a letter)</div>
+<dl class="kb-list">
+{{range .Mods}}<dt><kbd>G</kbd> <kbd>{{.Key}}</kbd></dt><dd>{{.Label}}</dd>
+{{end}}<dt><kbd>G</kbd> <kbd>P</kbd></dt><dd>All projects</dd>
+</dl>
+<div class="mono-label">Menus, lists and radio groups</div>
+<dl class="kb-list">
+<dt><kbd>&darr;</kbd> <kbd>&uarr;</kbd></dt><dd>Move between items (also <kbd>Home</kbd> and <kbd>End</kbd>)</dd>
+<dt><kbd>Esc</kbd></dt><dd>Close the menu and return to its button</dd>
+</dl>
+<div class="mono-label">SQL editor</div>
+<dl class="kb-list">
+<dt><kbd>Ctrl</kbd> <kbd>&crarr;</kbd></dt><dd>Run the query, or only the selection</dd>
+<dt><kbd>Ctrl</kbd> <kbd>S</kbd></dt><dd>Save the query</dd>
+<dt><kbd>Ctrl</kbd> <kbd>]</kbd> and <kbd>Ctrl</kbd> <kbd>[</kbd></dt><dd>Indent and outdent the lines</dd>
+<dt><kbd>Tab</kbd></dt><dd>Move focus out of the editor (indents while text is selected)</dd>
+</dl></div>{{end}}
+
+{{/* Command menu (Cmd/Ctrl+K). app.js fills the list from #cmdk-data. */}}
+{{define "cmdk-dialog"}}<div id="cmdk" class="cmdk" hidden>
+<div class="cmdk-backdrop" data-cmdk-close></div>
+<div class="cmdk-box" role="dialog" aria-modal="true" aria-label="Command menu">
+<div class="cmdk-input">{{icon "search" 18}}<input id="cmdk-q" type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-label="Search pages, projects and actions" placeholder="Type a command or search..." autocomplete="off" spellcheck="false"></div>
+<ul id="cmdk-list" role="listbox" aria-label="Results"></ul>
+<div class="cmdk-foot"><span><kbd>&uarr;</kbd> <kbd>&darr;</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div>
+</div></div>{{end}}

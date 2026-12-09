@@ -1,0 +1,27 @@
+{{define "title"}}Realtime Policies{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head-open" (dict "Title" "Realtime Policies" "Desc" "Row level security policies on realtime.messages decide who may use private channels.")}}
+<a class="btn btn-primary" href="{{urlSet $.URL "new" "1"}}" hx-get="{{urlSet $.URL "new" "1"}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "plus"}}Create policy</a>
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+{{if not .Exists}}{{template "empty-state" (dict "Icon" "policy" "Title" "realtime.messages does not exist yet" "Text" "Realtime creates this table when the project is registered. Start the project and reload.")}}
+{{else}}
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Table</th><th scope="col">Policies</th><th scope="col">RLS</th></tr></thead><tbody>
+<tr><td class="mono strong">realtime.messages</td><td>{{len .Policies}}</td><td>{{if .RLS}}{{template "badge" (dict "Kind" "ok" "Text" "RLS on")}}{{else}}{{template "badge" (dict "Kind" "warn" "Text" "RLS off")}}{{end}}</td></tr></tbody></table></div>
+{{if .Policies}}<div class="mono-label sect-label">Policies on realtime.messages</div>
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Command</th><th scope="col">Type</th><th scope="col">Roles</th><th scope="col">Condition</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{range .Policies}}<tr><td class="mono strong">{{.Name}}</td><td>{{template "badge" (dict "Text" .Command)}}</td><td>{{if .Permissive}}permissive{{else}}restrictive{{end}}</td><td class="mono">{{join .Roles ", "}}</td>
+<td class="mono" title="{{if .Using}}{{deref .Using}}{{end}}{{if .Check}} {{deref .Check}}{{end}}">{{if .Using}}{{cut (deref .Using) 60}}{{else if .Check}}{{cut (deref .Check) 60}}{{else}}--{{end}}</td>
+<td class="act"><button type="button" class="icon-btn" aria-label="Delete policy {{.Name}}" title="Delete policy" hx-get="/projects/{{$.Data.Ref}}/realtime/policies/_delete?name={{esc .Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}</button></td></tr>{{end}}</tbody></table></div>
+{{else}}{{template "empty-state" (dict "Icon" "policy" "Title" "No policies created yet" "Text" "Without a policy, private channels refuse every client except the service role." "Label" "Create policy" "Href" (urlSet $.URL "new" "1"))}}{{end}}
+{{end}}
+{{end}}{{end}}
+
+{{define "sheet"}}{{with .Data}}{{if .Open}}
+{{template "sheet-open" (dict "Title" "Create a policy on realtime.messages" "Desc" "Pick a template or write the condition yourself." "Wide" true "Close" (urlClose $.URL))}}
+{{template "rt-pe" .PolicyEditor}}
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Cancel</a>
+{{template "sheet-end"}}
+{{end}}{{end}}{{end}}
+
+{{define "rt-pe"}}<div id="rt-pe">{{with .Errors}}{{with index . "form"}}<div class="banner error" role="alert"><b>Could not save the policy.</b><span class="wrap-text">{{.}}</span></div>{{end}}{{end}}{{template "policy-editor" .}}</div>{{end}}

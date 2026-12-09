@@ -1,0 +1,63 @@
+{{define "title"}}Triggers{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head-open" (dict "Title" "Database Triggers" "Desc" "Run a function when rows change, or when the database schema changes.")}}
+{{if eq .Tab "data"}}<a class="btn btn-primary" href="{{urlSet $.URL "new" "1"}}" hx-get="{{urlSet $.URL "new" "1"}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "plus"}}New trigger</a>{{end}}
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+{{template "tabs" (dict "Cur" .Tab "Items" (list
+  (dict "Key" "data" "Label" (printf "Data (%d)" .Total) "Href" (printf "/projects/%s/database/triggers%s" .Ref (qs "schema" .Schema)))
+  (dict "Key" "event" "Label" (printf "Event (%d)" .EvtTotal) "Href" (printf "/projects/%s/database/triggers%s" .Ref (qs "schema" .Schema "tab" "event")))))}}
+<form class="toolbar" hx-get="/projects/{{.Ref}}/database/triggers" hx-trigger="change, input changed delay:250ms from:find input[type=search]" hx-target="#db-list" hx-push-url="true">
+<input type="hidden" name="tab" value="{{.Tab}}">
+{{if eq .Tab "data"}}{{template "db-schema-select" .}}{{end}}
+{{template "search-input" (dict "Name" "q" "Value" .Q "Placeholder" "Search for a trigger" "Label" "Search for a trigger" "Slash" true)}}
+{{if eq .Tab "data"}}<label class="pill-select"><span class="mono-label">table</span><select name="table" aria-label="Table"><option value="">All</option>{{$t := .Tbl}}{{range .Tables}}<option {{sel . $t}}>{{.}}</option>{{end}}</select></label>{{end}}
+</form>
+<div id="db-list">{{template "trg-list" .}}</div>
+{{end}}{{end}}
+
+{{define "frag-db-list"}}{{with .Data}}{{template "trg-list" .}}{{end}}{{end}}
+
+{{define "trg-list"}}{{if eq .Tab "event"}}
+{{if .Events}}<div class="tbl-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Event</th><th scope="col">Function</th><th scope="col">Commands</th><th scope="col">Owner</th><th scope="col">Enabled</th></tr></thead><tbody>
+{{range .Events}}<tr><td class="mono strong">{{.Name}}</td><td>{{template "badge" (dict "Text" .Event)}}</td><td class="mono">{{.Function}}</td><td class="mono" title="{{join .Tags ", "}}">{{if .Tags}}{{cut (join .Tags ", ") 40}}{{else}}<span class="null">all</span>{{end}}</td><td>{{.Owner}}</td><td>{{if .Enabled}}{{template "badge" (dict "Kind" "ok" "Text" "On")}}{{else}}{{template "badge" (dict "Text" "Off")}}{{end}}</td></tr>{{end}}</tbody></table>
+<div class="foot"><span>{{len .Events}} event triggers</span><span class="muted">Event triggers are read-only here. Create them with SQL.</span></div></div>
+{{else}}{{template "empty-state" (dict "Icon" "bolt" "Title" "No event triggers yet" "Text" "An event trigger runs when a DDL command such as CREATE TABLE finishes. Create one with SQL." "Label" "Open the SQL editor" "Href" (printf "/projects/%s/sql" .Ref))}}{{end}}
+{{else}}
+{{if .Items}}<div class="tbl-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Table</th><th scope="col">Function</th><th scope="col">Events</th><th scope="col">Orientation</th><th scope="col">Enabled</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{$d := .}}{{range .Items}}<tr><td class="mono strong">{{.Name}}</td><td class="mono">{{.Table}}</td><td class="mono">{{.Function}}</td>
+<td>{{$tm := .Timing}}{{range .Events}}{{template "badge" (dict "Text" (printf "%s %s" $tm .))}} {{end}}</td><td>{{.Orientation}}</td>
+<td>{{template "trg-switch" (dict "Ref" $d.Ref "Schema" .Schema "Table" .Table "Name" .Name "On" .Enabled)}}</td>
+<td class="act">{{template "menu-open" "Trigger actions"}}
+<a href="{{urlSet (printf "/projects/%s/database/triggers?schema=%s" $d.Ref $d.Schema) "edit" (printf "%s@%s" .Name .Table)}}" hx-get="{{urlSet (printf "/projects/%s/database/triggers?schema=%s" $d.Ref $d.Schema) "edit" (printf "%s@%s" .Name .Table)}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "edit"}}Edit trigger</a>
+<button type="button" class="dng" hx-get="/projects/{{$d.Ref}}/database/triggers/_delete{{qs "schema" .Schema "table" .Table "name" .Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete trigger...</button>
+{{template "menu-close"}}</td></tr>{{end}}</tbody></table>
+<div class="foot"><span>{{len .Items}} of {{.Total}} in schema {{.Schema}}</span></div></div>
+{{else}}{{if .Total}}{{template "empty-state" (dict "Icon" "search" "Title" "No triggers match" "Text" "Change the search or the table filter.")}}{{else}}{{template "empty-state" (dict "Icon" "bolt" "Title" (printf "No data triggers in schema %s" .Schema) "Text" "A trigger runs a function before or after rows are inserted, updated or deleted." "Label" "New trigger" "Href" (urlSet (printf "/projects/%s/database/triggers?schema=%s" .Ref .Schema) "new" "1"))}}{{end}}{{end}}
+{{end}}{{end}}
+
+{{define "trg-switch"}}<form class="tgl-form" id="trg-{{.Table}}-{{.Name}}" hx-post="/projects/{{.Ref}}/database/triggers/enable" hx-trigger="change" hx-target="this" hx-swap="outerHTML" hx-disabled-elt="find input">
+<input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="table" value="{{.Table}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="on" value="{{if .On}}0{{else}}1{{end}}">
+<input type="checkbox" class="tgl" role="switch" {{chk .On}} aria-label="Trigger {{.Name}} is {{if .On}}on{{else}}off{{end}}"></form>{{end}}
+
+{{define "sheet"}}{{with .Data}}{{if and .Open .Form}}
+{{template "sheet-open" (dict "Title" (or (and .Form.Edit "Edit trigger") "Create a trigger") "Desc" "A trigger runs a function when rows of a table change." "Close" (urlClose $.URL))}}
+{{template "trg-form" .}}
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Cancel</a><button type="submit" form="trg-form" class="btn-primary">{{if .Form.Edit}}Save trigger{{else}}Create trigger{{end}}</button>
+{{template "sheet-end"}}
+{{end}}{{end}}{{end}}
+
+{{define "trg-form"}}{{$f := .Form}}<form id="trg-form" hx-post="/projects/{{.Ref}}/database/triggers" hx-target="#trg-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="old" value="{{$f.Old}}">
+{{with $f.Err}}<div class="banner error" role="alert"><b>Could not save the trigger.</b><span class="wrap-text">{{.}}</span></div>{{end}}
+<div class="field"><label for="trg-name">Name</label><input id="trg-name" type="text" name="name" value="{{$f.Name}}" autocomplete="off" required autofocus><div class="hint">Name it after what it does, for example set_updated_at.</div></div>
+<div class="field"><label for="trg-table">Table</label><select id="trg-table" name="table" required {{if $f.Edit}}disabled{{end}}><option value="">Select a table...</option>{{$t := $f.Table}}{{range .Tables}}<option {{sel . $t}}>{{.}}</option>{{end}}</select>{{if $f.Edit}}<input type="hidden" name="table" value="{{$f.Table}}">{{end}}</div>
+<fieldset><legend>Events</legend>{{$ev := $f.Events}}
+<div class="check"><input id="trg-ev-i" type="checkbox" name="events" value="INSERT" {{chk (has $ev "INSERT")}}><label for="trg-ev-i">Insert</label></div>
+<div class="check"><input id="trg-ev-u" type="checkbox" name="events" value="UPDATE" {{chk (has $ev "UPDATE")}}><label for="trg-ev-u">Update</label></div>
+<div class="check"><input id="trg-ev-d" type="checkbox" name="events" value="DELETE" {{chk (has $ev "DELETE")}}><label for="trg-ev-d">Delete</label></div></fieldset>
+<div class="row"><div class="field"><label for="trg-timing">Trigger type</label><select id="trg-timing" name="timing"><option {{sel $f.Timing "BEFORE"}}>BEFORE</option><option {{sel $f.Timing "AFTER"}}>AFTER</option><option {{sel $f.Timing "INSTEAD OF"}}>INSTEAD OF</option></select></div>
+<div class="field"><label for="trg-orient">Orientation</label><select id="trg-orient" name="orientation"><option value="ROW" {{sel $f.Orientation "ROW"}}>Row</option><option value="STATEMENT" {{sel $f.Orientation "STATEMENT"}}>Statement</option></select></div></div>
+<div class="field"><label for="trg-fn">Function to trigger</label><select id="trg-fn" name="function" required><option value="">Select a function...</option>{{$fn := $f.Function}}{{range .Functions}}<option {{sel . $fn}}>{{.}}</option>{{end}}</select>
+<div class="hint">Only functions that return <code>trigger</code> are listed. Create one under <a href="/projects/{{.Ref}}/database/functions">Functions</a>.</div></div>
+</form>{{end}}

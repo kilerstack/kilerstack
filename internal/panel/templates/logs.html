@@ -1,0 +1,70 @@
+{{define "title"}}Logs{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head-open" (dict "Title" (printf "%s logs" .Label) "Desc" "Events of this service. Filter by time, severity and text. Times show in your local time.")}}
+<a class="btn" href="{{.DownloadHref}}" hx-boost="false">{{icon "download"}}Download</a>
+{{template "page-head-close"}}
+<div id="log-region">{{template "log-region" .}}</div>
+{{end}}{{end}}
+
+{{define "frag-log-region"}}{{with .Data}}{{template "log-region" .}}{{end}}{{end}}
+
+{{define "log-region"}}{{$d := .}}
+<div class="lg-bar" role="toolbar" aria-label="Log tools">
+<form class="lg-bar" hx-get="{{.Base}}" hx-target="#log-region" hx-push-url="true" hx-trigger="submit, input changed delay:400ms from:find input[type=search]">
+<input type="hidden" name="service" value="{{.Service}}"><input type="hidden" name="range" value="{{.Range}}">{{if .From}}<input type="hidden" name="from" value="{{.From}}">{{end}}{{if .To}}<input type="hidden" name="to" value="{{.To}}">{{end}}{{range .Level}}<input type="hidden" name="level" value="{{.}}">{{end}}{{if .Live}}<input type="hidden" name="live" value="1">{{end}}{{if not .Chart}}<input type="hidden" name="chart" value="0">{{end}}
+{{template "search-input" (dict "Name" "q" "Value" .Q "Placeholder" "Search events" "Label" "Search events" "Slash" true)}}</form>
+<a class="btn icon-only" href="{{.URL}}" hx-get="{{.URL}}" hx-target="#log-region" hx-push-url="false" aria-label="Refresh" title="Refresh">{{icon "refresh"}}</a>
+
+<details class="menu"><summary class="btn plain" aria-label="Time range: {{.RangeLabel}}">{{icon "clock"}}{{.RangeLabel}}</summary>
+<div class="pop range-pop"><div class="mono-label">Time range</div>
+<div class="presets">{{range .Ranges}}<a href="{{$d.URL "range" .Key "from" "" "to" "" "limit" ""}}" hx-get="{{$d.URL "range" .Key "from" "" "to" "" "limit" ""}}" hx-target="#log-region" hx-push-url="true" {{if eq $d.Range .Key}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
+<form hx-get="{{.Base}}" hx-target="#log-region" hx-push-url="true"><input type="hidden" name="service" value="{{.Service}}"><input type="hidden" name="q" value="{{.Q}}">{{range .Level}}<input type="hidden" name="level" value="{{.}}">{{end}}
+<div class="field"><label for="lg-free">Or type a range (30m, 2h, 7d)</label><input id="lg-free" type="text" name="range" value="{{.Free}}" placeholder="2h" pattern="[0-9]{1,4}(\.[0-9])?[smhd]" autocomplete="off"></div>
+<button type="submit" class="btn-sm">Apply</button></form>
+<form data-range-form hx-get="{{.Base}}" hx-target="#log-region" hx-push-url="true"><input type="hidden" name="service" value="{{.Service}}"><input type="hidden" name="q" value="{{.Q}}">{{range .Level}}<input type="hidden" name="level" value="{{.}}">{{end}}<input type="hidden" name="from" value=""><input type="hidden" name="to" value="">
+<div class="row"><div class="field"><label for="lg-from">From</label><input id="lg-from" type="datetime-local" data-from></div><div class="field"><label for="lg-to">To</label><input id="lg-to" type="datetime-local" data-to></div></div>
+<button type="submit" class="btn-sm">Apply custom range</button></form>
+</div></details>
+
+<details class="menu"><summary class="btn plain" aria-label="Severity filter">{{icon "filter"}}Severity{{if .Level}} ({{len .Level}}){{end}}</summary>
+<div class="pop range-pop"><div class="mono-label">Severity</div>
+<form hx-get="{{.Base}}" hx-target="#log-region" hx-push-url="true"><input type="hidden" name="service" value="{{.Service}}"><input type="hidden" name="range" value="{{.Range}}"><input type="hidden" name="q" value="{{.Q}}">{{if .From}}<input type="hidden" name="from" value="{{.From}}">{{end}}{{if .To}}<input type="hidden" name="to" value="{{.To}}">{{end}}
+<div class="sev-check">{{$lv := .Level}}
+<div class="check"><input id="sv-e" type="checkbox" name="level" value="error" {{chk (has $lv "error")}}><label for="sv-e">Error</label></div>
+<div class="check"><input id="sv-w" type="checkbox" name="level" value="warn" {{chk (has $lv "warn")}}><label for="sv-w">Warning</label></div>
+<div class="check"><input id="sv-i" type="checkbox" name="level" value="info" {{chk (has $lv "info")}}><label for="sv-i">Info and log</label></div>
+<div class="check"><input id="sv-d" type="checkbox" name="level" value="debug" {{chk (has $lv "debug")}}><label for="sv-d">Debug</label></div></div>
+<div class="lg-bar"><a class="btn-sm" href="{{$d.URL "level" "" "limit" ""}}" hx-get="{{$d.URL "level" "" "limit" ""}}" hx-target="#log-region" hx-push-url="true">Clear</a><button type="submit" class="btn-sm btn-primary">Apply</button></div></form>
+</div></details>
+
+<a class="btn" href="{{if .Chart}}{{.URL "chart" "0"}}{{else}}{{.URL "chart" ""}}{{end}}" hx-get="{{if .Chart}}{{.URL "chart" "0"}}{{else}}{{.URL "chart" ""}}{{end}}" hx-target="#log-region" hx-push-url="true" aria-pressed="{{if .Chart}}true{{else}}false{{end}}">{{icon "eye"}}Chart</a>
+{{template "toolbar-fill"}}
+<a class="btn{{if .Live}} btn-primary{{end}}" href="{{if .Live}}{{.URL "live" ""}}{{else}}{{.URL "live" "1"}}{{end}}" hx-get="{{if .Live}}{{.URL "live" ""}}{{else}}{{.URL "live" "1"}}{{end}}" hx-target="#log-region" hx-push-url="true" aria-pressed="{{if .Live}}true{{else}}false{{end}}">{{icon "play"}}{{if .Live}}Live{{else}}Follow{{end}}</a>
+</div>
+{{template "banner" .Err}}
+{{if not .Err}}
+<div id="log-live"{{if .Live}} hx-get="{{.LiveURL}}" hx-trigger="every 5s" data-poll hx-target="#log-region" hx-swap="innerHTML"{{end}}>
+{{if .Chart}}<div class="lg-chart"><svg viewBox="0 0 480 72" preserveAspectRatio="none" role="img" aria-label="Log volume over time. Red bars hold errors, yellow bars warnings.">
+{{range .Bars}}<g><title>{{.Title}}</title><rect class="bar-ok" x="{{.X}}" y="{{.YOther}}" width="{{.W}}" height="{{.HOther}}"/><rect class="bar-warn" x="{{.X}}" y="{{.YWarn}}" width="{{.W}}" height="{{.HWarn}}"/><rect class="bar-err" x="{{.X}}" y="{{.YErr}}" width="{{.W}}" height="{{.HErr}}"/></g>{{end}}</svg>
+<div class="lg-axis"><time datetime="{{.AxisFrom}}" data-local>{{.AxisFrom}}</time><time datetime="{{.AxisTo}}" data-local>{{.AxisTo}}</time></div></div>{{end}}
+{{if .Entries}}<div class="lg-list" role="group" aria-label="Log events of {{.Label}}">
+{{range .Entries}}<a class="lg-row" href="{{$d.URL "edit" .ID}}" hx-get="{{$d.URL "edit" .ID}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true" {{if and $d.Sel (eq $d.Sel.ID .ID)}}aria-selected="true"{{end}}>
+<time class="t" datetime="{{.Time}}" data-local>{{.Time}}</time><span><span class="lv-badge {{.Level}}">{{.Level}}</span></span><span class="m" title="{{cut .Msg 400}}">{{cut .Msg 300}}</span></a>{{end}}</div>
+<div class="lg-foot"><span role="status">Showing {{len .Entries}} of {{num .Total}} {{plural .Total "result" "results"}}</span>
+{{if gt .Total (len .Entries)}}<a class="btn" href="{{.URL "limit" .LimitMore}}" hx-get="{{.URL "limit" .LimitMore}}" hx-target="#log-region" hx-push-url="true">Load older</a>{{end}}
+{{if .Truncated}}<span>Only the newest lines of this range are loaded. Narrow the time range to see older ones.</span>{{end}}</div>
+{{else}}{{template "empty-state" (dict "Icon" "logs" "Title" "No results found" "Text" "Try another search, or widen the time range and the severity filter.")}}{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "sheet"}}{{with .Data}}{{if .Sel}}
+{{template "sheet-open" (dict "Title" "Log entry" "Desc" (printf "%s, level %s" .Label .Sel.Level) "Wide" true "Close" .URL)}}
+<div class="tabs-mini"><a href="{{.URL "edit" .Sel.ID}}" hx-get="{{.URL "edit" .Sel.ID}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true" {{if ne .SelTab "raw"}}aria-current="page"{{end}}>Details</a><a href="{{.URL "edit" .Sel.ID "lt" "raw"}}" hx-get="{{.URL "edit" .Sel.ID "lt" "raw"}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true" {{if eq .SelTab "raw"}}aria-current="page"{{end}}>Raw</a></div>
+{{if eq .SelTab "raw"}}<pre class="block json" id="log-raw">{{.Sel.Raw}}</pre>{{template "copy" "#log-raw"}}
+{{else}}<dl class="fields"><dt>id</dt><dd class="mono">{{.Sel.ID}}</dd><dt>timestamp</dt><dd class="mono"><time datetime="{{.Sel.Time}}" data-local>{{.Sel.Time}}</time></dd><dt>level</dt><dd><span class="lv-badge {{.Sel.Level}}">{{.Sel.Level}}</span></dd><dt>service</dt><dd>{{.Label}}</dd></dl>
+<div class="mono-label">event_message</div><pre class="block json" id="log-msg">{{.Sel.Msg}}</pre>
+{{if .SelJSON}}<div class="mono-label">metadata</div><pre class="block json" id="log-json">{{.SelJSON}}</pre>{{end}}{{end}}
+{{template "sheet-foot"}}<a class="btn" href="{{.URL}}" data-sheet-close>Close</a>
+{{template "sheet-end"}}
+{{end}}{{end}}{{end}}

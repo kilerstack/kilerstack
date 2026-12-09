@@ -1,0 +1,60 @@
+/* Settings pages (project and instance). Tokens only. */
+.spage { max-width: 860px; }
+.spage.wide { max-width: 1040px; }
+.ssec h2 { font-size: 16px; margin: 28px 0 10px; }
+.ssec:first-child h2 { margin-top: 4px; }
+.spage .scard, .scard.static { max-width: none; }
+.scard.static { padding: 0; }
+.ssec .tbl-wrap + p { margin-top: 10px; }
+.scard.static.danger { border-color: var(--danger); }
+.scard.wide { max-width: none; }
+.scard-p { padding: 0 20px 14px; margin: 0; font-size: 13px; }
+.scard .srow, .scard.static .srow { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px; align-items: start; padding: 16px 20px; border-top: 1px solid var(--border); }
+.scard-fields .srow { padding: 14px 0; }
+.scard-fields .srow:first-child { border-top: 0; padding-top: 0; }
+.scard.static .srow:first-child { border-top: 0; }
+.sl h3, .sl label, .sl .lbl { display: block; font-weight: 500; margin: 0 0 2px; }
+.sl p { color: var(--text-muted); font-size: 13px; margin: 0; }
+.sr-in { min-width: 0; }
+.sr-in input[type=text], .sr-in input[type=number], .sr-in select { width: 100%; }
+.sr-in .copyrow { margin-bottom: 0; }
+.sr-in .copyrow input { flex: 1; min-width: 0; }
+.sr-in input[readonly] { background: var(--surface-2); color: var(--text-muted); }
+.srow .sr-in .btn, .srow .sr-in button { white-space: nowrap; }
+.suffix { display: flex; align-items: center; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); }
+.suffix input { border: 0 !important; background: transparent !important; flex: 1; min-width: 0; }
+.suffix span { padding: 0 10px; color: var(--text-muted); font-size: 13px; }
+.checklist { display: grid; gap: 6px; max-height: 240px; overflow-y: auto; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); }
+.checklist .check { margin: 0; }
+.kv.svers { padding: 16px 20px; grid-template-columns: 180px minmax(0, 1fr); }
+.kcard { padding: 16px 20px; }
+.kcard p { color: var(--text-muted); margin: 0 0 10px; }
+.kmeta { margin-top: 10px; display: flex; gap: 8px; align-items: center; }
+.kmeta .mono-label { display: inline; }
+.working { display: none; }
+.htmx-request .working { display: inline; }
+.htmx-request .idle { display: none; }
+
+/* infrastructure */
+.res-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.res { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.res-v { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.res-s { font-size: 12.5px; color: var(--text-muted); }
+meter { width: 100%; height: 8px; appearance: none; -webkit-appearance: none; border: 0; background: transparent; }
+meter::-webkit-meter-bar { height: 8px; border: 0; border-radius: 4px; background: var(--surface-3); }
+meter::-webkit-meter-optimum-value, meter::-webkit-meter-suboptimum-value { background: var(--accent); border-radius: 4px; }
+meter::-webkit-meter-even-less-good-value { background: var(--danger); border-radius: 4px; }
+meter::-moz-meter-bar { background: var(--accent); border-radius: 4px; }
+meter:-moz-meter-sub-optimum::-moz-meter-bar { background: var(--accent); }
+meter:-moz-meter-sub-sub-optimum::-moz-meter-bar { background: var(--danger); }
+
+/* keyboard shortcuts card on Settings > Instance */
+.kb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; max-width: 900px; margin-bottom: 8px; }
+.kb-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+.kb-card .kb-list { margin-top: 8px; }
+
+@media (max-width: 760px) {
+  .scard .srow, .scard.static .srow { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .res-grid { grid-template-columns: minmax(0, 1fr); }
+  .kv.svers { grid-template-columns: minmax(0, 1fr); }
+}

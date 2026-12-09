@@ -1,0 +1,36 @@
+{{define "title"}}Enumerated Types{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head-open" (dict "Title" "Enumerated Types" "Desc" "Custom types with a fixed list of values.")}}
+<a class="btn btn-primary" href="{{urlSet $.URL "new" "1"}}" hx-get="{{urlSet $.URL "new" "1"}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "plus"}}Create type</a>
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+<form class="toolbar" hx-get="/projects/{{.Ref}}/database/types" hx-trigger="change, input changed delay:250ms from:find input[type=search]" hx-target="#db-list" hx-push-url="true">
+{{template "db-schema-select" .}}
+{{template "search-input" (dict "Name" "q" "Value" .Q "Placeholder" "Search for a type" "Label" "Search for a type" "Slash" true)}}
+</form>
+<div id="db-list">{{template "type-list" .}}</div>
+{{end}}{{end}}
+
+{{define "frag-db-list"}}{{with .Data}}{{template "type-list" .}}{{end}}{{end}}
+
+{{define "type-list"}}{{if .Items}}
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Schema</th><th scope="col">Values</th><th scope="col">Description</th></tr></thead><tbody>
+{{$d := .}}{{range .Items}}<tr><td class="mono strong">{{.Name}}</td><td class="mono">{{$d.Schema}}</td><td class="wrap">{{range .Values}}{{template "badge" (dict "Text" .)}} {{end}}</td><td>{{if .Comment}}{{cut .Comment 60}}{{else}}<span class="null">--</span>{{end}}</td></tr>{{end}}</tbody></table>
+<div class="foot"><span>{{len .Items}} of {{.Total}} in schema {{.Schema}}</span></div></div>
+{{else}}{{if .Total}}{{template "empty-state" (dict "Icon" "search" "Title" "No types match" "Text" "Change the search.")}}{{else}}{{template "empty-state" (dict "Icon" "list" "Title" "No enumerated types created yet" "Text" "Create a type when a column may hold only a few known values." "Label" "Create type" "Href" (urlSet (printf "/projects/%s/database/types?schema=%s" .Ref .Schema) "new" "1"))}}{{end}}{{end}}{{end}}
+
+{{define "sheet"}}{{with .Data}}{{if .Open}}
+{{template "sheet-open" (dict "Title" "Create an enumerated type" "Desc" "A type with a fixed list of values." "Close" (urlClose $.URL))}}
+{{template "type-form" .}}
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Cancel</a><button type="submit" form="type-form" class="btn-primary">Create type</button>
+{{template "sheet-end"}}
+{{end}}{{end}}{{end}}
+
+{{define "type-form"}}<form id="type-form" hx-post="/projects/{{.Ref}}/database/types" hx-target="#type-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="schema" value="{{.Schema}}">
+{{with .Err}}<div class="banner error" role="alert"><b>Could not create the type.</b><span class="wrap-text">{{.}}</span></div>{{end}}
+<div class="field"><label for="ty-name">Name</label><input id="ty-name" type="text" name="name" value="{{.Name}}" autocomplete="off" required autofocus></div>
+<div class="field"><label for="ty-desc">Description (optional)</label><input id="ty-desc" type="text" name="description" value="{{.Desc}}" autocomplete="off"></div>
+<div class="field"><label for="ty-values">Values (one per line)</label><textarea id="ty-values" name="values" rows="8" class="code" spellcheck="false" placeholder="draft&#10;published&#10;archived">{{.ValuesText}}</textarea></div>
+<div class="banner warn"><b>Values are permanent.</b>After you create the type you cannot delete or reorder its values.</div>
+</form>{{end}}

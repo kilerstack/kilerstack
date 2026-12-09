@@ -1,0 +1,33 @@
+{{define "title"}}Realtime Settings{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "Realtime Settings" "Desc" "Limits and access rules of the Realtime service for this project.")}}
+{{template "banner" $.Banner}}
+<div class="set-stack">
+{{template "rt-card-service" .}}
+{{template "rt-card-access" .}}
+{{template "rt-card-limits" .}}
+</div>
+{{end}}{{end}}
+
+{{define "rt-card-service"}}<section class="card-sec"><div class="cs-head"><h2>Service</h2><p>One Realtime container serves every project of this instance.</p></div>
+<div class="cs-body"><dl class="kv"><dt>State</dt><dd>{{if .Running}}{{template "status" "running"}}{{else}}{{template "status" "stopped"}}{{end}}</dd><dt>This project</dt><dd>{{if .Registered}}registered as a tenant{{else}}not registered{{end}}</dd>
+<dt>Image</dt><dd class="mono small">{{.Image}}</dd>{{if .Memory}}<dt>Memory</dt><dd>{{.Memory}}</dd>{{end}}<dt>Tenants</dt><dd>{{.Tenants}}</dd></dl>
+{{if .Slots}}<div class="mono-label">Replication slots</div><div class="tbl-wrap"><table><thead><tr><th scope="col">Slot</th><th scope="col">State</th><th scope="col">WAL status</th><th scope="col" class="num">Retained</th></tr></thead><tbody>
+{{range .Slots}}<tr><td class="mono">{{.Name}}</td><td>{{if .Active}}{{template "badge" (dict "Kind" "ok" "Text" "active")}}{{else}}{{template "badge" (dict "Kind" "warn" "Text" "inactive")}}{{end}}</td><td>{{.WalStatus}}</td><td class="num">{{bytes (mul .RetainedKB 1024)}}</td></tr>{{end}}</tbody></table></div>{{end}}</div></section>{{end}}
+
+{{define "rt-card-access"}}<div id="rt-access">{{template "scard-open" (dict "ID" "rt-access-form" "Title" "Channel access" "Desc" "Who may join channels." "Action" (printf "/projects/%s/realtime/settings" .Ref) "Target" "#rt-access")}}
+<input type="hidden" name="_card" value="access">
+{{with .Err}}{{if eq $.Card "access"}}<div class="banner error" role="alert"><b>Could not save.</b><span class="wrap-text">{{.}}</span></div>{{end}}{{end}}
+<div class="check"><input id="rt-public" type="checkbox" name="public_access" value="1" {{chk (not .S.PrivateOnly)}}><label for="rt-public">Allow public access to channels</label></div>
+<div class="hint">When this is off, every channel is private and needs a policy on <a href="/projects/{{.Ref}}/realtime/policies">realtime.messages</a>.</div>
+<div class="check"><input id="rt-presence" type="checkbox" name="presence" value="1" {{chk .S.PresenceEnabled}}><label for="rt-presence">Enable presence</label></div>
+{{template "scard-close" (dict "Note" "Applies to new connections at once.")}}</div>{{end}}
+
+{{define "rt-card-limits"}}<div id="rt-limits">{{template "scard-open" (dict "ID" "rt-limits-form" "Title" "Limits" "Desc" "Leave a field empty to use the default." "Action" (printf "/projects/%s/realtime/settings" .Ref) "Target" "#rt-limits")}}
+<input type="hidden" name="_card" value="limits">
+{{with .Err}}{{if eq $.Card "limits"}}<div class="banner error" role="alert"><b>Could not save.</b><span class="wrap-text">{{.}}</span></div>{{end}}{{end}}
+<div class="field"><label for="rt-mcu">Max concurrent clients</label><input id="rt-mcu" type="number" min="1" max="100000" name="max_concurrent_users" value="{{if index .Over "max_concurrent_users"}}{{.S.MaxConcurrentUsers}}{{end}}" placeholder="{{.Defaults.MaxConcurrentUsers}}"><div class="hint">Default {{.Defaults.MaxConcurrentUsers}}. Current {{.S.MaxConcurrentUsers}}.</div></div>
+<div class="field"><label for="rt-mev">Max events per second</label><input id="rt-mev" type="number" min="1" max="100000" name="max_events_per_second" value="{{if index .Over "max_events_per_second"}}{{.S.MaxEventsPerSecond}}{{end}}" placeholder="{{.Defaults.MaxEventsPerSecond}}"><div class="hint">Default {{.Defaults.MaxEventsPerSecond}}. Current {{.S.MaxEventsPerSecond}}.</div></div>
+<div class="field"><label for="rt-mjs">Max joins per second</label><input id="rt-mjs" type="number" min="1" max="100000" name="max_joins_per_second" value="{{if index .Over "max_joins_per_second"}}{{.S.MaxJoinsPerSecond}}{{end}}" placeholder="{{.Defaults.MaxJoinsPerSecond}}"><div class="hint">Default {{.Defaults.MaxJoinsPerSecond}}. Current {{.S.MaxJoinsPerSecond}}.</div></div>
+<div class="field"><label for="rt-mch">Max channels per client</label><input id="rt-mch" type="number" min="1" max="10000" name="max_channels_per_client" value="{{if index .Over "max_channels_per_client"}}{{.S.MaxChannelsPerClient}}{{end}}" placeholder="{{.Defaults.MaxChannelsPerClient}}"><div class="hint">Default {{.Defaults.MaxChannelsPerClient}}. Current {{.S.MaxChannelsPerClient}}.</div></div>
+{{template "scard-close" (dict "Note" "Limits are kept across restarts.")}}</div>{{end}}

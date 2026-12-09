@@ -1,0 +1,106 @@
+/* Storage module. Colors come from the tokens in app.css only. */
+.st-split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 20px; align-items: start; }
+.st-buckets { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; position: sticky; top: 0; max-height: calc(100vh - 160px); overflow-y: auto; }
+.st-buckets .search-input { display: flex; margin-bottom: 8px; }
+.st-buckets .search-input input { width: 100%; min-width: 0; }
+.st-buckets ul { list-style: none; margin: 0; padding: 0; }
+.st-buckets a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius); color: var(--text-muted); }
+.st-buckets a:hover { background: var(--surface-3); color: var(--text); text-decoration: none; }
+.st-buckets a[aria-current="page"] { background: var(--surface-3); color: var(--text); font-weight: 500; }
+.st-buckets .st-bname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-pane { min-width: 0; }
+.st-hint { margin-top: 12px; }
+
+.st-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.st-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.st-title h2 { margin: 0; font-size: 16px; }
+.st-bar { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.st-crumbs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--text-muted); font-family: var(--mono); font-size: 12.5px; }
+.st-crumbs a { color: var(--text); }
+.st-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.st-tools .search-input { flex: 1 1 200px; max-width: 320px; display: flex; }
+.st-tools .search-input input { width: 100%; min-width: 0; }
+.st-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); overflow: hidden; }
+.st-seg .icon-btn { border-radius: 0; height: 28px; }
+.st-seg .icon-btn[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
+.st-bulk { display: flex; align-items: center; gap: 10px; padding: 8px 12px; margin-bottom: 10px; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: var(--radius); }
+.st-bulk[hidden] { display: none; }
+.st-files.over .dropzone { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.st-files.over { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 8px; }
+
+.st-table .st-c1 { width: 36px; padding-right: 0; }
+.st-table input[type=checkbox], .st-card input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); }
+.st-name { display: inline-flex; align-items: center; gap: 8px; color: var(--text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.st-name .ic { color: var(--text-muted); }
+.st-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.st-card { position: relative; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: visible; }
+.st-card .st-check { position: absolute; left: 8px; top: 8px; z-index: 2; }
+.st-thumb { display: grid; place-items: center; height: 110px; background: var(--surface-2); border-radius: 8px 8px 0 0; color: var(--text-muted); overflow: hidden; }
+.st-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.st-thumb:hover { text-decoration: none; background: var(--surface-3); }
+.st-cap { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; border-top: 1px solid var(--border); }
+.st-fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+
+.st-preview { display: flex; flex-direction: column; gap: 18px; }
+.st-media { display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; min-height: 160px; }
+.st-media img, .st-media video { max-width: 100%; max-height: 52vh; display: block; }
+.st-media audio { width: 100%; }
+.st-text { max-height: 52vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-meta { grid-template-columns: 110px 1fr; }
+
+/* bucket dialog */
+.st-dlg { padding: 0; }
+.st-dlg h2 { padding: 18px 20px 0; }
+#bucket-form { margin: 0; }
+#bucket-form > .field { padding: 12px 20px 4px; }
+.st-lblrow { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 4px; }
+.st-lblrow label { font-weight: 500; }
+.st-opt { display: flex; gap: 12px; align-items: flex-start; padding: 14px 20px; border-top: 1px solid var(--border); }
+.st-opt label:not(.st-switch) { font-weight: 500; display: block; }
+.st-opt .hint { margin: 2px 0 0; color: var(--text-muted); font-size: 12.5px; }
+.st-sub { padding: 0 20px 14px; }
+.st-sub > label { display: block; font-weight: 500; margin-bottom: 4px; }
+.st-sub input[type=text] { width: 100%; }
+.st-sub .hint { color: var(--text-muted); font-size: 12.5px; margin: 6px 0 0; }
+.st-inline { display: flex; gap: 8px; }
+.st-inline input { flex: 1; }
+.st-inline select { width: 90px; }
+#bucket-form .dlg-actions { padding: 14px 20px; margin: 0; border-top: 1px solid var(--border); }
+.st-switch { position: relative; display: inline-block; flex: none; width: 36px; height: 20px; margin-top: 2px; }
+.st-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.st-knob { position: absolute; inset: 0; border-radius: 999px; background: var(--surface-3); border: 1px solid var(--border-strong); transition: background-color 120ms; }
+.st-knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-muted); transition: transform 120ms, background-color 120ms; }
+.st-switch input:checked + .st-knob { background: var(--accent); border-color: var(--accent); }
+.st-switch input:checked + .st-knob::after { transform: translateX(16px); background: var(--accent-contrast); }
+.st-switch input:focus-visible + .st-knob { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-list { list-style: none; margin: 0 0 12px; padding: 0; max-height: 180px; overflow: auto; font-family: var(--mono); font-size: 12.5px; }
+.st-list li { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
+
+/* policies */
+.st-h { margin: 24px 0 4px; font-size: 15px; }
+.st-pcard { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; margin: 12px 0; max-width: 960px; }
+.st-pcard > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.st-pcard h3 { display: flex; align-items: center; gap: 8px; }
+.st-plist { list-style: none; margin: 0; padding: 0; }
+.st-plist li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.st-plist li:last-child { border-bottom: 0; }
+.st-pmain { min-width: 0; }
+.st-expr { display: flex; gap: 10px; align-items: baseline; margin-top: 6px; }
+.st-expr code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-none { padding: 14px 16px; margin: 0; }
+.st-tpls { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.st-tpls li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.st-tpls p { margin: 2px 0 0; }
+.st-gap { margin-top: 22px; margin-bottom: 8px; }
+
+@media (max-width: 800px) {
+  .st-split { grid-template-columns: 1fr; }
+  .st-buckets { position: static; max-height: 220px; }
+  .st-meta { grid-template-columns: 1fr; }
+}
+.st-headact { display: flex; gap: 8px; align-items: center; }
+.st-tools > label[for="st-sort"] { font-size: 12.5px; }
+@media (max-width: 800px) {
+  .st-files .tbl-wrap.visible { overflow-x: auto; }
+  .st-tools .search-input { max-width: none; }
+}

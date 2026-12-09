@@ -1,0 +1,93 @@
+{{define "layout"}}<!doctype html>
+<html lang="en"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="{{.CSRF}}">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"historyCacheSize":0}'>
+<title>{{template "title" .}} - kilerstack</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v={{.Ver}}">
+{{range .Shell.Styles}}<link rel="stylesheet" href="/static/{{.}}?v={{$.Ver}}">
+{{end}}<script src="/static/theme.js?v={{.Ver}}"></script>
+<script src="/static/htmx.min.js?v={{.Ver}}" defer></script>
+<script src="/static/app.js?v={{.Ver}}" defer></script>
+<script src="/static/a11y.js?v={{.Ver}}" defer></script>
+{{range .Shell.Scripts}}<script src="/static/{{.}}?v={{$.Ver}}" defer></script>
+{{end}}</head>
+<body hx-boost="true" hx-target="#main">
+<a class="skip" href="#main" hx-boost="false">Skip to content</a>
+<div class="app">
+{{template "topbar-el" (dict "V" . "OOB" false)}}
+<div class="frame">
+{{template "rail-el" (dict "V" . "OOB" false)}}
+{{template "sidebar-el" (dict "V" . "OOB" false)}}
+<main id="main" tabindex="-1">{{template "main" .}}</main>
+</div>
+</div>
+{{template "sheet-el" (dict "V" . "OOB" false)}}
+{{template "cmdk-el" (dict "V" . "OOB" false)}}
+{{template "cmdk-dialog"}}
+<div id="toast" data-flash="{{.Flash}}"></div>
+<div id="modal-root"></div>
+<div id="live" class="sr" aria-live="polite"></div>
+</body>
+</html>{{end}}
+
+{{/* A boosted navigation (menu click) swaps main and refreshes the parts of the shell that depend on the page. */}}
+{{define "boost"}}<title>{{template "title" .}} - kilerstack</title>
+{{template "main" .}}
+{{template "topbar-el" (dict "V" . "OOB" true)}}
+{{template "rail-el" (dict "V" . "OOB" true)}}
+{{template "sidebar-el" (dict "V" . "OOB" true)}}
+{{template "sheet-el" (dict "V" . "OOB" true)}}
+{{template "cmdk-el" (dict "V" . "OOB" true)}}{{end}}
+
+{{define "topbar-el"}}{{$oob := .OOB}}{{with .V}}<header id="topbar" class="topbar"{{if $oob}} hx-swap-oob="true"{{end}}>
+<a class="brand" href="/" aria-label="kilerstack, home">{{icon "brand" 20}}<span>kilerstack</span></a>
+<span class="sep" aria-hidden="true">/</span>
+{{template "proj-switcher" .}}
+<span class="env env-{{.Shell.EnvKind}}" title="Instance environment">{{.Shell.Env}}</span>
+{{if .Shell.Proj}}<span class="pstatus ps-{{.Shell.Status}}" title="Project status">{{template "status" .Shell.Status}}</span>{{end}}
+{{if .Shell.ShowConn}}<a class="btn btn-connect" href="{{urlSet .URL "sheet" "connect"}}" data-sheet-open="connect">{{icon "plug"}}<span>Connect</span></a>{{end}}
+<div class="spacer"></div>
+<button type="button" class="searchbtn" data-cmdk-open aria-label="Open command menu" aria-keyshortcuts="Control+K Meta+K">{{icon "search"}}<span class="st">Search...</span><kbd class="kbd-mod">Ctrl K</kbd></button>
+<details class="menu avatar-menu"><summary class="avatar" aria-label="Account menu"><span aria-hidden="true">{{.Shell.Admin}}</span></summary>
+<div class="pop" role="menu">
+<div class="pop-head"><div class="mono-label">Signed in</div><div>admin</div></div>
+<div class="pop-sec"><div class="mono-label">Theme</div>
+<div class="seg" role="radiogroup" aria-label="Theme">
+<button type="button" role="radio" aria-checked="false" data-theme-set="system">{{icon "monitor"}}System</button>
+<button type="button" role="radio" aria-checked="false" data-theme-set="dark">{{icon "moon"}}Dark</button>
+<button type="button" role="radio" aria-checked="false" data-theme-set="light">{{icon "sun"}}Light</button></div></div>
+<hr>
+<button type="button" role="menuitem" data-sheet-open="shortcuts">{{icon "keyboard"}}Keyboard shortcuts <kbd>?</kbd></button>
+<form method="post" action="/logout" hx-boost="false"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit" role="menuitem">{{icon "logout"}}Sign out</button></form>
+</div></details>
+</header>{{end}}{{end}}
+
+{{define "proj-switcher"}}{{$sec := .Section}}{{$cur := ""}}{{with .Shell.Proj}}{{$cur = .Ref}}{{end}}
+<details class="switcher">
+<summary aria-label="Switch project">{{with .Shell.Proj}}<span class="dot dot-{{$.Shell.Status}}" aria-hidden="true"></span><span class="sw-name">{{.Name}}</span>{{else}}<span class="sw-name">All projects</span>{{end}}{{icon "updown"}}</summary>
+<div class="pop" id="proj-pop">
+<input type="search" placeholder="Find project..." aria-label="Find project" data-filter="#proj-pop a.pi" autocomplete="off">
+<div class="mono-label pop-label">Projects</div>
+{{range .Projects}}<a class="pi" href="/projects/{{.Ref}}{{if $sec}}/{{$sec}}{{end}}" aria-current="{{if eq .Ref $cur}}true{{else}}false{{end}}"><span>{{.Name}}</span><span class="muted">{{template "status" .Status}}</span></a>{{else}}<div class="pop-empty muted">No projects yet.</div>{{end}}
+<hr>
+<a href="/projects">{{icon "grid"}}All projects</a>
+<a href="/projects?new=1">{{icon "plus"}}New project</a>
+</div>
+</details>{{end}}
+
+{{define "rail-el"}}{{$oob := .OOB}}{{with .V}}<nav id="rail" class="rail" aria-label="Modules"{{if not .Shell.HasRail}} hidden{{end}}{{if $oob}} hx-swap-oob="true"{{end}}>
+{{range .Shell.Rail}}{{if .Divider}}<span class="rail-sep" aria-hidden="true"></span>{{end}}<a class="rail-item" href="{{.Href}}" aria-label="{{.Label}}" data-tip="{{.Label}}"{{if .Key}} data-key="{{.Key}}"{{end}}{{if .Active}} aria-current="page"{{end}}>{{.Icon}}</a>
+{{end}}</nav>{{end}}{{end}}
+
+{{define "sidebar-el"}}{{$oob := .OOB}}{{with .V}}<aside id="sidebar" class="ctxbar" aria-label="{{with .Shell.Mod}}{{.Label}}{{else}}Section{{end}} menu"{{if not (and .Shell.HasRail .Shell.Mod)}} hidden{{else if not .Shell.Mod.HasItems}} hidden{{end}}{{if $oob}} hx-swap-oob="true"{{end}}>{{block "sidebar-body" .}}{{template "sidebar-groups" .}}{{end}}</aside>{{end}}{{end}}
+
+{{define "sidebar-groups"}}{{with .Shell.Mod}}<div class="ctx-head">{{.Label}}</div>
+{{range .Groups}}<div class="ctx-group">{{if .Title}}<div class="mono-label">{{.Title}}</div>{{end}}
+<ul>{{range .Items}}<li><a href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}><span>{{.Label}}</span>{{with .Badge}}<span class="badge badge-accent">{{.}}</span>{{end}}</a></li>{{end}}</ul></div>{{end}}{{end}}{{end}}
+
+{{define "sheet-el"}}{{$oob := .OOB}}{{with .V}}<div id="sheet-root"{{if $oob}} hx-swap-oob="true"{{end}}>{{template "sheet-root-content" .}}</div>{{end}}{{end}}
+{{define "cmdk-el"}}{{$oob := .OOB}}{{with .V}}<div id="cmdk-data" hidden data-cmds="{{.Shell.CmdJSON}}"{{if $oob}} hx-swap-oob="true"{{end}}></div>{{end}}{{end}}

@@ -1,0 +1,42 @@
+{{define "title"}}Policies{{end}}
+{{define "main"}}{{with .Data}}{{template "auth-css"}}
+{{template "page-head" (dict "Title" "Policies" "Desc" "Manage Row Level Security policies for your tables.")}}
+{{template "banner" $.Banner}}
+<div class="pol-page">
+<div class="banner autorls" role="note"><div class="ar-ic">{{icon "info" 18}}</div><div class="ar-text"><b>Automatically enable Row Level Security (RLS) on new tables</b>
+<span>Protect future tables by enabling RLS whenever a table is created in the public schema.{{if .AutoRLS}} The trigger is active.{{end}}</span></div>
+{{if .AutoRLS}}<form hx-post="/projects/{{.Ref}}/policies/auto-rls" hx-swap="none"><input type="hidden" name="enabled" value="false"><button type="submit" class="btn-sm">Remove trigger</button></form>
+{{else}}<form hx-post="/projects/{{.Ref}}/policies/auto-rls" hx-swap="none"><input type="hidden" name="enabled" value="true"><button type="submit" class="btn-sm">Set up trigger</button></form>{{end}}</div>
+<form id="pol-filter" class="toolbar" role="search" hx-get="/projects/{{.Ref}}/auth/policies" hx-target="#pol-list" hx-swap="innerHTML" hx-push-url="true" hx-trigger="input changed delay:250ms, change, search">
+<label class="schemasel"><span class="muted">schema</span><select name="schema" aria-label="Schema">{{$s := .Schema}}{{range .Schemas}}<option value="{{.}}" {{sel . $s}}>{{.}}</option>{{end}}</select></label>
+<label class="search-input">{{icon "search"}}<span class="sr">Filter tables and policies</span><input type="search" name="q" value="{{.Q}}" placeholder="Filter tables and policies" autocomplete="off" data-slash></label>
+</form>
+<div id="pol-list">{{template "pol-list" $}}</div>
+</div>
+{{end}}{{end}}
+
+{{define "frag-pol-list"}}{{template "banner" .Banner}}{{template "pol-list" .}}{{end}}
+
+{{define "pol-list"}}{{with .Data}}{{$d := .}}
+{{if not .Tables}}{{template "empty-state" (dict "Icon" "policy" "Title" (printf "No tables in schema %s" .Schema) "Text" "Create a table in the Table Editor, then come back to protect it with policies.")}}{{end}}
+{{range .Tables}}{{$t := .}}<section class="poltable" aria-label="Policies of {{.Name}}">
+<header class="pt-head"><div class="pt-name"><span class="pt-ic">{{icon "table" 16}}</span><span class="mono">{{.Name}}</span>{{if .RLS}}{{template "badge" (dict "Kind" "ok" "Text" "RLS on")}}{{else}}{{template "badge" (dict "Kind" "warn" "Text" "RLS off")}}{{end}}</div>
+<div class="pt-actions">
+{{if .RLS}}<button type="button" class="btn-sm" hx-get="/projects/{{$d.Ref}}/policies/_rls?schema={{esc $d.Schema}}&table={{esc .Name}}" hx-target="#modal-root" hx-swap="innerHTML">Disable RLS</button>
+{{else}}<form hx-post="/projects/{{$d.Ref}}/policies/rls" hx-swap="none"><input type="hidden" name="schema" value="{{$d.Schema}}"><input type="hidden" name="table" value="{{.Name}}"><input type="hidden" name="enabled" value="true"><button type="submit" class="btn-sm">Enable RLS</button></form>{{end}}
+<a class="btn btn-sm" href="{{urlSet (urlSet $.URL "new" $t.Name) "schema" $d.Schema}}" hx-get="{{urlSet (urlSet $.URL "new" $t.Name) "schema" $d.Schema}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">Create policy</a></div></header>
+{{if .Policies}}<table><thead><tr><th scope="col">Name</th><th scope="col">Command</th><th scope="col">Applied to</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{range .Policies}}{{$p := .}}<tr><td class="wrap">{{.Name}}{{if eq .Behavior "restrictive"}} {{template "badge" (dict "Kind" "warn" "Text" "Restrictive")}}{{end}}</td><td><span class="cmd cmd-{{lower .Command}}">{{.Command}}</span></td>
+<td>{{range .Roles}}<code class="role">{{.}}</code> {{end}}</td>
+<td class="act">{{template "menu-open" "Policy actions"}}<a href="{{urlSet (urlSet $.URL "edit" (printf "%s~%s" $t.Name $p.Name)) "schema" $d.Schema}}" hx-get="{{urlSet (urlSet $.URL "edit" (printf "%s~%s" $t.Name $p.Name)) "schema" $d.Schema}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "edit"}}Edit policy</a>
+<button type="button" class="dng" hx-get="/projects/{{$d.Ref}}/policies/_delete?schema={{esc $d.Schema}}&table={{esc $t.Name}}&name={{esc $p.Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete policy</button>{{template "menu-close"}}</td></tr>{{end}}
+</tbody></table>
+{{else}}<div class="pt-empty">No policies created yet.{{if .RLS}} With RLS on and no policy, the anon and authenticated roles see no rows.{{end}}</div>{{end}}
+</section>{{end}}
+{{end}}{{end}}
+
+{{define "sheet"}}{{with .Data}}{{if .PE}}
+{{template "sheet-open" (dict "Title" (printf "%s" (or (and .Edit "Edit Row Level Security policy") "Create a new Row Level Security policy")) "Desc" (printf "%s.%s" .Schema .PE.Table) "Wide" true "Close" (urlClose $.URL))}}
+{{if .Missing}}<div class="banner error" role="alert"><b>That policy no longer exists.</b></div>{{end}}
+{{template "policy-editor" .PE}}
+{{template "sheet-foot"}}{{template "sheet-end"}}{{end}}{{end}}{{end}}

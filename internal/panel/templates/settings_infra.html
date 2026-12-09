@@ -1,0 +1,35 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "Infrastructure" "Desc" "Containers, memory and disk of this instance. One server, no compute tiers.")}}
+{{template "banner" $.Banner}}
+<div class="spage wide">
+<div id="infra-body" hx-get="/projects/{{.Ref}}/settings/infrastructure/_body" hx-trigger="load, every 10s" data-poll hx-target="this" hx-swap="outerHTML">{{template "skeleton" 5}}</div>
+<section class="ssec"><h2>Service versions</h2>
+<div class="scard static wide"><dl class="kv svers">
+<dt>Instance</dt><dd class="mono">{{.Instance}}</dd>
+<dt>Postgres</dt><dd class="mono">{{index .Images "postgres"}}</dd>
+<dt>Auth (GoTrue)</dt><dd class="mono">{{index .Images "gotrue"}}</dd>
+<dt>REST (PostgREST)</dt><dd class="mono">{{index .Images "postgrest"}}</dd>
+<dt>Edge runtime</dt><dd class="mono">{{index .Images "edge_runtime"}}</dd>
+</dl></div></section>
+</div>
+{{end}}{{end}}
+
+{{define "infra-body"}}<div id="infra-body" hx-get="/projects/{{.Ref}}/settings/infrastructure/_body" hx-trigger="every 10s" data-poll hx-target="this" hx-swap="outerHTML">
+{{if not .OK}}<div class="banner warn" role="status"><b>{{.Err}}</b></div>{{else}}
+<section class="ssec"><h2>Resources</h2>
+<div class="res-grid">
+<div class="res"><span class="mono-label">CPU</span><span class="res-v">{{.CPU}}%</span><meter min="0" max="100" value="{{.CPU}}" aria-label="Database CPU">{{.CPU}}%</meter><span class="res-s">Postgres container</span></div>
+<div class="res"><span class="mono-label">Memory</span><span class="res-v">{{.RAM}}%</span><meter min="0" max="100" value="{{.RAM}}" aria-label="Database memory">{{.RAM}}%</meter><span class="res-s">{{mem .Mem}} of {{mem .MemLimit}}</span></div>
+<div class="res"><span class="mono-label">Disk</span><span class="res-v">{{.Disk}}%</span><meter min="0" max="100" value="{{.Disk}}" low="70" high="85" optimum="10" aria-label="Disk">{{.Disk}}%</meter><span class="res-s">{{bytes .DiskUsed}} of {{bytes .DiskTotal}}</span></div>
+<div class="res"><span class="mono-label">Connections</span><span class="res-v">{{.Conns}}<span class="muted"> / {{.MaxConns}}</span></span><meter min="0" max="100" value="{{.ConnPct}}" low="70" high="85" optimum="10" aria-label="Connections">{{.ConnPct}}%</meter><span class="res-s">Postgres max_connections</span></div>
+<div class="res"><span class="mono-label">Databases</span><span class="res-v">{{bytes .DBBytes}}</span><span class="res-s">all project databases</span></div>
+<div class="res"><span class="mono-label">WAL</span><span class="res-v">{{bytes .WAL}}</span><span class="res-s">write-ahead log on disk</span></div>
+</div></section>
+<section class="ssec"><h2>Containers</h2>
+<div class="tbl-wrap visible"><table><thead><tr><th scope="col">Service</th><th scope="col">Container</th><th scope="col">State</th><th scope="col" class="num">CPU</th><th scope="col" class="num">Memory</th></tr></thead><tbody>
+{{range .Ctrs}}<tr><td>{{.Service}}{{if .Shared}} <span class="badge">shared</span>{{end}}</td><td class="mono">{{.Name}}</td><td>{{template "status" .State}}</td><td class="num">{{if eq .State "running"}}{{printf "%.1f" .CPU}}%{{else}}--{{end}}</td><td class="num">{{if eq .State "running"}}{{mem .Mem}}{{else}}--{{end}}</td></tr>{{else}}<tr><td colspan="5" class="muted">No containers found.</td></tr>{{end}}
+</tbody></table></div>
+<p class="muted">Postgres, Realtime and Edge Functions run once for all projects. Auth and REST run per project.</p></section>
+{{end}}
+</div>{{end}}

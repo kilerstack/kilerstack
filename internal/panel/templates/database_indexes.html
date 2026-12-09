@@ -1,0 +1,47 @@
+{{define "title"}}Indexes{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head-open" (dict "Title" "Database Indexes" "Desc" "Indexes speed up reads on a table. Each one slows down writes a little.")}}
+<a class="btn btn-primary" href="{{urlSet $.URL "new" "1"}}" hx-get="{{urlSet $.URL "new" "1"}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "plus"}}Create index</a>
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+<form class="toolbar" hx-get="/projects/{{.Ref}}/database/indexes" hx-trigger="change, input changed delay:250ms from:find input[type=search]" hx-target="#db-list" hx-push-url="true">
+{{template "db-schema-select" .}}
+{{template "search-input" (dict "Name" "q" "Value" .Q "Placeholder" "Search for an index" "Label" "Search for an index" "Slash" true)}}
+</form>
+<div id="db-list">{{template "idx-list" .}}</div>
+{{end}}{{end}}
+
+{{define "frag-db-list"}}{{with .Data}}{{template "idx-list" .}}{{end}}{{end}}
+
+{{define "idx-list"}}{{if .Items}}
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Table</th><th scope="col">Columns</th><th scope="col">Name</th><th scope="col">Type</th><th scope="col" class="num">Size</th><th scope="col" class="num">Scans</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{$d := .}}{{range .Items}}<tr><td class="mono">{{.Table}}</td><td class="mono" title="{{join .Columns ", "}}">{{cut (join .Columns ", ") 36}}</td><td class="mono strong">{{.Name}}{{if .Primary}} {{template "badge" (dict "Kind" "accent" "Text" "primary")}}{{else if .Unique}} {{template "badge" (dict "Text" "unique")}}{{end}}</td><td>{{.Method}}</td><td class="num">{{bytes .SizeBytes}}</td><td class="num">{{num .Scans}}</td>
+<td class="act"><a class="btn-sm" href="{{urlSet (printf "/projects/%s/database/indexes?schema=%s" $d.Ref $d.Schema) "edit" .Name}}" hx-get="{{urlSet (printf "/projects/%s/database/indexes?schema=%s" $d.Ref $d.Schema) "edit" .Name}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">View definition</a>
+{{if .Constraint}}<span class="muted small" title="This index belongs to a constraint">constraint</span>{{else}}<button type="button" class="icon-btn" aria-label="Delete index {{.Name}}" title="Delete index" hx-get="/projects/{{$d.Ref}}/database/indexes/_delete{{qs "schema" $d.Schema "name" .Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}</button>{{end}}</td></tr>{{end}}</tbody></table>
+<div class="foot"><span>{{len .Items}} of {{.Total}} in schema {{.Schema}}</span></div></div>
+{{else}}{{if .Total}}{{template "empty-state" (dict "Icon" "search" "Title" "No indexes match" "Text" "Change the search.")}}{{else}}{{template "empty-state" (dict "Icon" "list" "Title" (printf "No indexes in schema %s" .Schema) "Text" "Primary keys create indexes for you. Add more for columns that you filter or join on.")}}{{end}}{{end}}{{end}}
+
+{{define "sheet"}}{{with .Data}}{{if .View}}
+{{template "sheet-open" (dict "Title" (printf "Index %s" .View.Name) "Desc" (printf "On %s.%s" .View.Schema .View.Table) "Wide" true "Close" (urlClose $.URL))}}
+<div class="mono-label">Definition</div><pre class="block" id="idx-def">{{.View.Definition}}</pre>{{template "copy" "#idx-def"}}
+<dl class="kv"><dt>Type</dt><dd>{{.View.Method}}</dd><dt>Size</dt><dd>{{bytes .View.SizeBytes}}</dd><dt>Scans</dt><dd>{{num .View.Scans}} since the statistics were reset</dd></dl>
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Cancel</a>
+{{template "sheet-end"}}
+{{else if .New}}
+{{template "sheet-open" (dict "Title" "Create an index" "Desc" "Index the columns that queries filter or sort on." "Close" (urlClose $.URL))}}
+{{template "idx-form" .}}
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Cancel</a><button type="submit" form="idx-form" class="btn-primary">Create index</button>
+{{template "sheet-end"}}
+{{end}}{{end}}{{end}}
+
+{{define "idx-form"}}<form id="idx-form" hx-post="/projects/{{.Ref}}/database/indexes" hx-target="#idx-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="schema" value="{{.Schema}}">
+{{with .Err}}<div class="banner error" role="alert"><b>Could not create the index.</b><span class="wrap-text">{{.}}</span></div>{{end}}
+<div class="field"><label for="idx-table">Table</label><select id="idx-table" name="table" hx-get="/projects/{{.Ref}}/database/indexes?schema={{.Schema}}&amp;new=1" hx-trigger="change" hx-target="#sheet-root" hx-swap="innerHTML" hx-include="this" hx-push-url="true"><option value="">Select a table...</option>{{$t := .Table}}{{range .Tables}}<option {{sel . $t}}>{{.}}</option>{{end}}</select></div>
+{{if .Table}}<fieldset><legend>Columns</legend>{{$p := .Picked}}{{range $i, $c := .TableCols}}<div class="check"><input id="idx-c{{$i}}" type="checkbox" name="columns" value="{{$c}}" {{chk (has $p $c)}}><label for="idx-c{{$i}}" class="mono">{{$c}}</label></div>{{end}}
+<div class="hint">The order you check them in is not kept: columns are used in table order. Use SQL for a different order.</div></fieldset>
+<div class="row"><div class="field"><label for="idx-method">Index type</label><select id="idx-method" name="method">{{$m := .Method}}{{range list "btree" "hash" "gin" "gist" "brin"}}<option {{sel . $m}}>{{.}}</option>{{end}}</select></div>
+<div class="field"><label for="idx-name">Name (optional)</label><input id="idx-name" type="text" name="name" value="{{.Name}}" autocomplete="off" placeholder="table_column_idx"></div></div>
+<div class="check"><input id="idx-uq" type="checkbox" name="unique" value="1" {{chk .Unique}}><label for="idx-uq">Unique</label></div>
+{{else}}<div class="hint">Pick a table to see its columns.</div>{{end}}
+</form>{{end}}

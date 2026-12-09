@@ -1,0 +1,50 @@
+{{define "title"}}Query Performance{{end}}
+{{define "main"}}{{with .Data}}{{$d := .}}
+{{template "page-head-open" (dict "Title" "Query Performance" "Desc" "The statements that cost the most time, from pg_stat_statements.")}}
+{{if .Loaded}}<button type="button" class="btn-danger" hx-get="{{.Base}}/_reset" hx-target="#modal-root" hx-swap="innerHTML">Reset report</button>{{end}}
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+{{if not .Installed}}
+{{if .Available}}{{template "empty-state" (dict "Icon" "pulse" "Title" "pg_stat_statements is not enabled" "Text" "Turn the extension on to record how often each statement runs and how long it takes. It adds a small cost to every query.")}}
+<div class="empty-actions"><form hx-post="{{.Base}}/enable" hx-disabled-elt="find button"><button type="submit" class="btn-primary">Enable pg_stat_statements</button></form></div>
+{{else}}{{template "empty-state" (dict "Icon" "alert" "Title" "pg_stat_statements is not available" "Text" "This Postgres image does not ship the extension, so no statement statistics exist.")}}{{end}}
+{{else if not .Loaded}}
+<div class="banner warn"><b>The extension is installed, but its library is not loaded.</b>Postgres must load <code>pg_stat_statements</code> at start. Add it to <code>shared_preload_libraries</code> and restart the Postgres container:
+<pre class="block">alter system set shared_preload_libraries = 'pg_stat_statements';
+-- then restart the container gb-&lt;instance&gt;-db</pre>
+{{if .Message}}<span class="wrap-text muted">Postgres said: {{.Message}}</span>{{end}}</div>
+{{else}}
+<div class="qp-sum">
+<div><b>{{.Sum.Slow}}</b><span>Slow queries (mean over 100 ms)</span></div>
+<div><b>{{if ge .Sum.CacheHit 0.0}}{{printf "%.2f" .Sum.CacheHit}}%{{else}}--{{end}}</b><span>Cache hit rate</span></div>
+<div><b>{{printf "%.1f" .Sum.RowsPerCall}}</b><span>Average rows per call</span></div>
+<div><b>{{.Sum.Statements}}</b><span>Statements recorded</span></div>
+</div>
+<form class="toolbar" hx-get="{{.Base}}" hx-trigger="change, input changed delay:300ms from:find input[type=search]" hx-target="#main" hx-push-url="true">
+<input type="hidden" name="order" value="{{.Order}}">
+{{template "search-input" (dict "Name" "q" "Value" .Q "Placeholder" "Filter by query" "Label" "Filter by query" "Slash" true)}}
+<label class="pill-select"><span class="mono-label">role</span><select name="role" aria-label="Role"><option value="">All</option>{{$r := .Role}}{{range .Roles}}<option {{sel . $r}}>{{.}}</option>{{end}}</select></label>
+{{template "toolbar-fill"}}
+<a class="btn" href="{{.Base}}{{qs "order" .Order "q" .Q "role" .Role}}">{{icon "refresh"}}Refresh</a>
+</form>
+<div class="adv-split{{if .Sel}} has-detail{{end}}">
+<div>
+{{if .Rows}}<div class="tbl-wrap"><table><thead><tr><th scope="col">Query</th>
+<th scope="col" class="num">{{template "qp-sort" (dict "D" . "Key" "total" "Label" "Time consumed")}}</th><th scope="col" class="num">{{template "qp-sort" (dict "D" . "Key" "calls" "Label" "Calls")}}</th><th scope="col" class="num">{{template "qp-sort" (dict "D" . "Key" "mean" "Label" "Mean")}}</th><th scope="col" class="num">{{template "qp-sort" (dict "D" . "Key" "max" "Label" "Max")}}</th><th scope="col" class="num">Min</th><th scope="col" class="num">{{template "qp-sort" (dict "D" . "Key" "rows" "Label" "Rows")}}</th><th scope="col">Role</th></tr></thead><tbody>
+{{range .Rows}}<tr class="adv-row cell-link" tabindex="0" {{if and $d.Sel (eq $d.Sel.QueryID .QueryID)}}aria-selected="true"{{end}} hx-get="{{$d.Base}}{{qs "order" $d.Order "q" $d.Q "role" $d.Role "id" .QueryID}}" hx-target="#main" hx-push-url="true">
+<td class="qp-query" title="{{cut .Query 300}}">{{cut .Query 60}}</td>
+<td class="num">{{.Pct}}% · {{printf "%.1f" .TotalMS}} ms <progress max="100" value="{{.Pct}}" aria-label="Share of total time">{{.Pct}}%</progress></td>
+<td class="num">{{num .Calls}}</td><td class="num">{{printf "%.2f" .MeanMS}} ms</td><td class="num">{{printf "%.2f" .MaxMS}} ms</td><td class="num">{{printf "%.2f" .MinMS}} ms</td><td class="num">{{num .Rows}}</td><td>{{.Role}}</td></tr>{{end}}</tbody></table>
+<div class="foot"><span>{{len .Rows}} statements</span><span class="muted">Statements are normalized: values show as $1, $2.</span></div></div>
+{{else}}{{template "empty-state" (dict "Icon" "search" "Title" "No statements match" "Text" "Change the filter, or run some queries first.")}}{{end}}
+</div>
+{{with .Sel}}<aside class="adv-detail" aria-label="Statement details"><header><h2>Query details</h2>
+<a class="icon-btn" href="{{$d.Base}}{{qs "order" $d.Order "q" $d.Q "role" $d.Role}}" hx-get="{{$d.Base}}{{qs "order" $d.Order "q" $d.Q "role" $d.Role}}" hx-target="#main" hx-push-url="true" aria-label="Close details">{{icon "x"}}</a></header>
+<div class="ad-sec"><h3>Query</h3><pre class="block" id="qp-sql">{{.Query}}</pre>{{template "copy" "#qp-sql"}}</div>
+<div class="ad-sec"><h3>Metadata</h3><dl class="fields"><dt>role</dt><dd>{{.Role}}</dd><dt>calls</dt><dd>{{num .Calls}}</dd><dt>total time</dt><dd>{{printf "%.2f" .TotalMS}} ms ({{.Pct}}% of all)</dd><dt>mean time</dt><dd>{{printf "%.3f" .MeanMS}} ms</dd><dt>min / max</dt><dd>{{printf "%.3f" .MinMS}} / {{printf "%.3f" .MaxMS}} ms</dd><dt>rows</dt><dd>{{num .Rows}}</dd><dt>cache hit rate</dt><dd>{{if ge .CacheHit 0.0}}{{printf "%.2f" .CacheHit}}%{{else}}--{{end}}</dd></dl></div>
+</aside>{{end}}
+</div>
+{{end}}
+{{end}}{{end}}
+
+{{define "qp-sort"}}{{$d := .D}}<a class="sort-link" href="{{$d.Base}}{{qs "order" .Key "q" $d.Q "role" $d.Role}}" {{if eq $d.Order .Key}}aria-current="true"{{end}}>{{.Label}}{{if eq $d.Order .Key}} {{icon "chevron-down" 12}}{{end}}</a>{{end}}

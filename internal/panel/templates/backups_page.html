@@ -1,0 +1,40 @@
+{{define "title"}}Backups{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head-open" (dict "Title" "Database Backups" "Desc" "Dump files of this project database. Back up now, download, or restore into a new project.")}}
+{{if eq .Tab "scheduled"}}<button class="btn-primary" type="button" hx-post="/projects/{{.Ref}}/database/backups" hx-target="#backup-list" hx-swap="outerHTML" hx-disabled-elt="this">Back up now</button>{{end}}
+{{template "page-head-close"}}
+{{template "tabs" (dict "Cur" .Tab "Items" (list
+  (dict "Key" "scheduled" "Label" "Scheduled backups" "Href" (printf "/projects/%s/database/backups" .Ref))
+  (dict "Key" "restore" "Label" "Restore to a new project" "Href" (printf "/projects/%s/database/backups?tab=restore" .Ref))))}}
+{{template "banner" $.Banner}}
+<div id="restore-steps"></div>
+{{template "backup-list" (dict "D" .)}}
+{{end}}{{end}}
+
+{{define "backup-list"}}{{$d := .D}}<div id="backup-list" {{if $d.Running}}{{if not $d.Running.Done}}hx-get="/projects/{{$d.Ref}}/database/backups/_list{{qs "tab" $d.Tab}}" hx-trigger="every 2s" data-poll hx-target="this" hx-swap="outerHTML"{{end}}{{end}}>
+{{template "banner" .Banner}}
+{{with $d.Running}}{{if .Err}}<div class="banner error" role="alert"><b>The backup failed.</b><pre class="block">{{tail .Err 10}}</pre><div class="acts"><button type="button" hx-post="/projects/{{$d.Ref}}/database/backups" hx-target="#backup-list" hx-swap="outerHTML">Retry</button></div></div>{{end}}{{end}}
+{{if eq $d.Tab "restore"}}<div class="banner"><b>Restoring creates a NEW project.</b>The backup is loaded into a fresh database with its own keys. This project is not changed. Users sign in again and apps get the new URL and keys.</div>{{end}}
+{{if or $d.Backups $d.Running}}
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Created</th><th scope="col">Kind</th><th scope="col" class="num">DB size</th><th scope="col" class="num">Files</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{with $d.Running}}{{if not .Done}}<tr><td>{{template "status" "running"}} in progress...</td><td>manual</td><td class="num">--</td><td class="num">--</td><td></td></tr>{{end}}{{end}}
+{{range $d.Backups}}<tr><td>{{ts .CreatedAt}}</td><td>{{.Kind}}</td><td class="num">{{bytes .Size}}</td><td class="num">{{if .StorageSize}}{{bytes .StorageSize}}{{else}}--{{end}}</td>
+<td class="act">{{if eq $d.Tab "restore"}}<button type="button" class="btn-sm" hx-get="/projects/{{$d.Ref}}/database/backups/{{.ID}}/_restore" hx-target="#modal-root" hx-swap="innerHTML">Restore to new project...</button>
+{{else}}<a class="btn-sm" href="/projects/{{$d.Ref}}/database/backups/{{.ID}}/download" hx-boost="false">{{icon "download" 14}}Download</a>
+{{template "menu-open" "Backup actions"}}<a href="/projects/{{$d.Ref}}/database/backups/{{.ID}}/download" hx-boost="false">{{icon "download"}}Download database</a>{{if .StorageSize}}<a href="/projects/{{$d.Ref}}/database/backups/{{.ID}}/download?part=storage" hx-boost="false">{{icon "download"}}Download files</a>{{end}}<button type="button" hx-get="/projects/{{$d.Ref}}/database/backups/{{.ID}}/_restore" hx-target="#modal-root" hx-swap="innerHTML">{{icon "refresh"}}Restore to new project...</button>{{template "menu-close"}}{{end}}</td></tr>{{end}}</tbody></table>
+<div class="foot"><span>Kept: {{$d.KeepDays}} daily + 4 weekly.</span><span>Off-server copy: <span class="badge warn">not configured</span></span></div></div>
+{{else}}{{template "empty-state" (dict "Icon" "database" "Title" "No backups yet" "Text" "kilerstack backs up every project at night. Use Back up now to make the first one.")}}{{end}}
+</div>{{end}}
+
+{{define "restore-dialog"}}<dialog aria-labelledby="rs-title"><div class="dlg"><h2 id="rs-title">Restore backup {{ts .B.CreatedAt}}?</h2>
+<p>This creates a NEW project from the backup. The current project "{{.Ref}}" is not changed.</p>
+<ul><li>new project: DB {{bytes .B.Size}}{{if .B.StorageSize}}, {{bytes .B.StorageSize}} files{{end}}</li><li>it gets its own keys</li></ul><p>Users must sign in again. Change the URL and key in your app.</p>
+{{template "restore-form" .}}</div></dialog>{{end}}
+{{define "restore-form"}}<form id="restore-form" hx-post="/projects/{{.Ref}}/database/backups/{{.B.ID}}/restore" hx-target="#restore-steps" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<div class="field"><label for="rs-name">New project name</label><input id="rs-name" type="text" name="name" value="{{.Name}}" autocomplete="off" required>{{with .Err}}<div class="err">{{.}}</div>{{end}}</div>
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-primary">Restore to new project</button></div></form>{{end}}
+
+{{define "restore-steps"}}<div id="restore-steps" {{if not .Done}}hx-get="/projects/{{.Ref}}/database/backups/_restore-status" hx-trigger="every 2s" data-poll hx-target="this" hx-swap="outerHTML"{{end}}>
+<div class="banner {{if .Err}}error{{end}}" role="{{if .Err}}alert{{else}}status{{end}}"><b>{{if .Err}}Restoring into "{{.Title}}" failed.{{else if .Done}}Restored into project "{{.Title}}".{{else}}Restoring into new project "{{.Title}}"{{end}}</b>{{template "steps" .}}
+{{if .Err}}<pre class="block">{{tail .Err 10}}</pre><div class="acts"><a href="/projects">Open the project list</a></div>{{else if .Done}}<div class="acts"><a class="btn" href="/projects/{{index .Out "ref"}}">Open project</a></div>{{end}}</div></div>{{end}}
+{{define "restore-steps-empty"}}<div id="restore-steps"></div>{{end}}

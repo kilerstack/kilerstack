@@ -1,0 +1,87 @@
+{{define "title"}}{{.Data.P.Name}}{{end}}
+{{define "main"}}{{with .Data}}
+<div class="home">
+<div class="home-top">
+<div class="home-left">
+<h1 class="home-title">{{.P.Name}}</h1>
+<div class="home-url">
+<code id="api-url" class="url">{{.URL}}</code>
+<details class="menu copy-menu"><summary aria-label="Copy menu" class="copy-btn"><span>Copy</span>{{icon "chevron-down" 14}}</summary>
+<div class="pop" role="menu">
+<button type="button" role="menuitem" data-gbcopy="{{.URL}}"><span class="mi-text"><span class="mi-title">Project URL</span><span class="mi-val">{{.URL}}</span></span>{{icon "copy" 14}}</button>
+<button type="button" role="menuitem" data-gbcopy-url="/projects/{{.P.Ref}}/_key/anon?raw=1"><span class="mi-text"><span class="mi-title">anon key</span><span class="mi-val">eyJh&hellip; (public)</span></span>{{icon "copy" 14}}</button>
+<button type="button" role="menuitem" data-gbcopy="{{.Direct}}"><span class="mi-text"><span class="mi-title">Direct connection string</span><span class="mi-val">{{.Direct}}</span></span>{{icon "copy" 14}}</button>
+<button type="button" role="menuitem" data-gbcopy="{{.Env}}"><span class="mi-text"><span class="mi-title">.env snippet</span><span class="mi-val">SUPABASE_URL, SUPABASE_ANON_KEY</span></span>{{icon "copy" 14}}</button>
+<hr>
+<a role="menuitem" class="mi-link" href="{{urlSet $.URL "sheet" "connect"}}" data-sheet-open="connect">{{icon "plug"}}Get connected</a>
+</div></details>
+</div>
+{{template "banner" $.Banner}}
+<div id="home-cards" class="cards" hx-get="/projects/{{.P.Ref}}/_home/cards" hx-trigger="load, every 30s" data-poll hx-target="this" hx-swap="outerHTML">
+{{range seq 6}}<div class="hcard skel-card" aria-hidden="true"><div class="hc-icon"></div><div class="hc-body"><span class="sk-bar short"></span><span class="sk-bar"></span></div></div>{{end}}
+</div>
+</div>
+<div class="home-right">
+<div class="infra-map" id="home-infra-box"><div id="home-infra" hx-get="/projects/{{.P.Ref}}/_home/infra" hx-trigger="load, every 15s" data-poll hx-target="this" hx-swap="outerHTML">{{template "skeleton" 4}}</div></div>
+</div>
+</div>
+<div id="home-services" class="svc-wrap" hx-get="/projects/{{.P.Ref}}/_home/services?minutes={{.Minutes}}" hx-trigger="load, every 30s" data-poll hx-target="this" hx-swap="outerHTML">
+<div class="svc-head"><div class="svc-sum"><span class="sk-bar short"></span></div></div>
+<div class="svc-row">{{range seq 3}}<div class="svc-card idle" aria-hidden="true"><span class="sk-bar short"></span><span class="sk-bar"></span></div>{{end}}</div>
+</div>
+</div>
+{{end}}{{end}}
+
+{{define "home-cards"}}<div id="home-cards" class="cards" hx-get="/projects/{{.Ref}}/_home/cards" hx-trigger="every 30s" data-poll hx-target="this" hx-swap="outerHTML">
+{{range .Cards}}{{if .Href}}<a class="hcard tone-{{.Tone}}" href="{{.Href}}">{{else}}<div class="hcard tone-{{.Tone}}">{{end}}
+<div class="hc-icon">{{icon .Icon 22}}</div>
+<div class="hc-body"><span class="mono-label">{{.Label}}</span><span class="hc-value">{{.Value}}</span>{{with .Sub}}<span class="hc-sub">{{.}}</span>{{end}}</div>
+{{if .Href}}</a>{{else}}</div>{{end}}{{end}}
+</div>{{end}}
+
+{{define "home-infra"}}<div id="home-infra" hx-get="/projects/{{.Ref}}/_home/infra" hx-trigger="every 15s" data-poll hx-target="this" hx-swap="outerHTML">
+{{if not .OK}}<div class="banner warn" role="status"><b>{{.Err}}</b></div>
+{{else}}
+<div class="infra-card">
+<div class="ic-head"><div class="ic-icon">{{icon "database" 20}}</div>
+<div><div class="ic-title">Primary database</div><div class="ic-sub">Postgres in Docker</div><div class="ic-sub mono">{{.DBName}}</div></div>
+<span class="ic-state">{{template "status" .DBState}}</span></div>
+<div class="ic-stats" role="list">
+<span role="listitem">CPU <b>{{.CPU}}%</b></span><span role="listitem">Disk <b>{{.Disk}}%</b></span><span role="listitem">RAM <b>{{.RAM}}%</b></span><span role="listitem"><b>{{.Conns}}/{{.MaxConns}}</b> conns</span>
+</div>
+</div>
+<ul class="ic-list">
+{{range .Ctrs}}<li><span class="ic-svc">{{template "status" .State}}<span class="name">{{.Service}}</span>{{if .Shared}}<span class="badge">shared</span>{{end}}</span><span class="muted">{{mem .Mem}}</span></li>{{end}}
+</ul>
+<div class="ic-foot"><span>Disk {{bytes .DiskUsed}} of {{bytes .DiskTotal}} used</span><a href="/projects/{{.Ref}}/settings/infrastructure">Infrastructure</a></div>
+{{end}}
+</div>{{end}}
+
+{{define "home-services"}}<div id="home-services" class="svc-wrap" hx-get="/projects/{{.Ref}}/_home/services?minutes={{.Minutes}}" hx-trigger="every 30s" data-poll hx-target="this" hx-swap="outerHTML">
+<div class="svc-head">
+<div class="svc-sum"><span class="num">{{num .Total}}</span> <span class="muted">Total requests</span><span class="num sp">{{.SuccessRate}}</span> <span class="muted">Success rate</span></div>
+<label class="sr" for="svc-range">Time range</label>
+<select id="svc-range" name="minutes" hx-get="/projects/{{.Ref}}/_home/services" hx-target="#home-services" hx-swap="outerHTML" hx-trigger="change">
+<option value="15" {{if eq .Minutes 15}}selected{{end}}>Last 15 minutes</option>
+<option value="30" {{if eq .Minutes 30}}selected{{end}}>Last 30 minutes</option>
+<option value="60" {{if eq .Minutes 60}}selected{{end}}>Last 60 minutes</option></select>
+</div>
+{{if .UnknownError}}<div class="banner warn"><b>{{.UnknownError}}</b></div>{{end}}
+<div class="svc-row" role="list">
+{{range .Cards}}<div class="svc-card{{if .Idle}} idle{{end}}" role="listitem" data-service="{{.ID}}">
+<div class="sc-top"><div><span class="mono-label">{{.Label}}</span><span class="sc-total">{{num .Total}}</span></div>
+<div class="sc-counts"><span class="cnt"><span class="pip warn" aria-hidden="true"></span><span class="mono-label">Warnings</span><b>{{.Warnings}}</b></span><span class="cnt"><span class="pip err" aria-hidden="true"></span><span class="mono-label">Errors</span><b>{{.Errors}}</b></span></div></div>
+<svg class="bars" viewBox="0 0 {{.W}} 40" preserveAspectRatio="none" role="img" aria-label="{{.Label}} requests per minute, peak {{.MaxLabel}}"><line class="base" x1="0" y1="39.5" x2="{{.W}}" y2="39.5"/>{{range .Bars}}<rect class="bar" x="{{.X}}" y="{{.Y}}" width="4" height="{{.H}}" rx="1"/>{{if .FH}}<rect class="bar bad" x="{{.X}}" y="{{.FY}}" width="4" height="{{.FH}}" rx="1"/>{{end}}{{end}}</svg>
+<div class="sc-time"><span>{{.From}}</span><span>{{.To}}</span></div>
+</div>{{end}}
+</div>
+<p class="svc-note muted">Counted by the gateway since the last restart of kilerstack. Warnings are 4xx answers, errors are 5xx answers.</p>
+</div>{{end}}
+
+{{define "rotate-dialog"}}<dialog aria-labelledby="rk-title"><div class="dlg"><h2 id="rk-title">Rotate keys for "{{.P.Name}}"?</h2>{{template "rotate-form" .}}</div></dialog>{{end}}
+{{define "rotate-form"}}<form id="rotate-form" hx-post="/projects/{{.P.Ref}}/rotate" hx-target="#rotate-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<p>This creates a new JWT secret. Then:</p>
+<ul><li>the old anon and service_role keys stop working</li><li>{{if .Users}}all {{.Users}} {{plural .Users "user is" "users are"}} signed out{{else}}all users are signed out{{end}}</li><li>apps with the old anon key fail until you update it</li></ul>
+<p>If you migrated from cloud and both run in parallel, the cloud and kilerstack keys will no longer match.</p>
+<div class="field"><label for="rk-confirm">Type "rotate" to confirm</label><input id="rk-confirm" type="text" name="confirm" data-confirm="rotate" autocomplete="off">{{with .Err}}<div class="err">{{.}}</div>{{end}}</div>
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-danger" data-confirm-btn disabled>Rotate keys</button></div></form>{{end}}

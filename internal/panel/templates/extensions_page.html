@@ -1,0 +1,33 @@
+{{define "title"}}Extensions{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "Database Extensions" "Desc" "Turn Postgres extensions on or off for this project.")}}
+{{template "banner" $.Banner}}
+<div class="banner"><b>pg_cron and pg_net are provided by kilerstack.</b>kilerstack installs a compatible <code>cron</code> and <code>net</code> schema in every project instead of the real extensions, so they show as <i>shim</i> here. Manage them under <a href="/projects/{{.Ref}}/database/cron">Cron jobs</a>.</div>
+<form class="toolbar" hx-get="/projects/{{.Ref}}/database/extensions" hx-trigger="input changed delay:300ms from:find input[type=search], change" hx-target="#ext-list" hx-swap="innerHTML" hx-push-url="true">
+{{template "search-input" (dict "Name" "q" "Value" .Q "Placeholder" "Search for an extension" "Label" "Search for an extension" "Slash" true)}}
+<div class="check"><input id="ex-inst" type="checkbox" name="installed" value="1" {{chk .Installed}}><label for="ex-inst">Enabled only</label></div></form>
+<div id="ext-list" hx-get="/projects/{{.Ref}}/database/extensions{{qs "q" .Q "installed" (boolS .Installed)}}" hx-trigger="refreshExt from:body" hx-target="this" hx-swap="innerHTML">{{template "ext-table" $}}</div>
+{{end}}{{end}}
+{{define "frag-ext-list"}}{{template "banner" .Banner}}{{template "ext-table" .}}{{end}}
+
+{{define "ext-table"}}{{with .Data}}
+{{if not .Items}}{{template "empty-state" (dict "Icon" "package" "Title" "No extensions match" "Text" "Change the search or show all extensions.")}}{{else}}
+<div class="tbl-wrap"><table class="ext"><thead><tr><th scope="col">Name</th><th scope="col">Version</th><th scope="col">Schema</th><th scope="col">Description</th><th scope="col">Used by</th><th scope="col">Enabled</th></tr></thead><tbody>
+{{$ref := .Ref}}{{$u := .UsedBy}}{{range .Items}}{{template "ext-row" (dict "E" . "Ref" $ref "Err" "" "U" $u)}}{{end}}</tbody></table>
+<div class="foot"><span>{{len .Items}} of {{.Total}} extensions</span></div></div>{{end}}
+{{end}}{{end}}
+
+{{define "ext-row"}}{{$e := .E}}{{$use := index .U $e.Name}}<tr id="ext-row-{{$e.Name}}"><td class="mono strong">{{$e.Name}}</td><td class="mono">{{$e.Version}}</td><td class="mono">{{if $e.Schema}}{{$e.Schema}}{{else}}--{{end}}</td><td title="{{$e.Comment}}">{{$e.Comment}}{{with .Err}}<div class="st-error wrap-text">{{.}}</div>{{end}}</td>
+<td>{{if $use.Label}}{{if $use.Path}}<a href="{{$use.Path}}">{{$use.Label}}</a>{{else}}<span class="muted">{{$use.Label}}</span>{{end}}{{else}}<span class="null">--</span>{{end}}</td>
+<td>{{if $e.Shim}}<a class="badge accent" href="/projects/{{.Ref}}/database/cron" title="Provided by kilerstack. See Cron.">shim</a>
+{{else if $e.Installed}}<button type="button" class="tglb" role="switch" aria-checked="true" hx-get="/projects/{{.Ref}}/database/extensions/{{path $e.Name}}/_disable" hx-target="#modal-root" hx-swap="innerHTML" aria-label="{{$e.Name}} is on. Turn off."></button>
+{{else}}<button type="button" class="tglb" role="switch" aria-checked="false" hx-post="/projects/{{.Ref}}/database/extensions/{{path $e.Name}}/enable" hx-target="#ext-row-{{$e.Name}}" hx-swap="outerHTML" hx-disabled-elt="this" aria-label="{{$e.Name}} is off. Turn on."></button>{{end}}</td></tr>{{end}}
+
+{{define "ext-disable-dialog"}}<dialog aria-labelledby="xd-title"><div class="dlg"><h2 id="xd-title">Disable extension {{.Name}}?</h2>{{template "ext-disable-form" .}}</div></dialog>{{end}}
+{{define "ext-disable-form"}}<form id="ext-disable-form" hx-post="/projects/{{.Ref}}/database/extensions/{{path .Name}}/disable" hx-target="#ext-disable-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="count" value="{{.Dep.Count}}">
+{{if .Dep.Count}}<p>These objects depend on {{.Name}}:</p><ul>{{range .Dep.Objects}}<li>{{.}}</li>{{end}}</ul>{{if gt .Dep.Count (len .Dep.Objects)}}<p class="muted">and {{sub .Dep.Count (len .Dep.Objects)}} more.</p>{{end}}
+<div class="check"><input id="xd-cascade" type="checkbox" name="cascade" value="1"><label for="xd-cascade">Drop extension and {{.Dep.Count}} dependent {{plural .Dep.Count "object" "objects"}}</label></div>
+{{else}}<p>No objects depend on this extension. Dropping it removes its functions and types.</p>{{end}}
+<div class="field"><label for="xd-confirm">Type the extension name to confirm</label><input id="xd-confirm" class="code" type="text" name="confirm" data-confirm="{{.Name}}" autocomplete="off">{{with .Err}}<div class="err">{{.}}</div>{{end}}</div>
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-danger" data-confirm-btn disabled>Disable {{.Name}}</button></div></form>{{end}}

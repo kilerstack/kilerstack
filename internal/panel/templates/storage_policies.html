@@ -1,0 +1,57 @@
+{{define "title"}}Storage policies{{end}}
+{{define "main"}}<link rel="stylesheet" href="/static/storage.css?v={{.Ver}}">{{with .Data}}
+{{template "page-head" (dict "Title" "Storage" "Desc" "Policies decide who can read and write objects. Write them per bucket, or directly on the storage tables.")}}
+{{template "tabs" .Tabs}}
+{{template "banner" $.Banner}}
+{{if not $.Banner}}
+<h2 class="st-h">Buckets</h2>
+<p class="muted">Write policies for each bucket to control access to the bucket and its files.</p>
+{{if not .Groups}}{{template "empty-state" (dict "Icon" "policy" "Title" "Create a bucket first" "Text" "A policy belongs to a bucket. Create one to start writing policies." "Label" "Go to Files" "Href" (printf "/projects/%s/storage" .Ref))}}{{end}}
+{{range .Groups}}{{template "st-policy-card" (dict "G" . "Ref" $.Data.Ref)}}{{end}}
+<h2 class="st-h">Schema</h2>
+<p class="muted">Write policies for the tables under the storage schema directly, for more control.</p>
+{{range .Schema}}{{template "st-policy-card" (dict "G" . "Ref" $.Data.Ref)}}{{end}}
+{{end}}
+{{end}}{{end}}
+
+{{define "st-policy-card"}}{{$g := .G}}{{$ref := .Ref}}
+<section class="st-pcard"><header><div><h3>{{if $g.Bucket}}{{icon "storage" 16}} {{end}}{{$g.Title}}</h3>
+<span class="muted">{{len $g.Policies}} {{plural (len $g.Policies) "policy" "policies"}}{{if $g.Bucket}}{{if $g.Public}} &middot; public bucket{{end}}{{end}}</span></div>
+<a class="btn" href="/projects/{{$ref}}/storage/policies{{qs "new" "policy" "bucket" $g.Bucket "table" $g.Table}}" hx-get="/projects/{{$ref}}/storage/policies{{qs "new" "policy" "bucket" $g.Bucket "table" $g.Table}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "plus"}}New policy</a></header>
+{{if $g.Policies}}<ul class="st-plist">{{range $g.Policies}}<li><div class="st-pmain"><b>{{.Name}}</b> {{template "badge" (dict "Kind" "accent" "Text" .Command)}}{{if not .Permissive}} {{template "badge" (dict "Kind" "warn" "Text" "Restrictive")}}{{end}}
+<span class="muted">to {{join .Roles ", "}}</span>
+{{if .Using}}<div class="st-expr"><span class="mono-label">Using</span><code>{{deref .Using}}</code></div>{{end}}{{if .Check}}<div class="st-expr"><span class="mono-label">With check</span><code>{{deref .Check}}</code></div>{{end}}</div>
+{{template "menu-open" (printf "Actions for %s" .Name)}}<button type="button" class="dng" hx-get="/projects/{{$ref}}/storage/policies/_drop{{qs "table" .Table "name" .Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Drop policy...</button>{{template "menu-close"}}</li>{{end}}</ul>
+{{else}}<p class="st-none muted">No policies created yet.</p>{{end}}</section>{{end}}
+
+{{/* New policy sheet: ?new=policy&bucket=<id>&table=objects */}}
+{{define "sheet"}}{{with .Data}}{{if .Editor}}{{$d := .}}
+{{template "sheet-open" (dict "Title" "New policy" "Desc" .SheetDesc "Wide" true "Close" (urlClose $.URL))}}
+{{if .NewBucket}}<div class="mono-label">Get started quickly</div>
+<p class="muted">Pick a template. You see the SQL before it runs.</p>
+<ul class="st-tpls">{{range .Templates}}<li><div><b>{{.Name}}</b> {{template "badge" (dict "Kind" "accent" "Text" .Command)}}<p class="muted">{{.Desc}}</p></div>
+<button type="button" hx-get="/projects/{{$d.Ref}}/storage/policies/_apply{{qs "tpl" .ID "bucket" $d.NewBucket}}" hx-target="#modal-root" hx-swap="innerHTML">Use this template</button></li>{{end}}</ul>{{end}}
+<div class="mono-label st-gap">For full customization</div>
+<div id="policy-err" class="err" role="alert"></div>
+{{template "policy-editor" .Editor}}
+<p class="muted">Or write the statement by hand in the <a href="{{.SQLLink}}">SQL editor</a>.</p>
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Close</a>
+{{template "sheet-end"}}
+{{end}}{{end}}{{end}}
+
+{{define "st-policy-apply-dialog"}}<dialog class="wide" aria-labelledby="pa-title"><div class="dlg"><h2 id="pa-title">Create policy{{if .Name}} "{{.Name}}"{{end}}?</h2>
+{{if .Err}}<div class="banner error" role="alert"><b>Cannot build this policy.</b>{{.Err}}</div><div class="dlg-actions"><button type="button" data-close autofocus>Close</button></div>
+{{else}}<p>This statement runs on the database of this project:</p>
+<pre class="block">{{.SQL}}</pre>
+<form hx-post="/projects/{{.Ref}}/storage/policies" hx-target="#pa-err" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="template" value="{{.Tpl}}"><input type="hidden" name="bucket" value="{{.Bucket}}">
+<div id="pa-err" class="err" role="alert"></div>
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-primary">Create policy</button></div></form>{{end}}</div></dialog>{{end}}
+{{define "st-policy-err"}}{{.}}{{end}}
+
+{{define "st-policy-drop-dialog"}}<dialog aria-labelledby="pd-title"><div class="dlg"><h2 id="pd-title">Drop policy "{{.Name}}"?</h2>{{template "st-policy-drop-form" .}}</div></dialog>{{end}}
+{{define "st-policy-drop-form"}}<form id="policy-drop-form" hx-post="/projects/{{.Ref}}/storage/policies/drop" hx-target="#policy-drop-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="table" value="{{.Table}}"><input type="hidden" name="name" value="{{.Name}}">
+<p>Access that this policy gave is removed at once. Run on <code>storage.{{.Table}}</code>:</p><pre class="block">drop policy "{{.Name}}" on storage.{{.Table}};</pre>
+{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-danger">Drop policy</button></div></form>{{end}}

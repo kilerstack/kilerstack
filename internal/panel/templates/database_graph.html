@@ -1,0 +1,47 @@
+{{define "title"}}Schema Visualizer{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head-open" (dict "Title" "Schema Visualizer" "Desc" "Tables and foreign keys of one schema. Drag to pan, scroll to zoom.")}}
+{{if .G}}<button type="button" data-copy="#gv-mermaid" title="Copy the diagram as Mermaid ER text">Copy as Mermaid</button>{{end}}
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+<form class="toolbar" hx-get="/projects/{{.Ref}}/database/schemas" hx-trigger="change" hx-target="#gv-wrap" hx-push-url="true">
+{{template "db-schema-select" .}}
+<label class="search-input">{{icon "search"}}<span class="sr">Find table</span><input type="search" id="gv-find" placeholder="Find table..." autocomplete="off" data-slash></label>
+{{template "toolbar-fill"}}
+<button type="button" class="icon-only" data-gv="out" aria-label="Zoom out" title="Zoom out (-)">{{icon "minus"}}</button>
+<span class="gv-zoom muted" id="gv-zoom" aria-live="off">100%</span>
+<button type="button" class="icon-only" data-gv="in" aria-label="Zoom in" title="Zoom in (+)">{{icon "plus"}}</button>
+<button type="button" data-gv="fit" title="Fit all tables in view (0)">Auto layout</button>
+</form>
+<div id="gv-wrap">{{template "gv-body" .}}</div>
+{{end}}{{end}}
+
+{{define "frag-gv-wrap"}}{{with .Data}}{{template "gv-body" .}}{{end}}{{end}}
+
+{{define "gv-body"}}{{if .G}}{{if .G.Nodes}}
+<div class="gv" id="gv" tabindex="0" role="application" aria-label="Schema diagram of {{.Schema}}. Arrow keys pan, plus and minus zoom." data-w="{{.G.W}}" data-h="{{.G.H}}">
+<svg class="gv-svg" id="gv-svg" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" role="img" aria-label="{{.G.Tables}} tables, {{.G.FKCount}} foreign keys">
+<defs><marker id="gv-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" class="gv-arrow"/></marker></defs>
+<g id="gv-world">
+{{range .G.Edges}}<path class="gv-edge" d="{{.D}}" fill="none" marker-end="url(#gv-arrow)"><title>{{.Label}}</title></path>
+{{end}}
+{{range .G.Nodes}}{{$n := .}}<g class="gv-node{{if .External}} ext{{end}}" data-name="{{.Search}}" transform="translate({{.X}} {{.Y}})">
+<rect class="gv-box" width="{{.W}}" height="{{.H}}" rx="8"/>
+<rect class="gv-head" width="{{.W}}" height="34" rx="8"/><rect class="gv-head" y="24" width="{{.W}}" height="10"/>
+<text class="gv-title" x="12" y="22">{{.Title}}{{if eq .Kind "v"}} (view){{end}}</text>
+{{range .Rows}}<g class="gv-row"><line class="gv-sep" x1="0" x2="{{$n.W}}" y1="{{.Top}}" y2="{{.Top}}"/>
+{{if eq .Mark "pk"}}<path class="gv-mk gv-pk" d="M12 {{add .Top 7}}l5 5-5 5-5-5z"/>{{else if eq .Mark "id"}}<text class="gv-mk-t" x="12" y="{{.Y}}" text-anchor="middle">#</text>{{else if eq .Mark "uq"}}<circle class="gv-mk gv-uq" cx="12" cy="{{add .Top 12}}" r="4"/>{{else if .Nullable}}<path class="gv-mk gv-nl" d="M12 {{add .Top 8}}l4 4-4 4-4-4z"/>{{else}}<path class="gv-mk gv-nn" d="M12 {{add .Top 8}}l4 4-4 4-4-4z"/>{{end}}
+<text class="gv-col" x="26" y="{{.Y}}"><title>{{.Full}}</title>{{.Name}}</text><text class="gv-type" x="{{sub $n.W 12}}" y="{{.Y}}" text-anchor="end">{{.Type}}</text></g>
+{{end}}{{if .More}}<text class="gv-type" x="12" y="{{add .MoreY 16}}">+{{.More}} more columns</text>{{end}}
+</g>
+{{end}}</g></svg></div>
+<pre id="gv-mermaid" hidden>{{.G.Mermaid}}</pre>
+<div class="gv-legend" aria-label="Legend">
+<span><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path class="gv-mk gv-pk" d="M12 4l7 8-7 8-7-8z"/></svg>Primary key</span>
+<span><b aria-hidden="true">#</b>Identity</span>
+<span><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle class="gv-mk gv-uq" cx="12" cy="12" r="6"/></svg>Unique</span>
+<span><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path class="gv-mk gv-nl" d="M12 4l7 8-7 8-7-8z"/></svg>Nullable</span>
+<span><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path class="gv-mk gv-nn" d="M12 4l7 8-7 8-7-8z"/></svg>Non-nullable</span>
+<span class="muted">{{.G.Tables}} {{plural .G.Tables "table" "tables"}}, {{.G.FKCount}} foreign {{plural .G.FKCount "key" "keys"}}</span>
+</div>
+{{else}}{{template "empty-state" (dict "Icon" "table" "Title" (printf "No tables in schema %s" .Schema) "Text" "Create a table, or pick another schema." "Label" "New table" "Href" (printf "/projects/%s/tables?new=1" .Ref))}}{{end}}{{end}}{{end}}

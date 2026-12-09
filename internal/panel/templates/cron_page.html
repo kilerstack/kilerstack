@@ -1,0 +1,41 @@
+{{define "title"}}Cron{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head-open" (dict "Title" (or (and .Job (printf "Cron job %d" .Job.ID)) "Cron Jobs") "Desc" "Scheduled SQL jobs that run inside the project database. kilerstack runs them; missed runs are not replayed.")}}
+{{if .Job}}<a class="btn" href="/projects/{{.Ref}}/database/cron">All jobs</a>{{end}}<a class="btn btn-primary" href="{{.NewJob}}">{{icon "plus"}}New job (SQL)</a>
+{{template "page-head-close"}}
+{{template "tabs" (dict "Cur" .Tab "Items" (list
+  (dict "Key" "jobs" "Label" "Jobs" "Href" (printf "/projects/%s/database/cron" .Ref))
+  (dict "Key" "net" "Label" "HTTP requests" "Href" (printf "/projects/%s/database/cron/net" .Ref))))}}
+{{template "banner" $.Banner}}
+{{if eq .Tab "jobs"}}<div id="cron-jobs-wrap" class="">{{template "cron-jobs" (dict "D" . "Banner" nil)}}</div>
+{{else if eq .Tab "net"}}{{template "net-pane" .}}{{else}}{{template "job-detail" .}}{{end}}
+{{end}}{{end}}
+
+{{define "cron-jobs"}}{{$d := .D}}<div id="cron-jobs" hx-get="/projects/{{$d.Ref}}/database/cron/_list" hx-trigger="every 10s" data-poll hx-target="this" hx-swap="outerHTML">
+{{template "banner" .Banner}}
+{{if $d.Jobs}}<div class="tbl-wrap"><table><thead><tr><th scope="col">ID</th><th scope="col">Name</th><th scope="col">Schedule</th><th scope="col">Command</th><th scope="col">Active</th><th scope="col">Last run</th></tr></thead><tbody>
+{{range $d.Jobs}}<tr><td class="num"><a href="/projects/{{$d.Ref}}/database/cron/{{.ID}}">{{.ID}}</a></td><td>{{if .Name}}{{deref .Name}}{{else}}<span class="null">unnamed</span>{{end}}</td><td class="mono">{{.Schedule}}</td><td class="mono" title="{{.Command}}">{{cut .Command 40}}</td>
+<td>{{template "job-active" (dict "Ref" $d.Ref "ID" .ID "On" .Active "Err" "")}}</td>
+<td>{{with .LastRun}}{{if eq (deref .Status) "succeeded"}}<span class="badge ok">ok</span>{{else if eq (deref .Status) "failed"}}<span class="badge danger">failed</span>{{else}}<span class="badge">{{deref .Status}}</span>{{end}} {{tsp .StartTime}}{{else}}--{{end}}</td></tr>{{end}}
+</tbody></table></div>
+{{else}}{{if not $d.Missing}}{{template "empty-state" (dict "Icon" "clock" "Title" "No cron jobs yet" "Text" "Create one with SQL, for example: select cron.schedule('daily-sync', '0 6 * * *', $$ select 1 $$);" "Label" "New job (SQL)" "Href" $d.NewJob)}}{{end}}{{end}}
+</div>{{end}}
+{{define "frag-cron-jobs"}}{{template "cron-jobs" (dict "D" .Data)}}{{end}}
+
+{{define "job-active"}}<span id="job-active-{{.ID}}"><button type="button" class="btn-sm" hx-post="/projects/{{.Ref}}/database/cron/{{.ID}}/active" hx-vals='{"value":"{{if .On}}off{{else}}on{{end}}"}' hx-target="#job-active-{{.ID}}" hx-swap="outerHTML" hx-disabled-elt="this" aria-label="Job {{.ID}} is {{if .On}}active. Turn off.{{else}}inactive. Turn on.{{end}}">{{if .On}}on{{else}}off{{end}}</button>{{with .Err}} <span class="st-error">{{.}}</span>{{end}}</span>{{end}}
+
+{{define "job-detail"}}{{with .Job}}
+<dl class="kv"><dt>Schedule</dt><dd class="mono">{{.Schedule}}</dd><dt>Active</dt><dd>{{template "job-active" (dict "Ref" $.Ref "ID" .ID "On" .Active "Err" "")}}</dd>{{if .NextRun}}<dt>Next run</dt><dd>{{tsp .NextRun}}</dd>{{end}}</dl>
+<h2>Command</h2><pre class="block">{{.Command}}</pre>{{end}}
+<h2>Last 50 runs</h2>{{template "job-runs" (dict "D" . )}}{{end}}
+{{define "job-runs"}}{{with .D}}{{if .Runs}}<div class="tbl-wrap"><table><thead><tr><th scope="col">Started</th><th scope="col" class="num">Duration</th><th scope="col">Status</th><th scope="col">Message</th></tr></thead><tbody>
+{{range .Runs}}<tr><td>{{tsp .StartTime}}</td><td class="num">{{dur .StartTime .EndTime}}</td><td>{{if eq (deref .Status) "succeeded"}}<span class="badge ok">succeeded</span>{{else if eq (deref .Status) "failed"}}<span class="badge danger">failed</span>{{else}}<span class="badge">{{deref .Status}}</span>{{end}}</td><td class="mono" title="{{deref .Message}}">{{cut (deref .Message) 80}}</td></tr>{{end}}</tbody></table></div>
+{{else}}<div class="empty"><p>No runs yet.</p></div>{{end}}{{end}}{{end}}
+
+{{define "net-pane"}}
+<div class="tbl-meta"><nav class="tabs" aria-label="Filter"><a href="/projects/{{.Ref}}/database/cron/net" {{if eq .Status "all"}}aria-current="page"{{end}}>All</a><a href="/projects/{{.Ref}}/database/cron/net?status=error" {{if eq .Status "error"}}aria-current="page"{{end}}>Failed</a></nav><span class="muted">{{.Queued}} waiting in the queue</span></div>
+<div id="net-requests" hx-get="/projects/{{.Ref}}/database/cron/net{{qs "status" .Status}}" hx-trigger="every 10s" data-poll hx-target="this" hx-swap="outerHTML">{{template "net-table" .}}</div>{{end}}
+{{define "frag-net-requests"}}{{with .Data}}<div id="net-requests" hx-get="/projects/{{.Ref}}/database/cron/net{{qs "status" .Status}}" hx-trigger="every 10s" data-poll hx-target="this" hx-swap="outerHTML">{{template "net-table" .}}</div>{{end}}{{end}}
+{{define "net-table"}}{{if .Reqs}}<div class="tbl-wrap"><table><thead><tr><th scope="col" class="num">ID</th><th scope="col">Method</th><th scope="col">URL</th><th scope="col" class="num">Status</th><th scope="col" class="num">ms</th><th scope="col">Error</th><th scope="col">Time</th></tr></thead><tbody>
+{{range .Reqs}}<tr><td class="num">{{.ID}}</td><td>{{.Method}}</td><td class="mono" title="{{.URL}}">{{cut .URL 60}}</td><td class="num">{{if .StatusCode}}{{.StatusCode | derefInt}}{{else}}--{{end}}{{if .Failed}} <span class="badge danger">failed</span>{{end}}</td><td class="num">{{if .DurationMS}}{{.DurationMS | derefInt}}{{else}}--{{end}}</td><td title="{{deref .ErrorMsg}}">{{cut (deref .ErrorMsg) 60}}{{if .TimedOut}} timed out{{end}}</td><td>{{ts .Created}}</td></tr>{{end}}</tbody></table></div>
+{{else}}<div class="empty"><p>{{if eq .Status "error"}}No failed requests.{{else}}No requests yet.{{end}}</p></div>{{end}}{{end}}

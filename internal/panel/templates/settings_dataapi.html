@@ -1,0 +1,30 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head" (dict "Title" "Data API" "Desc" "The REST API that PostgREST serves from this project database.")}}
+{{template "banner" $.Banner}}
+<div class="spage">
+<section class="ssec"><h2>API URL</h2>
+<div class="scard static"><div class="kcard"><div class="keyrow"><code class="keyval shown" id="da-url">{{.APIURL}}</code><button type="button" class="btn-sm" data-copy="#da-url">Copy</button></div></div></div></section>
+{{template "dataapi-card" .}}
+</div>
+{{end}}{{end}}
+
+{{define "dataapi-card"}}<form class="scard" id="dataapi-card" data-card-form hx-post="/projects/{{.Ref}}/settings/data-api" hx-target="#dataapi-card" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" hx-indicator="#dataapi-card">
+<div class="scard-body"><div class="scard-head"><h3>Data API settings</h3><p>Saving restarts PostgREST. This takes a few seconds. If it does not come up, kilerstack puts the old values back.</p></div>
+<div class="scard-fields">
+{{with .Err}}<div class="banner error" role="alert"><b>Could not save.</b>{{.}}</div>{{end}}
+<div class="srow"><div class="sl"><span class="lbl" id="da-s-l">Exposed schemas</span><p>Schemas that the API serves. The role needs <code>usage</code> on a schema and table privileges.</p></div>
+<div class="sr-in"><div class="checklist" role="group" aria-labelledby="da-s-l">
+{{range .Schemas}}{{if or (not .System) .Checked}}<label class="check"><input type="checkbox" name="schemas" value="{{.Name}}" {{if .Checked}}checked{{end}}><span class="mono">{{.Name}}</span>{{if .System}} <span class="badge">system</span>{{end}} <span class="muted">{{.Tables}} {{plural .Tables "table" "tables"}}</span></label>{{end}}{{end}}
+<details class="sect syssch"><summary>System schemas</summary>
+{{range .Schemas}}{{if and .System (not .Checked)}}<label class="check"><input type="checkbox" name="schemas" value="{{.Name}}"><span class="mono">{{.Name}}</span> <span class="badge">system</span> <span class="muted">{{.Tables}} {{plural .Tables "table" "tables"}}</span></label>{{end}}{{end}}
+</details>
+</div></div></div>
+<div class="srow"><div class="sl"><label for="da-path">Extra search path</label><p>Schemas that PostgREST adds to the <code>search_path</code>. Separate with commas.</p></div>
+<div class="sr-in"><input id="da-path" class="code" type="text" name="extra_path" value="{{.ExtraPath}}" autocomplete="off"></div></div>
+<div class="srow"><div class="sl"><label for="da-rows">Max rows</label><p>The most rows one request returns.</p></div>
+<div class="sr-in"><div class="suffix"><input id="da-rows" type="number" name="max_rows" value="{{.MaxRows}}" min="1" max="1000000"><span>rows</span></div></div></div>
+<div class="srow"><div class="sl"><span class="lbl">Pool size</span><p>Configured by kilerstack.</p></div>
+<div class="sr-in"><div class="suffix"><input type="text" value="{{.Pool}}" readonly aria-label="Pool size"><span>connections</span></div></div></div>
+</div></div>
+<div class="scard-foot"><span class="scard-note">{{if .Saved}}Saved. PostgREST restarted.{{else}}<span class="working">Restarting PostgREST...</span><span class="idle">Changes restart PostgREST.</span>{{end}}</span><button type="submit" class="btn-primary" disabled>Save</button></div></form>{{end}}

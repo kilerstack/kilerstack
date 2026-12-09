@@ -1,0 +1,51 @@
+{{/*
+  Policy editor (RLS policy form + live SQL + templates). Contract: PolicyEditorData (policy_editor.go).
+  Embed it in a sheet or page:   {{template "policy-editor" .PolicyEditor}}
+  It brings its own stylesheet, so any page can use it. Routes: /projects/<ref>/policies/* (policies_handlers.go).
+*/}}
+
+{{define "policy-editor"}}<link rel="stylesheet" href="/static/auth.css">
+<div class="pe{{if .NoTemplates}} pe-solo{{end}}" data-policy-editor data-target="{{.Target}}" data-ref="{{.Ref}}" data-schema="{{.Schema}}" data-table="{{.Table}}">
+<div class="pe-main">{{template "policy-form" .}}</div>
+{{if not .NoTemplates}}<aside class="pe-tpl" aria-label="Templates">
+<div class="pe-tpl-head"><span class="pe-tab">Templates</span></div>
+<label class="search-input">{{icon "search"}}<span class="sr">Search templates</span><input type="search" placeholder="Search templates" autocomplete="off" data-filter="#pe-tpl-list .pe-tpl-item"></label>
+<div id="pe-tpl-list" class="pe-tpl-list">
+{{$d := .}}{{range .Templates}}<button type="button" class="pe-tpl-item" title="Use this template" hx-get="{{$d.Base}}/_form?template={{.ID}}" hx-include="#policy-form" hx-target="#policy-form" hx-swap="outerHTML">
+<span class="cmd cmd-{{lower .Command}}">{{.Command}}</span>
+<span class="pe-tpl-text"><b>{{.Name}}</b><span>{{.Desc}}</span></span></button>
+{{else}}<p class="muted">No templates for this target.</p>{{end}}
+</div></aside>{{end}}
+</div>{{end}}
+
+{{define "policy-form"}}<form id="policy-form" class="pe-form" hx-post="{{.Action}}" hx-target="#policy-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" autocomplete="off">
+<input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="target" value="{{.Target}}"><input type="hidden" name="original" value="{{.Original}}">{{with .Bucket}}<input type="hidden" name="bucket" value="{{.}}">{{end}}{{with .Close}}<input type="hidden" name="close" value="{{.}}">{{end}}
+{{with .Message}}<div class="banner error" role="alert"><b>The database refused the policy.</b><span class="wrap-text">{{.}}</span></div>{{end}}
+<div class="pe-grid">
+<div class="field"><label for="pe-name">Policy name</label><input id="pe-name" type="text" name="name" value="{{.Spec.Name}}" placeholder="Provide a name for your policy" maxlength="63" required{{if .Errors.name}} aria-invalid="true"{{end}}>{{with .Errors.name}}<div class="err">{{.}}</div>{{end}}</div>
+<div class="field"><label for="pe-table">Table <code>on</code> clause</label>
+{{if .Locked}}<input id="pe-table" type="text" value="{{.Schema}}.{{.Table}}" readonly aria-readonly="true"><input type="hidden" name="table" value="{{.Table}}">
+{{else}}<select id="pe-table" name="table">{{$t := .Table}}{{range .TableList}}<option value="{{.}}" {{sel . $t}}>{{$.Schema}}.{{.}}</option>{{end}}</select>{{end}}
+{{with .Errors.table}}<div class="err">{{.}}</div>{{end}}</div>
+</div>
+<div class="field pe-beh"><label for="pe-beh">Policy behavior <code>as</code> clause</label>
+<select id="pe-beh" name="behavior"><option value="permissive" {{sel .Beh "permissive"}}>Permissive</option><option value="restrictive" {{sel .Beh "restrictive"}}>Restrictive</option></select></div>
+<fieldset class="field pe-cmds"><legend>Policy command <code>for</code> clause</legend>
+<div class="pe-pills" role="radiogroup">{{$c := .Cmd}}{{range list "SELECT" "INSERT" "UPDATE" "DELETE" "ALL"}}<label class="pe-pill"><input type="radio" name="command" value="{{.}}" {{chk (eq . $c)}}><span>{{.}}</span></label>{{end}}</div>
+{{with .Errors.command}}<div class="err">{{.}}</div>{{end}}</fieldset>
+<fieldset class="field pe-roles"><legend>Target roles <code>to</code> clause</legend>
+<div class="pe-pills">{{$d := .}}{{range .RoleList}}<label class="pe-pill pe-role"><input type="checkbox" name="roles" value="{{.}}" {{chk ($d.HasRole .)}}><span>{{.}}</span></label>{{end}}</div>
+<div class="hint">Leave all unticked to apply the policy to every role (public).</div>{{with .Errors.roles}}<div class="err">{{.}}</div>{{end}}</fieldset>
+<div class="field f-using"><label for="pe-using">USING expression <code>using</code></label>
+<textarea id="pe-using" name="using" rows="4" class="code" spellcheck="false" placeholder="-- Provide a SQL expression for the using statement. Example: (select auth.uid()) = user_id"{{if .Errors.using}} aria-invalid="true"{{end}}>{{.Spec.Using}}</textarea>
+<div class="hint">Rows are visible or changeable when this is true. It is also the filter for existing rows.</div>{{with .Errors.using}}<div class="err">{{.}}</div>{{end}}</div>
+<div class="field f-check"><label for="pe-check">WITH CHECK expression <code>with check</code></label>
+<textarea id="pe-check" name="check" rows="4" class="code" spellcheck="false" placeholder="-- Provide a SQL expression for the with check statement"{{if .Errors.check}} aria-invalid="true"{{end}}>{{.Spec.Check}}</textarea>
+<div class="hint">New or changed rows must satisfy this. Leave it empty on UPDATE to reuse USING.</div>{{with .Errors.check}}<div class="err">{{.}}</div>{{end}}</div>
+<div class="field"><div class="pe-sql-head"><span class="mono-label">SQL preview</span>{{template "copy" "#policy-sql-text"}}</div>
+<div id="policy-sql-box" hx-post="{{.Base}}/preview" hx-trigger="load, input from:closest form delay:250ms, change from:closest form" hx-include="closest form" hx-target="this" hx-swap="innerHTML">{{with .SQL}}<pre class="pe-sql"><code id="policy-sql-text">{{.}}</code></pre>{{else}}<pre class="pe-sql"><code id="policy-sql-text"></code></pre>{{end}}</div></div>
+<div class="pe-actions"><a class="btn" href="{{if .Close}}{{.Close}}{{else}}#{{end}}" data-sheet-close>Cancel</a><button type="submit" class="btn-primary">Save policy</button></div>
+</form>{{end}}
+
+{{/* The live SQL box. Answer of POST .../policies/preview. */}}
+{{define "policy-sql"}}<pre class="pe-sql{{if .Err}} bad{{end}}"><code id="policy-sql-text">{{.HTML}}</code></pre>{{if .Fields}}<ul class="pe-notes">{{range $k, $v := .Fields}}<li>{{$v}}</li>{{end}}</ul>{{end}}{{end}}

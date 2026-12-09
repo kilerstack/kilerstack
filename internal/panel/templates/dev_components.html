@@ -1,0 +1,60 @@
+{{define "title"}}Component catalog{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head-open" (dict "Title" "Component catalog" "Desc" "Every shell component on one page. LOCAL instances only.")}}
+<a class="btn" href="{{urlSet $.URL "new" "1"}}" hx-get="{{urlSet $.URL "new" "1"}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "panel"}}Open sample sheet</a>
+<button type="button" class="btn-primary" data-sheet-open="shortcuts">Shortcuts sheet</button>
+{{template "page-head-close"}}
+
+<section class="cat-sec"><h2>Colors (tokens)</h2>
+<div class="swatches">{{range .Tokens}}<div class="sw"><i class="sw-{{.}}"></i><span>--{{.}}</span></div>{{end}}</div></section>
+
+<section class="cat-sec"><h2>Typography</h2>
+<h1>Heading 1, 20 px</h1><h2>Heading 2, 14 px</h2><p>Body text in the sans face. <span class="muted">Muted text.</span> <code>inline code</code> <kbd>Ctrl</kbd> <kbd>K</kbd></p>
+<p>{{template "mono-label" "Mono label, upper case"}}</p></section>
+
+<section class="cat-sec"><h2>Buttons, badges, status</h2>
+<div class="cat-row"><button type="button" class="btn-primary">Primary</button><button type="button">Default</button><button type="button" class="btn-danger">Danger</button><button type="button" disabled>Disabled</button><button type="button" class="btn-sm">Small</button><a class="btn-link" href="#">Link</a>{{template "copy-text" "sample text"}}</div>
+<div class="cat-row">{{template "badge" (dict "Text" "Neutral")}}{{template "badge" (dict "Kind" "ok" "Text" "Healthy")}}{{template "badge" (dict "Kind" "warn" "Text" "Warning")}}{{template "badge" (dict "Kind" "danger" "Text" "Error")}}{{template "badge" (dict "Kind" "accent" "Text" "Beta")}}{{template "badge" (dict "Kind" "accent" "Text" "New")}}</div>
+<div class="cat-row">{{template "status" "running"}}{{template "status" "starting"}}{{template "status" "stopped"}}{{template "status" "error"}}{{template "status" "degraded"}}</div></section>
+
+<section class="cat-sec"><h2>Fields</h2>
+<div class="row"><div class="field"><label for="c-a">Text</label><input id="c-a" type="text" value="value"><div class="hint">Hint under the field.</div></div>
+<div class="field"><label for="c-b">Select</label><select id="c-b"><option>one</option><option>two</option></select></div>
+<div class="field"><label for="c-c">With error</label><input id="c-c" type="text" value="bad"><div class="err">Enter a valid value.</div></div></div></section>
+
+<section class="cat-sec"><h2>Tabs</h2>
+{{template "tabs" (dict "Cur" "a" "Items" (list (dict "Key" "a" "Label" "Overview" "Href" "#a") (dict "Key" "b" "Label" "Settings" "Href" "#b") (dict "Key" "c" "Label" "Logs" "Href" "#c")))}}</section>
+
+<section class="cat-sec"><h2>Toolbar, data table, row menu</h2>
+{{template "toolbar-open" "Sample toolbar"}}{{template "search-input" (dict "Name" "q" "Placeholder" "Filter tables" "Label" "Filter tables")}}{{template "toolbar-sep"}}<button type="button">{{icon "filter"}}Filter</button><button type="button">{{icon "updown"}}Sort</button>{{template "toolbar-fill"}}<button type="button">{{icon "refresh"}}Refresh</button><button type="button" class="btn-primary">{{icon "plus"}}New table</button>{{template "toolbar-close"}}
+<div class="tbl-wrap visible"><table><thead><tr><th scope="col">Name</th><th scope="col" class="num">Rows</th><th scope="col">RLS</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{range .Rows}}<tr><td>{{.Name}}</td><td class="num">{{.Rows}}</td><td>{{if eq .RLS "on"}}{{template "badge" (dict "Kind" "ok" "Text" "RLS on")}}{{else}}{{template "badge" (dict "Kind" "warn" "Text" "RLS off")}}{{end}}</td>
+<td class="act">{{template "menu-open" "Row actions"}}<button type="button">{{icon "edit"}}Edit</button><button type="button">{{icon "copy"}}Duplicate</button><button type="button" class="dng" hx-get="/dev/components/_confirm" hx-target="#modal-root" hx-swap="innerHTML">{{icon "trash"}}Delete...</button>{{template "menu-close"}}</td></tr>{{end}}</tbody></table>
+<div class="foot"><span>1-3 of 3</span><span class="pager"><button type="button" disabled>Prev</button><button type="button" disabled>Next</button></span></div></div></section>
+
+<section class="cat-sec"><h2>Empty state</h2>
+{{template "empty-state" (dict "Icon" "table" "Title" "No tables yet" "Text" "Create a table to store your data." "Label" "New table" "Href" "#")}}</section>
+
+<section class="cat-sec"><h2>Skeleton</h2>{{template "skeleton" 4}}</section>
+
+<section class="cat-sec"><h2>Banner, toast, confirm</h2>
+<div class="banner warn"><b>Heads up.</b>One service of this project is not running.</div>
+<div class="cat-row"><button type="button" data-toast="Saved.">Show toast</button><button type="button" data-toast="Something failed." data-toast-error="1">Show error toast</button>
+<button type="button" class="btn-danger" hx-get="/dev/components/_confirm" hx-target="#modal-root" hx-swap="innerHTML">Delete with typed name...</button></div></section>
+
+<section class="cat-sec"><h2>Settings card with its own Save</h2>
+{{template "scard-open" (dict "ID" "demo-card" "Title" "Site URL" "Desc" "Where users land after they confirm their e-mail." "Action" "/dev/components/_save")}}
+<div class="field"><label for="c-url">Site URL</label><input id="c-url" type="url" name="url" value="https://example.com"></div>
+{{template "scard-close" (dict "Note" "Change the value to enable Save.")}}</section>
+
+<section class="cat-sec"><h2>Copy row</h2>
+<div class="copyrow"><div class="val">https://demo.example.com</div>{{template "copy-text" "https://demo.example.com"}}</div></section>
+
+<section class="cat-sec"><h2>Policy editor (contract: PolicyEditorData)</h2>{{template "policy-editor" .PE}}</section>
+{{end}}{{end}}
+
+{{define "sheet"}}{{if eq (.Query.Get "new") "1"}}{{template "sheet-open" (dict "Title" "New item" "Desc" "A sample panel. Esc closes it; the address bar keeps its state." "Close" (urlClose .URL))}}
+<div class="field"><label for="s-n">Name</label><input id="s-n" type="text" autofocus></div>
+<div class="field"><label for="s-d">Description</label><textarea id="s-d" rows="4"></textarea></div>
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose .URL}}" data-sheet-close>Cancel</a><button type="button" class="btn-primary">Save</button>
+{{template "sheet-end"}}{{end}}{{end}}

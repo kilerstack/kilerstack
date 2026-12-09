@@ -1,0 +1,138 @@
+{{define "title"}}{{if .Data.Fn}}{{.Data.Fn.Slug}}{{else}}Function{{end}} - Edge Functions{{end}}
+{{define "main"}}<link rel="stylesheet" href="/static/storage.css?v={{.Ver}}"><link rel="stylesheet" href="/static/functions.css?v={{.Ver}}">{{with .Data}}
+{{template "banner" $.Banner}}
+{{if .Fn}}{{$ref := .Ref}}
+<div class="fn-top"><nav class="fn-crumb" aria-label="Breadcrumb"><a href="/projects/{{$ref}}/functions">Edge Functions</a><span aria-hidden="true">/</span><b>{{.Fn.Slug}}</b></nav>
+<div class="actions">
+<details class="menu"><summary class="btn btn-plain" aria-label="Download source">{{icon "download"}}Download {{icon "chevron-down"}}</summary><div class="pop">
+<a href="{{.Base}}/_download?format=tar.gz" hx-boost="false" download>{{icon "file"}}Download as .tar.gz</a><a href="{{.Base}}/_download?format=zip" hx-boost="false" download>{{icon "file"}}Download as .zip</a></div></details>
+<a class="btn" href="{{urlSet $.URL "new" "test"}}" hx-get="{{urlSet $.URL "new" "test"}}" hx-target="#sheet-root" hx-swap="innerHTML" hx-push-url="true">{{icon "send"}}Test</a>
+</div></div>
+{{template "tabs" .Tabs}}
+{{if eq .Tab "overview"}}{{with .Overview}}{{template "fn-overview" (dict "O" . "F" $.Data.Fn "Base" $.Data.Base)}}{{end}}
+{{else if eq .Tab "logs"}}{{with .Logs}}{{template "fn-logs-tab" .}}{{end}}
+{{else if eq .Tab "code"}}{{with .Code}}{{template "fn-code" .}}{{end}}
+{{else if eq .Tab "settings"}}{{with .Settings}}{{template "fn-settings" (dict "S" . "F" $.Data.Fn)}}{{end}}{{end}}
+{{end}}
+{{end}}{{end}}
+
+{{/* ---- Overview ---- */}}
+{{define "frag-fn-overview"}}{{with .Data}}{{with .Overview}}{{template "fn-overview" (dict "O" . "F" $.Data.Fn "Base" $.Data.Base)}}{{end}}{{end}}{{end}}
+{{define "fn-overview"}}{{$o := .O}}{{$f := .F}}
+<div id="fn-overview">
+<div class="fn-title"><div><h1>{{$f.Slug}}</h1>
+<div class="fn-meta"><span class="fn-url"><span class="mono">{{$f.URL}}</span>{{template "copy-text" $f.URL}}</span>
+<span class="muted" title="{{$f.UpdatedFull}}">{{icon "clock" 14}} Deployed {{$f.Updated}} (version {{$f.Version}})</span></div></div>
+<div class="fn-ranges" role="group" aria-label="Time range">{{range $o.Ranges}}<a href="{{.Href}}" hx-get="{{.Href}}" hx-target="#fn-overview" hx-swap="outerHTML" hx-push-url="true" {{if .On}}aria-current="true"{{end}}>{{if .On}}{{icon "check" 14}}{{end}}{{.Label}}</a>{{end}}</div></div>
+
+<section class="fn-card"><div class="fn-stats">
+<div><span class="mono-label"><i class="fn-dot dot-n"></i>Total invocations</span><b>{{$o.Calls}}</b></div>
+<div><span class="mono-label"><i class="fn-dot dot-5"></i>5xx rate</span><b>{{$o.Rate5}}</b></div>
+<div><span class="mono-label"><i class="fn-dot dot-4"></i>4xx rate</span><b>{{$o.Rate4}}</b></div>
+<a class="icon-btn fn-ext" href="{{$.Base}}/logs" aria-label="Open the logs" title="Open the logs">{{icon "external"}}</a></div>
+{{template "fn-chart" $o.CallsChart}}</section>
+
+<div class="fn-sec"><h2>Errors in the last 24h</h2><a class="btn" href="{{$.Base}}/logs{{qs "level" "error"}}">{{icon "external"}}View logs</a></div>
+<div class="fn-note">{{icon "eye"}}<span>{{if $o.DayErrors}}<b>{{$o.DayText}}</b>{{else}}{{$o.DayText}}{{end}}</span></div>
+
+<div class="fn-sec"><h2>Performance</h2></div>
+<section class="fn-card"><div class="fn-stats"><div><span class="mono-label">Average execution time</span><b>{{$o.Avg}}</b></div><div><span class="mono-label">Max execution time</span><b>{{$o.Max}}</b></div></div>
+{{template "fn-chart" $o.PerfChart}}</section>
+
+<div class="fn-sec"><h2>Usage</h2></div>
+<section class="fn-card fn-plain"><p class="muted">CPU time and memory use are not reported by the edge runtime that kilerstack uses. Counters above come from the gateway: they start at {{$o.Since}} and reset when kilerstack restarts. Last call: {{$o.LastCall}}.</p></section>
+</div>{{end}}
+
+{{define "fn-chart"}}{{if .Empty}}<div class="fn-empty">{{icon "info" 18}}<b>No data to show</b><span>Call the function, then reload. Counters live in memory.</span></div>
+{{else}}<div class="fn-chartbox"><span class="fn-ymax mono">{{.Max}}</span>
+<svg class="fn-chart" viewBox="0 0 {{.Width}} {{.Height}}" preserveAspectRatio="none" role="img" aria-label="{{.Label}}">
+<line class="fn-grid" x1="0" y1="0.5" x2="{{.Width}}" y2="0.5"/><line class="fn-grid" x1="0" y1="{{.Height}}" x2="{{.Width}}" y2="{{.Height}}"/>
+{{range .Bars}}<rect class="b-{{.Class}}" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}"><title>{{.Title}}</title></rect>{{end}}</svg>
+<div class="fn-axis mono"><span>{{.From}}</span><span>{{.To}}</span></div></div>{{end}}{{end}}
+
+{{/* ---- Logs ---- */}}
+{{define "frag-fn-logs-body"}}{{with .Data}}{{with .Logs}}{{template "fn-logs-body" .}}{{end}}{{end}}{{end}}
+{{define "fn-logs-tab"}}
+<form class="toolbar fn-filter" role="search" aria-label="Filter logs" hx-get="{{.Base}}" hx-target="#fn-logs-body" hx-swap="outerHTML" hx-push-url="true">
+<label class="search-input">{{icon "search"}}<span class="sr">Filter logs</span><input type="search" name="q" value="{{.Q}}" placeholder="Filter by method, path, status or text" data-slash autocomplete="off" hx-get="{{.Base}}" hx-include="closest form" hx-trigger="input changed delay:300ms, search" hx-target="#fn-logs-body" hx-swap="outerHTML" hx-push-url="true"></label>
+<label class="sr" for="fl-level">Level</label><select id="fl-level" name="level" hx-get="{{.Base}}" hx-include="closest form" hx-target="#fn-logs-body" hx-swap="outerHTML" hx-push-url="true"><option value="all" {{sel .Level "all"}}>All levels</option><option value="error" {{sel .Level "error"}}>Errors only</option></select>
+<div class="check"><input id="fl-live" type="checkbox" name="live" value="1" {{chk .Live}} hx-get="{{.Base}}" hx-include="closest form" hx-target="#fn-logs-body" hx-swap="outerHTML" hx-push-url="true"><label for="fl-live">Live</label></div>
+<button type="submit">{{icon "refresh"}}Refresh</button></form>
+{{template "fn-logs-body" .}}{{end}}
+{{define "fn-logs-body"}}<div id="fn-logs-body" {{if .Live}}hx-get="{{.Base}}?live=1&amp;level={{.Level}}&amp;q={{esc .Q}}" hx-trigger="every 3s" data-poll hx-target="this" hx-swap="outerHTML"{{end}}>
+<h2 class="fn-h">Requests</h2>
+{{if .Invocations}}<div class="tbl-wrap visible"><table class="fn-tbl"><thead><tr><th scope="col">Date</th><th scope="col">Method</th><th scope="col">Pathname</th><th scope="col">Status</th><th scope="col" class="num">Time</th></tr></thead><tbody>
+{{range .Invocations}}<tr><td class="mono">{{.Time}}</td><td class="mono">{{.Method}}</td><td class="mono">{{.Path}}</td><td>{{template "badge" (dict "Kind" .Class "Text" (str .Status))}}</td><td class="num">{{.Ms}}</td></tr>{{end}}</tbody></table></div>
+<p class="muted">The newest 100 requests since {{.Since}}. They are kept in memory.</p>
+{{else}}<div class="fn-empty">{{icon "info" 18}}<b>No results found</b><span>No request matches. Requests are counted since kilerstack started ({{.Since}}).</span></div>{{end}}
+<h2 class="fn-h">Runtime output</h2>
+<div class="muted">{{.Note}}</div>
+<div class="logbox wrap" id="fn-log-body">{{if .Lines}}{{loglines .Lines}}{{else}}No log lines.{{end}}</div>
+</div>{{end}}
+
+{{/* ---- Code ---- */}}
+{{define "frag-fn-code"}}{{with .Data}}{{with .Code}}{{template "fn-code" .}}{{end}}{{end}}{{end}}
+{{define "fn-code"}}<div id="fn-code" class="fn-codewrap">
+{{if .Err}}<div class="banner error" role="alert"><b>Could not read the source.</b><span class="wrap-text">{{.Err}}</span></div>
+{{else if .None}}{{template "empty-state" (dict "Icon" "code" "Title" "No source on disk" "Text" "The files of this function are not in the data directory of this instance.")}}
+{{else}}
+<aside class="fn-tree" aria-label="Files"><div class="mono-label">Files</div><ul>
+{{range .Rows}}{{if .Dir}}<li class="fn-dir">{{icon "folder" 14}}{{.Name}}</li>{{else}}<li><a href="{{.Href}}" hx-get="{{.Href}}" hx-target="#fn-code" hx-swap="outerHTML" hx-push-url="true" {{if .Active}}aria-current="true"{{end}}>{{icon "file" 14}}<span>{{.Name}}</span></a></li>{{end}}{{end}}</ul></aside>
+<section class="fn-viewer" aria-label="{{.Sel}}"><div class="fn-vhead"><span class="mono">{{.Sel}}</span><span class="muted">{{.Size}} &middot; read only</span></div>
+{{if .Binary}}<div class="fn-empty">{{icon "file" 18}}<b>Binary file</b><span>Download the function to read it.</span></div>
+{{else}}<ol class="fn-lines" tabindex="0" aria-label="Source of {{.Sel}}">{{range .Lines}}<li><code>{{.}}</code></li>{{end}}</ol>{{if .Trunc}}<p class="muted fn-pad">Only the first 512 KB are shown.</p>{{end}}{{end}}
+<p class="muted fn-pad">To change the code, edit it locally and deploy again with the CLI or the upload page.</p></section>
+{{end}}</div>{{end}}
+
+{{/* ---- Settings ---- */}}
+{{define "fn-settings"}}{{$s := .S}}{{$f := .F}}
+{{template "fn-config-card" $s}}
+<section class="scard fn-wide" id="fn-invoke-card"><div class="scard-body"><div class="scard-head"><h3>Invoke function</h3><p>Call this function from your app or a shell.</p></div>{{template "fn-invoke" $s}}</div></section>
+<section class="scard fn-wide"><div class="scard-body"><div class="scard-head"><h3>Develop locally</h3><p>Commands for your machine.</p></div>
+{{range $i, $cmd := $s.Local}}<div class="copyrow"><div class="val" id="loc-{{$i}}">{{$cmd}}</div>{{template "copy-text" $cmd}}</div>{{end}}</div></section>
+<section class="scard fn-wide fn-danger"><div class="scard-body"><div class="scard-head"><h3>Delete function</h3><p>Once your function is deleted, it can no longer be restored.</p></div></div>
+<div class="scard-foot"><span class="scard-note">The files and the record are removed.</span><button type="button" class="btn-danger" hx-get="{{$s.Base}}/_delete" hx-target="#modal-root" hx-swap="innerHTML">Delete function</button></div></section>{{end}}
+
+{{define "fn-config-card"}}{{template "scard-open" (dict "ID" "fn-config" "Title" "Function configuration" "Desc" "Your slug and endpoint URL stay the same." "Action" (printf "%s/settings" .Base))}}
+<div class="field"><label for="fc-name">Name</label><input id="fc-name" type="text" value="{{.Slug}}" readonly><div class="hint">The name of a deployed function cannot change. Deploy under a new name instead.</div></div>
+<div class="st-opt fn-opt"><label class="st-switch"><input id="fc-jwt" type="checkbox" role="switch" name="verify_jwt" value="1" {{chk .VerifyJWT}}><span class="st-knob" aria-hidden="true"></span></label>
+<div><label for="fc-jwt">Verify JWT</label><p class="hint">Callers must send a JWT signed with the project secret in the Authorization header. The anon key passes. Turn it off when the function checks tokens itself.</p></div></div>
+{{if .Warn}}<div class="banner warn" role="alert"><b>Anyone on the internet can call this function without a token.</b>Press Save again to confirm.</div><input type="hidden" name="ack" value="1">{{end}}
+{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+{{template "scard-close" (dict "Note" .Note)}}{{end}}
+
+{{define "frag-fn-invoke"}}{{with .Data}}{{with .Settings}}{{template "fn-invoke" .}}{{end}}{{end}}{{end}}
+{{define "fn-invoke"}}<div id="fn-invoke">
+<nav class="tabs fn-langs" aria-label="Language">{{$cur := .Lang}}{{range .Langs}}<a href="{{.Href}}" hx-get="{{.Href}}" hx-target="#fn-invoke" hx-swap="outerHTML" hx-push-url="true" {{if eq .Key $cur}}aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav>
+<div class="fn-snip"><pre class="block" id="fn-snippet">{{.Snippet}}</pre><div class="fn-snip-copy">{{template "copy" "#fn-snippet"}}</div></div>
+<a class="btn-sm btn" href="{{.KeyLink}}" hx-get="{{.KeyLink}}" hx-target="#fn-invoke" hx-swap="outerHTML" hx-push-url="true">{{icon "key" 14}}{{if .ShowKey}}Hide anon key{{else}}Show anon key{{end}}</a>
+</div>{{end}}
+
+{{define "fn-delete-dialog"}}<dialog aria-labelledby="fdd-title"><div class="dlg"><h2 id="fdd-title">Delete function "{{.Slug}}"?</h2><p>The function stops answering at once. This cannot be undone.</p>{{template "fn-delete-form" .}}</div></dialog>{{end}}
+{{define "fn-delete-form"}}<form id="fn-delete-form" hx-post="/projects/{{.Ref}}/functions/{{path .Slug}}/delete" hx-target="#fn-delete-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<div class="field"><label for="fdd-confirm">Type <code>{{.Slug}}</code> to confirm</label><input id="fdd-confirm" type="text" name="confirm" data-confirm="{{.Slug}}" autocomplete="off" placeholder="{{.Slug}}">{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}</div>
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-danger" data-confirm-btn disabled>Delete function</button></div></form>{{end}}
+
+{{/* ---- Test panel (sheet): ?new=test ---- */}}
+{{define "sheet"}}{{with .Data}}{{with .Test}}
+{{template "sheet-open" (dict "Title" (printf "Test %s" .Slug) "Desc" "Send one request through the gateway and see the answer." "Wide" true "Close" (urlClose $.URL))}}
+<form id="invoke-form" class="fn-test" hx-post="{{.Base}}/_invoke" hx-target="#invoke-result" hx-swap="innerHTML" hx-disabled-elt="#send-btn">
+<div class="row"><div class="field w120"><label for="iv-method">HTTP method</label><select id="iv-method" name="method">{{range .Methods}}<option>{{.}}</option>{{end}}</select></div>
+<div class="field"><label for="iv-auth">Authorization</label><select id="iv-auth" name="auth" data-auth-select><option value="anon">Anon key</option><option value="service">Service role key</option><option value="user">A signed-in user</option><option value="none">None (my own header)</option></select></div></div>
+<div class="field hidden" id="iv-user"><label for="iv-uid">User id</label><input id="iv-uid" class="code" type="text" name="user_id" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off"><div class="hint">The panel signs a token for this user that is valid for 5 minutes.</div></div>
+<div class="field"><label for="iv-path">Path</label><div class="fn-pathrow"><span class="mono muted" title="{{.URL}}">/functions/v1/{{.Slug}}</span><input id="iv-path" class="code" type="text" name="path" placeholder="/optional/sub/path" autocomplete="off"></div></div>
+<div class="field"><label for="iv-body">Request body</label><textarea id="iv-body" class="code" name="body" rows="5" spellcheck="false">{{.Body}}</textarea></div>
+<div class="field"><div class="fn-rowhead"><span class="lbl">Headers</span><button type="button" class="btn-sm" data-add-row="#iv-headers" data-names="hn,hv" data-ph="Header,Value">{{icon "plus" 14}}Add header</button></div>
+<div id="iv-headers" class="fn-rows"><div class="fn-kvrow"><input class="code" type="text" name="hn" value="Content-Type" aria-label="Header name" autocomplete="off"><input class="code" type="text" name="hv" value="application/json" aria-label="Header value" autocomplete="off"><button type="button" class="icon-btn" data-del-row aria-label="Remove header">{{icon "trash" 16}}</button></div></div></div>
+<div class="field"><div class="fn-rowhead"><span class="lbl">Query parameters</span><button type="button" class="btn-sm" data-add-row="#iv-query" data-names="qn,qv" data-ph="Name,Value">{{icon "plus" 14}}Add parameter</button></div>
+<div id="iv-query" class="fn-rows"></div></div>
+<div id="invoke-result" class="fn-result" aria-live="polite"><div class="fn-empty">{{icon "send" 18}}<b>Send your first test request</b><span>The answer shows here.</span></div></div>
+</form>
+{{template "sheet-foot"}}<a class="btn" href="{{urlClose $.URL}}" data-sheet-close>Close</a><button type="submit" form="invoke-form" id="send-btn" class="btn-primary">{{icon "send"}}Send Request</button>
+{{template "sheet-end"}}
+{{end}}{{end}}{{end}}
+
+{{define "fn-invoke-result"}}{{if .Err}}<div class="banner error" role="alert"><b>The request did not complete.</b><span class="wrap-text">{{.Err}}</span>{{if .Ms}}<span class="muted">After {{.Ms}}.</span>{{end}}</div>
+{{else}}<div class="fn-resbar">{{template "badge" (dict "Kind" .Class "Text" (printf "%d %s" .Status .StatusText))}}<span class="muted">{{.Ms}} &middot; {{.Size}}</span></div>
+<details class="sect"><summary>Response headers ({{len .Headers}})</summary><dl class="kv fn-hdrs">{{range .Headers}}<dt class="mono">{{.Name}}</dt><dd class="mono">{{.Value}}</dd>{{end}}</dl></details>
+{{if .Binary}}<p class="muted">The body is binary data and is not shown.</p>{{else if .Body}}<pre class="block fn-body">{{.Body}}</pre>{{if .Truncated}}<p class="muted">Only the first 512 KB are shown.</p>{{end}}{{else}}<p class="muted">The answer has no body.</p>{{end}}{{end}}{{end}}

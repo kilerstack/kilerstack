@@ -1,0 +1,68 @@
+{{define "title"}}Migrations{{end}}
+{{define "main"}}{{with .Data}}
+{{if eq .Tab "import"}}{{template "page-head" (dict "Title" "Import" "Desc" "Bring data from another database into this project.")}}
+{{else}}{{template "page-head" (dict "Title" "Database Migrations" "Desc" "SQL migrations applied to the database of this project.")}}{{end}}
+{{template "banner" $.Banner}}
+{{if eq .Tab "migrations"}}{{template "migrations-pane" .}}{{else}}{{template "import-step" .Import}}{{end}}
+{{end}}{{end}}
+
+{{define "push-cmd"}}<div class="copyrow"><div class="val" id="push-cmd">{{.PushCmd}}</div>{{template "copy" "#push-cmd"}}</div>{{end}}
+
+{{define "migrations-pane"}}
+{{if .Migrations}}<div class="tbl-wrap"><table><thead><tr><th scope="col">Version</th><th scope="col">Name</th><th scope="col" class="num">Statements</th></tr></thead><tbody>
+{{range .Migrations}}<tr><td class="mono">{{.Version}}</td><td>{{.Name}}</td><td class="num">{{.Statements}}</td></tr>{{end}}</tbody></table></div>
+<h2>Apply new files from your machine</h2>
+{{else}}{{template "empty-state" (dict "Icon" "database" "Title" "No migrations applied" "Text" "Run your first migration: push SQL files from your machine with this command.")}}<div class="spaced"></div>{{end}}
+{{template "push-cmd" .}}
+{{end}}
+
+{{define "import-step"}}<div id="import-step" {{if eq .Step 3}}hx-get="/projects/{{.Ref}}/database/import/_status" hx-trigger="every 2s" data-poll hx-target="this" hx-swap="outerHTML"{{end}}>
+<ol class="steps"><li class="{{if gt .Step 1}}done{{else}}cur{{end}}">1 Source</li><li class="{{if gt .Step 2}}done{{else if eq .Step 2}}cur{{end}}">2 Dry run</li><li class="{{if gt .Step 3}}done{{else if eq .Step 3}}cur{{end}}">3 Import</li><li class="{{if eq .Step 4}}cur{{end}}">4 Verify</li></ol>
+{{if eq .Step 1}}{{template "import-source" .}}{{else if eq .Step 2}}{{template "import-dry" .}}{{else if eq .Step 3}}{{template "import-running" .}}{{else}}{{template "import-verify" .}}{{end}}
+</div>{{end}}
+
+{{define "import-source"}}<div class="card narrow"><h2>Import from Supabase cloud</h2>
+<p class="muted">You need the JWT secret and the database connection string of the cloud project. Copy them from the Supabase dashboard.</p>
+<form hx-post="/projects/{{.Ref}}/database/import/dry" hx-target="#import-step" hx-swap="outerHTML" hx-indicator="#dry-running" hx-disabled-elt="find button[type=submit]">
+<div class="field"><label for="im-src">Source database URL</label><input id="im-src" class="code" type="password" name="source" autocomplete="off" placeholder="postgresql://postgres:password@db.xxxx.supabase.co:5432/postgres">{{with .Errors.source}}<div class="err">{{.}}</div>{{end}}</div>
+<div class="field"><label for="im-anon">Cloud anon key (to check the JWT secret matches)</label><input id="im-anon" class="code" type="text" name="anon" value="{{.Anon}}" autocomplete="off"></div>
+<div class="hint">The URL is used once and is not stored.</div>
+<div class="form-actions"><button type="submit" class="btn-primary">Run dry run</button><span id="dry-running" class="ind muted">Running the dry run. This can take a minute...</span></div></form></div>{{end}}
+
+{{define "import-dry"}}{{with .Report}}
+{{if $.KeyNote}}<div class="banner {{if not $.KeyOK}}warn{{end}}"><b>{{$.KeyNote}}</b></div>{{end}}
+<div class="card"><h2>Dry run result</h2>
+<dl class="kv">
+<dt>Source version</dt><dd>{{if .SourceVersion}}{{.SourceVersion}}{{else}}--{{end}}</dd>
+<dt>Tables to copy</dt><dd>public {{.PublicTables}} &middot; auth {{len .Auth}} &middot; storage meta {{len .Storage}}</dd>
+<dt>Rows (estimate)</dt><dd>{{range $i, $t := .Auth}}{{if $i}} &middot; {{end}}{{$t.Table}} {{num $t.SourceRows}}{{end}}</dd>
+<dt>Column mapping</dt><dd>{{if $.Lines}}{{range $.Lines}}<div>{{.}}</div>{{end}}{{else}}no differences{{end}}</dd>
+<dt>Skipped statements</dt><dd>{{if $.Skipped}}{{range $.Skipped}}<div>{{.}}</div>{{end}}{{else}}none{{end}}</dd>
+<dt>Cron jobs found</dt><dd>{{.CronJobs}}{{if .CronJobs}} -&gt; copied to kilerstack cron{{end}}</dd>
+<dt>Warnings</dt><dd>{{len .Warnings}}{{if .Warnings}} <details class="sect"><summary>Show</summary>{{range .Warnings}}<div>{{.}}</div>{{end}}</details>{{end}}</dd>
+<dt>Errors</dt><dd>{{if .Errors}}<span class="st-error">{{len .Errors}}</span>{{range .Errors}}<div class="st-error">{{.}}</div>{{end}}{{else}}0{{end}}</dd></dl></div>
+{{if $.Err}}<div class="banner error"><b>The dry run reported a problem.</b>{{$.Err}}</div>{{end}}
+<form hx-post="/projects/{{$.Ref}}/database/import/start" hx-target="#import-step" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="draft" value="{{$.Draft}}">
+<div class="check"><input id="im-clean" type="checkbox" name="clean" value="1" data-show-on="#im-clean-box"><label for="im-clean">Replace existing data in this project (second pass at cutover)</label></div>
+<div id="im-clean-box" class="banner warn hidden"><b>This drops every object in the public schema of this project before the copy.</b>Tables and rows that are not in the source are lost. Take a backup first (Migrations &amp; backups).
+<div class="field"><label for="im-clean-confirm">Type the project name to confirm</label><input id="im-clean-confirm" type="text" name="clean_confirm" autocomplete="off"><div id="im-clean-err" class="err"></div></div></div>
+<div class="form-actions"><button type="button" hx-post="/projects/{{$.Ref}}/database/import/reset" hx-target="#import-step" hx-swap="outerHTML">Back</button>
+<button type="submit" class="btn-primary" {{if or .Errors $.Err}}disabled{{end}}>Start import</button></div></form>
+{{end}}{{end}}
+
+{{define "import-running"}}<div class="banner" role="status"><b>Importing... {{.Job.Elapsed}} s</b>{{template "steps" .Job}}<div class="muted">Closing the browser does not stop the import. Open this page again to see the state.</div></div>{{end}}
+
+{{define "import-verify"}}
+{{if .Failed}}<div class="banner error" role="alert"><b>Import failed.</b><pre class="block">{{tail .Failed 10}}</pre>
+<div class="acts"><button type="button" hx-post="/projects/{{.Ref}}/database/import/reset" hx-target="#import-step" hx-swap="outerHTML">Retry</button><a href="/projects">Delete project...</a></div></div>
+{{else}}<div class="banner"><b>Import finished.</b></div>{{end}}
+{{if .Counts}}<h2>Source and target row counts</h2>
+<div class="tbl-wrap"><table><thead><tr><th scope="col">Table</th><th scope="col" class="num">Source</th><th scope="col" class="num">Target</th></tr></thead><tbody>
+{{range .Counts}}<tr><td class="mono">{{.Table}}</td><td class="num">{{num .Source}}</td><td class="num {{if .Diff}}st-error{{end}}">{{num .Copied}}</td></tr>{{end}}</tbody></table></div>{{end}}
+{{if not .Failed}}<h2>Next steps</h2><ul>
+<li>Auth &gt; Providers and SMTP: enter the Apple, Google and SMTP settings. Send a test email.</li>
+<li>Deploy functions with <code>kilerstack functions deploy</code> and set their secrets.</li>
+<li>Try sign in, sign up, Apple/Google and account delete with a development build.</li></ul>
+<div class="form-actions"><button type="button" hx-post="/projects/{{.Ref}}/database/import/reset" hx-target="#import-step" hx-swap="outerHTML">Start over</button></div>{{end}}
+{{end}}

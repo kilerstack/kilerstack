@@ -1,0 +1,39 @@
+{{/* Table Editor dialogs and small fragments. Names start with te- (or rls-). */}}
+
+{{define "rls-dialog"}}<dialog aria-labelledby="rls-title"><div class="dlg"><h2 id="rls-title">Enable RLS on {{.Schema}}.{{.Table}}?</h2>{{template "rls-form" .}}</div></dialog>{{end}}
+{{define "rls-form"}}<form id="rls-form" hx-post="/projects/{{.Ref}}/_rls" hx-target="#rls-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="table" value="{{.Table}}">
+<p>With RLS on and no policy, apps get no rows. Add policies in the SQL editor.</p>
+<pre class="block">{{.SQL}}</pre>{{with .Err}}<div class="banner error"><b>{{.}}</b></div>{{end}}
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-primary">Run</button></div></form>{{end}}
+
+{{define "te-delete-rows"}}<dialog aria-labelledby="te-dr-t"><div class="dlg"><h2 id="te-dr-t">Delete {{.Count}} {{if eq .Count 1}}row{{else}}rows{{end}}?</h2>{{template "te-delete-form" .}}</div></dialog>{{end}}
+{{define "te-delete-form"}}<form id="te-delete-form" hx-post="/projects/{{.Ref}}/tables/delete-rows" hx-target="#te-delete-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" hx-push-url="false">
+<input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="table" value="{{.Table}}"><input type="hidden" name="role" value="{{.Role}}"><input type="hidden" name="uid" value="{{.UID}}">
+{{range .Keys}}<input type="hidden" name="key" value="{{.}}">{{end}}
+<p>This deletes {{if eq .Count 1}}the selected row{{else}}{{.Count}} rows{{end}} from <code>{{.Schema}}.{{.Table}}</code>. It cannot be undone.</p>
+{{if ne .Role "postgres"}}<p class="muted">Role is {{.Role}}: the delete runs with row level security and is then rolled back.</p>{{end}}
+{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+<div class="dlg-actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="btn-danger">Delete {{if eq .Count 1}}row{{else}}{{.Count}} rows{{end}}</button></div></form>{{end}}
+
+{{define "te-dup"}}<dialog aria-labelledby="te-dup-t"><div class="dlg"><h2 id="te-dup-t">Duplicate table {{.Table}}</h2>{{template "te-dup-form" .}}</div></dialog>{{end}}
+{{define "te-dup-form"}}<form id="te-dup-form" hx-post="/projects/{{.Ref}}/tables/dup" hx-target="#te-dup-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" hx-push-url="false">
+<input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="table" value="{{.Table}}">
+<div class="field"><label for="te-dup-name">Name of the copy</label><input id="te-dup-name" type="text" name="name" value="{{.Name}}" autocomplete="off" autofocus></div>
+<div class="check"><input id="te-dup-data" type="checkbox" name="data" value="1" {{chk .Data}}><label for="te-dup-data">Also copy the rows</label></div>
+<p class="muted">The copy gets the columns, defaults, indexes and identity of the original. Foreign keys and policies stay behind.</p>
+{{if .SQL}}<pre class="block">{{.SQL}}</pre>{{end}}
+{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-primary">Duplicate table</button></div></form>{{end}}
+
+{{define "te-drop"}}<dialog aria-labelledby="te-drop-t"><div class="dlg"><h2 id="te-drop-t">Delete {{if eq .Kind "table"}}table{{else}}{{.Kind}}{{end}} {{.Table}}?</h2>{{template "te-drop-form" .}}</div></dialog>{{end}}
+{{define "te-drop-form"}}<form id="te-drop-form" hx-post="/projects/{{.Ref}}/tables/drop" hx-target="#te-drop-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" hx-push-url="false">
+<input type="hidden" name="schema" value="{{.Schema}}"><input type="hidden" name="table" value="{{.Table}}"><input type="hidden" name="kind" value="{{.Kind}}">
+<p>This drops <code>{{.Schema}}.{{.Table}}</code> and all its data. It cannot be undone.</p>
+<div class="field"><label for="te-drop-c">Type <code>{{.Table}}</code> to confirm</label><input id="te-drop-c" type="text" name="confirm" data-confirm="{{.Table}}" autocomplete="off" autofocus></div>
+<div class="check"><input id="te-drop-cas" type="checkbox" name="cascade" value="1"><label for="te-drop-cas">Also drop objects that depend on it (cascade)</label></div>
+{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-danger" data-confirm-btn disabled>Delete {{if eq .Kind "table"}}table{{else}}{{.Kind}}{{end}}</button></div></form>{{end}}
+
+{{define "te-users"}}{{if .Hits}}<ul class="te-hits">{{range .Hits}}<li><a href="{{.Href}}" hx-get="{{.Href}}" hx-target="#te-view" hx-swap="outerHTML" hx-push-url="true"><span>{{if .Email}}{{.Email}}{{else}}(no email){{end}}</span><small class="mono">{{.ID}}</small></a></li>{{end}}</ul>
+{{else}}<div class="muted te-picked">{{if .Q}}No user matches.{{else}}No users yet.{{end}}</div>{{end}}{{end}}

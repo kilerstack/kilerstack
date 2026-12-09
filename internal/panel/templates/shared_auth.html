@@ -1,0 +1,31 @@
+{{/* Authentication partials used by more than one page: the stylesheet, settings rows, a settings card with its own Save. */}}
+
+{{define "auth-css"}}<link rel="stylesheet" href="/static/auth.css">{{end}}
+
+{{/* One setting. dict: R (rowView). A switch, a select, a secret, a number or a text field. */}}
+{{define "settings-row"}}{{with .R}}{{$f := .F}}
+<div class="srow{{if .Err}} has-err{{end}}">
+<div class="srow-text"><label for="f-{{$f.Name}}">{{$f.Label}}</label>{{with $f.Desc}}<p>{{.}}</p>{{end}}</div>
+<div class="srow-ctl">
+{{if eq $f.Kind "bool"}}<label class="tgl"><input id="f-{{$f.Name}}" type="checkbox" role="switch" name="{{$f.Name}}" value="1" {{chk .On}}><span class="tgl-ui" aria-hidden="true"></span><span class="sr">{{$f.Label}}</span></label>
+{{else if eq $f.Kind "select"}}{{$v := .Val}}<select id="f-{{$f.Name}}" name="{{$f.Name}}">{{range $f.Opts}}<option value="{{.V}}" {{sel .V $v}}>{{.L}}</option>{{end}}</select>
+{{else if eq $f.Kind "secret"}}<input id="f-{{$f.Name}}" type="password" name="{{$f.Name}}" autocomplete="new-password" placeholder="{{if .Set}}Stored. Leave blank to keep.{{else}}Not set{{end}}">
+<div class="secret-state">{{if .Set}}{{template "badge" (dict "Kind" "ok" "Text" "Set")}} <label class="check inline"><input type="checkbox" name="clear_{{$f.Name}}" value="1"> Remove the stored value</label>{{else}}{{template "badge" (dict "Text" "Not set")}}{{end}}</div>
+{{else}}<div class="unit{{if not $f.Unit}} nounit{{end}}"><input id="f-{{$f.Name}}" type="{{if eq $f.Kind "url"}}url{{else if eq $f.Kind "text"}}text{{else}}number{{end}}" name="{{$f.Name}}" value="{{.Val}}" placeholder="{{$f.Placeholder}}" autocomplete="off"{{if $f.Mono}} class="code"{{end}}{{if ne $f.Kind "url"}}{{if ne $f.Kind "text"}} min="{{$f.Min}}" max="{{$f.Max}}"{{end}}{{end}}{{if .Err}} aria-invalid="true"{{end}}>{{with $f.Unit}}<span class="u">{{.}}</span>{{end}}</div>
+{{with .Hourly}}<div class="hourly">{{.}}</div>{{end}}{{end}}
+{{with .Err}}<div class="err" role="alert">{{.}}</div>{{end}}
+</div></div>{{end}}{{end}}
+
+{{/* A settings card with rows and its own Save. Arg: cardView. It swaps itself on save. */}}
+{{define "settings-card"}}<form class="cardx" id="card-{{.Def.ID}}" data-card-form hx-post="/projects/{{.Ref}}/auth/config/{{.Def.ID}}" hx-target="this" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" autocomplete="off">
+{{if .Def.Desc}}<div class="cardx-head"><h3>{{.Def.Title}}</h3><p>{{.Def.Desc}}</p></div>{{end}}
+{{range .Rows}}{{template "settings-row" (dict "R" .)}}{{end}}
+<div class="cardx-foot"><span class="cardx-note{{if .NoteOK}} ok{{else if .Note}} bad{{end}}" aria-live="polite">{{.Note}}{{with .Logs}} <a href="{{.}}">Open auth logs</a>{{end}}<span class="ind">Applying... auth restarts, this takes a few seconds.</span></span><button type="submit" class="btn-primary" disabled>Save changes</button></div>
+</form>{{end}}
+
+{{/* The rows of a card inside a sheet. The sheet footer holds Cancel and Save (form="sheet-form"). */}}
+{{define "settings-sheet-form"}}<form id="sheet-form" class="cardx sheetx" hx-post="/projects/{{.Ref}}/auth/config/{{.Def.ID}}" hx-target="#sheet-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" autocomplete="off">
+<input type="hidden" name="_sheet" value="1">
+{{with .Note}}<div class="banner error" role="alert"><b>{{.}}</b></div>{{end}}
+{{range .Rows}}{{template "settings-row" (dict "R" .)}}{{end}}
+</form>{{end}}
