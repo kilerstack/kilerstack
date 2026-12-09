@@ -221,3 +221,18 @@ Deno permissions of a worker: `--allow-net --allow-env --allow-sys --allow-impor
   `docker run --rm --user deno -v /tmp/runner.test:/runner.test:ro --tmpfs /tmp:exec,uid=1993,gid=1993 --entrypoint /runner.test denoland/deno:debian-2.5.6 -test.v`
   (use `GOARCH=amd64` on an Intel machine).
   The e2e files `functions.test.mjs`, `panel-functions.test.mjs` and `functions-extra.test.mjs` run in both modes.
+
+### Measured (one machine, arm64, OrbStack, warm module cache, 2026-12-09)
+
+| | edge-runtime (`container`) | builtin |
+|---|---|---|
+| Image size | 685 MB | 211 MB |
+| Container idle (up, no function called), `docker stats` | 19 MiB | 2 MiB |
+| 3 functions warm (hello, echo, one with supabase-js) | 87-91 MiB | 65-88 MiB |
+| 1 function warm after a restart | 33 MiB | 17 MiB |
+| First request of a function, runtime already up (hello / echo / supabase-js) | 68 / 47 / 127 ms | 103 / 41 / 116 ms |
+| Container removed, first 200 after that (runtime start + one cold function) | 0.91-0.96 s | 0.34-0.62 s |
+
+A process costs more to start than an isolate (about +30 ms for a plain function) and each warm process holds its own V8
+(about 15-25 MiB for a small function). The shared edge-runtime container holds a fixed 19 MiB base. Builtin wins when functions are idle
+(idle processes stop; the base is 2 MiB) and loses a little when many functions are warm at once.
