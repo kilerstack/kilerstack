@@ -10,7 +10,8 @@ internal/names/        every name derived from the product name; KILERSTACK_LEGA
 internal/dockerx/      docker CLI wrapper (no SDK); refuses names outside ks-<instance>-
 internal/pg/           pgx helpers
 internal/dbschema/     SQL migration registry + runner (template, meta)
-internal/bootstrap/    network, Postgres container, roles, meta DB, kilerstack_template
+internal/bootstrap/    network, Postgres container, roles, meta DB, kilerstack_template, base layer SQL for non-Supabase images
+images/postgres/       own Postgres image (Dockerfile, settings, init, README with the extension table)
 internal/project/      project manager, keys, lifecycle hooks, project_env
 internal/app/          shared services passed to gateway, admin and features
 internal/gateway/      Register(prefix, factory) + gateway (host/path mode, apikey, CORS, REST+Auth proxy)
@@ -46,6 +47,7 @@ Several agents or developers share one machine and one Docker daemon. Each works
 | `KILERSTACK_SHARED_BUFFERS` | Postgres `shared_buffers` | `256MB` |
 | `KILERSTACK_INTERNAL_URL` | how containers reach kilerstack | `host.docker.internal:<port>` on macOS, bridge IP on Linux |
 | `KILERSTACK_LEGACY_NAMES` | `growbase`: use the names of the code base before the rename (see below) | empty |
+| `KILERSTACK_POSTGRES_IMAGE` | Postgres image; applies when the instance is created (see below) | pinned `ghcr.io/supabase/postgres` tag in `internal/config` |
 
 Rules:
 
@@ -92,6 +94,21 @@ The e2e suite follows the switch: `KILERSTACK_LEGACY_NAMES=growbase npm test` ex
 New Postgres containers start with `PGOPTIONS=-c log_statement=none -c log_min_error_statement=panic`, so the image init script does not log
 `ALTER USER ... PASSWORD`. `psql` as `postgres` may set those two parameters (granted in bootstrap). `docker exec ... psql -U <other role>` fails with
 `permission denied to set parameter`: pass `-e PGOPTIONS=` or use `-U supabase_admin`.
+
+## Postgres image
+
+`KILERSTACK_POSTGRES_IMAGE` picks the Postgres image of a **new** instance. The default is the Supabase image.
+`ghcr.io/kilerstack/postgres` (source: `images/postgres`, see its README for the extension table) is the second choice.
+Do not change the image of an instance that already has data: the cluster keeps the roles, extension versions and
+locale of the image that made it. To move, back up and restore into a new instance.
+
+The roles, schemas and grants that the Supabase image creates at init live in `internal/bootstrap/sql/image_base.sql`.
+The kilerstack image runs that file at init. Bootstrap runs it when the instance uses a non-default image and the
+roles are missing. With the default image it runs nothing extra.
+
+Test both modes: `cd e2e && npm test` (default) and `KILERSTACK_POSTGRES_IMAGE=<image> npm test` on a fresh instance.
+Build the image locally: `docker build -f images/postgres/Dockerfile -t ks-<instance>-postgres:dev .`.
+`scripts/postgres-image-smoke.sh <image> <container>` checks an image without kilerstack.
 
 ## Run it
 

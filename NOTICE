@@ -18,3 +18,9 @@ official container images at run time; each keeps its own license:
 
 The SQL schemas in internal/*/sql follow the public table layout of Supabase
 Storage, Realtime and pg_cron so that existing clients and migrations work.
+
+kilerstack also publishes its own Postgres image (images/postgres, ghcr.io/kilerstack/postgres). It is built on the
+official postgres image (PostgreSQL License) and adds PGDG packages (pgvector, PostGIS, pgaudit and others, each under
+its own license), pg_graphql (Apache License 2.0), pg-safeupdate (ISC), pgjwt (MIT) and SQL adapted from the init
+scripts of supabase/postgres tag 17.12.0.006 (PostgreSQL License, Copyright (c) 2020, Supabase). Sources, versions and
+license texts: third_party/README.md.

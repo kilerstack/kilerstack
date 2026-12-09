@@ -60,6 +60,9 @@ const supabase = createClient('http://127.0.0.1:8000/p/<ref>', '<anon key>')
 
 Acceptance tests (real `supabase-js`): `cd e2e && npm install && npm test`.
 
+Postgres image: the default is `ghcr.io/supabase/postgres`. `KILERSTACK_POSTGRES_IMAGE=ghcr.io/kilerstack/postgres:<tag>`
+runs kilerstack's own image instead (new instances only). Details and extension list: [`images/postgres/README.md`](images/postgres/README.md).
+
 Each project gets `http://127.0.0.1:8000/p/<ref>` (path mode) or `https://<ref>.<KILERSTACK_BASE_DOMAIN>` (host mode).
 Moving a project from Supabase cloud: [`docs/migrate-from-supabase.md`](docs/migrate-from-supabase.md).
 Backups, `db push`, `db import`: [`docs/ops.md`](docs/ops.md).
