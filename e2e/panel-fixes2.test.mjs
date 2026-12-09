@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import zlib from 'node:zlib'
 import { startServer, createProject, deleteProject, psql } from './helpers/server.mjs'
 import { panelSession, text } from './helpers/panel.mjs'
+import { META_DB } from './helpers/env.mjs'
 
 let srv, proj, p
 const api = (method, path, body) => srv.admin.request(method, `/projects/${proj.ref}${path}`, body)
@@ -85,7 +86,7 @@ test('supabase_admin is never used silently; it needs the reader to ask, and nev
   assert.equal(asked.ok, true)
   assert.equal(asked.statements[0].elevated, true)
   psql(proj.ref, 'alter table auth.users drop column fix2_probe')
-  for (const sql of ["copy (select 1) to program 'id'", "select pg_read_file('/etc/passwd',0,40)", "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'kilerstack'"]) {
+  for (const sql of ["copy (select 1) to program 'id'", "select pg_read_file('/etc/passwd',0,40)", `select pg_terminate_backend(pid) from pg_stat_activity where datname = '${META_DB}'`]) {
     const r = await exec({ sql, role: 'postgres', elevate: true })
     assert.equal(r.ok, false, sql)
     assert.equal(r.statements[0].elevated, undefined, sql)

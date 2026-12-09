@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createClient } from '@supabase/supabase-js'
 import { startServer, createProject, deleteProject, psql } from './helpers/server.mjs'
-import { BIN, DATA_DIR, INSTANCE, FIRST_PORT, ORIGIN, DB_CONTAINER } from './helpers/env.mjs'
+import { BIN, DATA_DIR, INSTANCE, FIRST_PORT, ORIGIN, DB_CONTAINER, PREFIX, META_DB } from './helpers/env.mjs'
 
 const GROWLY = process.env.APPS_DIR || '/nonexistent'
 const RECALLLY = path.join(GROWLY, 'recallly/supabase/migrations')
@@ -23,9 +23,9 @@ const have = (p) => fs.existsSync(p)
 // Fake cloud (Supabase cloud stand-in).
 const POSTGRES_IMAGE = 'ghcr.io/supabase/postgres:17.12.0.006'
 const GOTRUE_IMAGE = 'ghcr.io/supabase/gotrue:v2.199.0'
-const NET = `ks-${INSTANCE}-net`
-const CLOUD_DB = `ks-${INSTANCE}-cloud-db`
-const CLOUD_AUTH = `ks-${INSTANCE}-cloud-auth`
+const NET = `${PREFIX}-${INSTANCE}-net`
+const CLOUD_DB = `${PREFIX}-${INSTANCE}-cloud-db`
+const CLOUD_AUTH = `${PREFIX}-${INSTANCE}-cloud-auth`
 const CLOUD_AUTH_PORT = FIRST_PORT + 901
 const CLOUD_PW = 'cloudpw'
 const CLOUD_SECRET = 'cloud-jwt-secret-cloud-jwt-secret-1234'
@@ -293,7 +293,7 @@ test('backup: run, list, download, restore into a new project (rows, users, stor
 
 test('backup run --all makes nightly backups and prunes old ones (7 days + 4 weeks)', async () => {
   const p = await newProject('ops-prune')
-  const meta = (sql) => execFileSync('docker', ['exec', '-i', DB_CONTAINER, 'psql', '-U', 'supabase_admin', '-d', 'kilerstack', '-At'], { input: sql, encoding: 'utf8' })
+  const meta = (sql) => execFileSync('docker', ['exec', '-i', DB_CONTAINER, 'psql', '-U', 'supabase_admin', '-d', META_DB, '-At'], { input: sql, encoding: 'utf8' })
   // Old nightly rows: 2..15 days ago and three very old ones. Files do not exist; prune tolerates that.
   const ages = [...Array.from({ length: 14 }, (_, i) => i + 2), 40, 45, 60]
   const values = ages.map((n) => `('${p.ref}', 'ops-prune', 'backups/${p.ref}/fake-${n}.dump', 1, 'nightly', now() - interval '${n} days')`).join(',')

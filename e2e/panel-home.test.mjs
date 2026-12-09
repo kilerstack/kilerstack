@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createClient } from '@supabase/supabase-js'
 import { startServer, createProject, deleteProject, psql, psqlReload } from './helpers/server.mjs'
-import { DATA_DIR } from './helpers/env.mjs'
+import { DATA_DIR, PREFIX } from './helpers/env.mjs'
 
 let srv, proj, proj2, cookie = '', csrf = ''
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -176,7 +176,7 @@ test('JWT, Database and Vault settings show facts and never a secret', async () 
   assert.match(vault.text, /E2E_SECRET/)
   assert.ok(!vault.text.includes('top-secret-value-123'), 'secret values are never shown')
   const infra = await hx(`/projects/${proj.ref}/settings/infrastructure/_body`)
-  assert.match(infra.text, /ks-[a-z0-9]+-db/)
+  assert.match(infra.text, new RegExp(`${PREFIX}-[a-z0-9]+-db`))
   assert.match(infra.text, />rest</)
   assert.equal((await html(`/projects/${proj.ref}/settings/infrastructure`)).status, 200)
 })
