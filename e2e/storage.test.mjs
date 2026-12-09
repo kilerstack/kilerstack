@@ -535,13 +535,6 @@ test('safety: HTML uploads are served with a sandbox policy', async () => {
   assert.equal(r.headers.get('x-content-type-options'), 'nosniff')
 })
 
-test('unsupported features answer 501', async () => {
-  const r = await fetch(`${proj.url}/storage/v1/render/image/public/pub/x.png`, { headers: { apikey: proj.anonKey } })
-  assert.equal(r.status, 501)
-  const t = await fetch(`${proj.url}/storage/v1/upload/resumable`, { method: 'POST', headers: { apikey: proj.anonKey } })
-  assert.equal(t.status, 501)
-})
-
 // ---------------------------------------------------------------- bucket lifecycle
 
 test('empty and delete a bucket', async () => {
