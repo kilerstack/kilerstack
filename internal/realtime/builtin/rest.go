@@ -170,3 +170,50 @@ func jsonErr(w http.ResponseWriter, status int, msg string) {
 	b, _ := json.Marshal(map[string]string{"message": msg})
 	_, _ = w.Write(b)
 }
+
+// replayMessages reads stored broadcasts of a private topic (oldest first).
+func (t *Tenant) replayMessages(ctx context.Context, topic string, sinceMs int64, limit int) ([]*bcast, error) {
+	if limit <= 0 || limit > 25 {
+		limit = 25
+	}
+	pool, err := t.db.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	rows, err := pool.Query(ctx, `select id::text, event, payload::text, binary_payload from (
+			select id, event, payload, binary_payload, inserted_at from realtime.messages
+			where topic = $1 and extension = 'broadcast' and private = true
+			  and inserted_at >= (to_timestamp($2::double precision / 1000.0) at time zone 'utc')
+			  and (expires_at is null or expires_at > (now() at time zone 'utc'))
+			order by inserted_at desc limit $3) r order by inserted_at asc`, topic, sinceMs, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*bcast
+	for rows.Next() {
+		var id string
+		var ev, js *string
+		var bin []byte
+		if err := rows.Scan(&id, &ev, &js, &bin); err != nil {
+			return nil, err
+		}
+		b := &bcast{topic: "realtime:" + topic, enc: encJSON}
+		if ev != nil {
+			b.event = *ev
+		}
+		switch {
+		case bin != nil:
+			b.enc, b.payload = encBinary, bin
+		case js != nil:
+			b.payload = []byte(*js)
+		default:
+			b.payload = []byte("null")
+		}
+		b.meta, _ = json.Marshal(map[string]any{"id": id, "replayed": true})
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}

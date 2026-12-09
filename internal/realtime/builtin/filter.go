@@ -53,11 +53,12 @@ func parseFilters(s string) ([]pgFilter, error) {
 			if !strings.HasPrefix(val, "(") || !strings.HasSuffix(val, ")") {
 				return nil, fmt.Errorf("invalid filter %q: in needs (a,b,c)", p)
 			}
-			items, err := splitTop(val[1:len(val)-1], ',')
+			inner := val[1 : len(val)-1]
+			items, err := splitTop(inner, ',')
 			if err != nil {
 				return nil, err
 			}
-			if len(items) == 0 {
+			if strings.TrimSpace(inner) == "" {
 				return nil, errors.New("in filter needs at least one value")
 			}
 			var b strings.Builder

@@ -56,6 +56,8 @@ type Server struct {
 	// PollInterval is the tick of the WAL watcher.
 	PollInterval time.Duration
 
+	noDB bool // tests: no database, so no listener for database broadcasts
+
 	mu      sync.RWMutex
 	tenants map[string]*Tenant
 	closed  bool
@@ -289,6 +291,9 @@ func (t *Tenant) stopIdle() {
 // ensureMsgs starts the listener for database broadcasts and waits until it
 // listens, so a broadcast sent right after SUBSCRIBED is not missed.
 func (t *Tenant) ensureMsgs(ctx context.Context) {
+	if t.srv.noDB {
+		return
+	}
 	t.mu.Lock()
 	if t.down {
 		t.mu.Unlock()

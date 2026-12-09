@@ -14,8 +14,13 @@ import (
 type joinPayload struct {
 	Config struct {
 		Broadcast struct {
-			Ack  bool `json:"ack"`
-			Self bool `json:"self"`
+			Ack              bool `json:"ack"`
+			Self             bool `json:"self"`
+			ReplicationReady bool `json:"replication_ready"`
+			Replay           *struct {
+				Since int64 `json:"since"`
+				Limit int   `json:"limit"`
+			} `json:"replay"`
 		} `json:"broadcast"`
 		Presence struct {
 			Key     string `json:"key"`
@@ -227,6 +232,15 @@ func (c *Conn) join(m *inMsg) {
 		return
 	}
 
+	// Replay: stored messages of a private channel since a time (ms), oldest first.
+	var replayed []*bcast
+	if r := jp.Config.Broadcast.Replay; r != nil && ch.private {
+		var err error
+		if replayed, err = t.replayMessages(ctx, name, r.Since, r.Limit); err != nil {
+			t.log().Warn("realtime: replay failed", "err", err)
+		}
+	}
+
 	// Membership, reply and first pushes go out under the topic lock, so no
 	// broadcast or presence diff can overtake the reply.
 	key := topicKey(m.Topic, ch.private)
@@ -265,6 +279,12 @@ func (c *Conn) join(m *inMsg) {
 	}
 	if ch.presenceEnabled && ch.policies().presRead {
 		c.send(&outMsg{JoinRef: m.JoinRef, Topic: m.Topic, Event: evPresSt, Payload: tp.presenceStateJSON()})
+	}
+	if jp.Config.Broadcast.ReplicationReady {
+		c.send(&outMsg{JoinRef: m.JoinRef, Topic: m.Topic, Event: evSystem, Payload: sysMessage("Replication connection established", "ok", "system", name)})
+	}
+	for _, b := range replayed {
+		ch.sendBroadcast(b)
 	}
 	tp.mu.Unlock()
 	ch.scheduleExpiry()
@@ -410,7 +430,26 @@ func (ch *Channel) onBroadcast(m *inMsg) {
 			payload = []byte("{}")
 		}
 	}
-	_ = meta
+	if ch.private && persistRequested(meta) {
+		// A stored message goes through the database; its NOTIFY delivers it.
+		if enc != encJSON {
+			if m.Ref != "" {
+				ch.c.send(reply(ch.joinRef, m.Ref, ch.topic, "error", map[string]string{"error": "binary payloads cannot be stored"}))
+			}
+			return
+		}
+		if err := t.sendViaDB(ch.ctx, ch.name, ev, payload); err != nil {
+			t.log().Warn("realtime: cannot store broadcast", "err", err)
+			if m.Ref != "" {
+				ch.c.send(reply(ch.joinRef, m.Ref, ch.topic, "error", map[string]string{"error": "could not store the message"}))
+			}
+			return
+		}
+		if m.Ref != "" {
+			ch.c.send(reply(ch.joinRef, m.Ref, ch.topic, "ok", nil))
+		}
+		return
+	}
 	b := &bcast{topic: ch.topic, event: ev, payload: payload, enc: enc}
 	ch.tpp.Load().fanout(b, ch)
 	if ch.ack && m.Ref != "" {
@@ -421,4 +460,34 @@ func (ch *Channel) onBroadcast(m *inMsg) {
 // authorize asks the database which rights the token has on a private topic.
 func (t *Tenant) authorize(ctx context.Context, cl *claims, name string) (policies, error) {
 	return t.db.authorize(ctx, cl, name)
+}
+
+// persistRequested reads the "persist" key of the binary frame metadata.
+func persistRequested(meta []byte) bool {
+	if len(meta) == 0 {
+		return false
+	}
+	var m struct {
+		Persist json.RawMessage `json:"persist"`
+	}
+	if json.Unmarshal(meta, &m) != nil {
+		return false
+	}
+	p := strings.TrimSpace(string(m.Persist))
+	return p != "" && p != "false" && p != "null"
+}
+
+// sendBroadcast sends one broadcast message to this channel only.
+func (ch *Channel) sendBroadcast(b *bcast) {
+	if ch.c.vsn == vsn1 {
+		if b.enc == encJSON {
+			ch.c.enqueue(frame{data: encodeText(vsn1, &outMsg{Topic: b.topic, Event: evBcast, Payload: b.textPayload()})})
+		}
+		return
+	}
+	if bin := encodeUserBroadcast(b.topic, b.event, b.meta, b.enc, b.payload); bin != nil {
+		ch.c.enqueue(frame{binary: true, data: bin})
+	} else if b.enc == encJSON {
+		ch.c.enqueue(frame{data: encodeText(vsn2, &outMsg{Topic: b.topic, Event: evBcast, Payload: b.textPayload()})})
+	}
 }
