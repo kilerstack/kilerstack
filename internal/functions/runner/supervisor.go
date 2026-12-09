@@ -540,6 +540,11 @@ func (s *Supervisor) checkLimits() {
 		if s.cfg.CPUHardMS == 0 && s.cfg.CPUSoftMS == 0 {
 			continue
 		}
+		select {
+		case <-it.w.ready: // CPU time of the start (loading modules) does not count
+		default:
+			continue
+		}
 		s.mu.Lock()
 		switch {
 		case it.inflight == 0:
