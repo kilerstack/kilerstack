@@ -9,7 +9,7 @@ A multi-project backend in Go that `supabase-js` talks to without code changes.
 
 Self-host many Supabase-style projects on one small server.
 One Postgres cluster, one database per project, GoTrue (auth) and PostgREST (REST) per project,
-a gateway on top. Storage (Go, built in), Realtime (one shared container, one tenant per project),
+a gateway on top. Storage (Go, built in), Realtime (one shared container, one tenant per project; or a Go server inside kilerstack with `KILERSTACK_REALTIME=builtin`),
 Edge Functions (one shared edge-runtime) and a cron/pg_net shim run on top.
 
 Status: early. All six services, the web panel, the CLI and the e2e suite work, and it runs one production server. Expect rough edges.

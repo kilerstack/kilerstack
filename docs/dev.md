@@ -14,6 +14,7 @@ internal/project/      project manager, keys, lifecycle hooks, project_env
 internal/app/          shared services passed to gateway, admin and features
 internal/gateway/      Register(prefix, factory) + gateway (host/path mode, apikey, CORS, REST+Auth proxy)
 internal/admin/        Register(pattern, factory) + /api/admin (auth, tokens, projects)
+internal/realtime/     Realtime: container glue, and builtin/ (the Go server, KILERSTACK_REALTIME=builtin)
 internal/features/     one blank-import file per feature package
 internal/server/       `kilerstack serve`
 internal/panel/        web UI: html/template + htmx (embedded), no business logic
@@ -44,6 +45,7 @@ Several agents or developers share one machine and one Docker daemon. Each works
 | `KILERSTACK_DB_PASSWORD` | Postgres and role password | generated, stored in `<data>/.db_password` |
 | `KILERSTACK_SHARED_BUFFERS` | Postgres `shared_buffers` | `256MB` |
 | `KILERSTACK_INTERNAL_URL` | how containers reach kilerstack | `host.docker.internal:<port>` on macOS, bridge IP on Linux |
+| `KILERSTACK_REALTIME` | `container` (shared Supabase Realtime container) or `builtin` (Go server in this process, [details](../internal/realtime/README.md)) | `container` |
 
 Rules:
 
@@ -91,6 +93,7 @@ go vet ./...
 go test ./...                                 # unit tests, no Docker
 KILERSTACK_IT=1 go test ./internal/project/     # Docker integration test, uses your instance
 cd e2e && npm install && npm test             # supabase-js acceptance tests, uses your instance
+KILERSTACK_REALTIME=builtin npm test          # the same suite with the built-in Realtime server
 scripts/instance-clean.sh core
 ```
 

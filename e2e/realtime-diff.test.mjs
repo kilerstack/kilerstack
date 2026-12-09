@@ -66,6 +66,8 @@ test('differential: events equal in both modes', async (t) => {
 })
 
 after(async () => {
+  // realtime-js keeps timers after a run; do not let them hold the process open.
+  setTimeout(() => process.exit(process.exitCode ?? 0), 5000).unref()
   // The last phase left no server behind; the project needs one to be deleted.
   if (!proj || skipAll) return
   const srv = await startServer({ mustSpawn: true }).catch(() => null)

@@ -220,6 +220,8 @@ func (c *Conn) join(m *inMsg) {
 		}
 		failMsg, bindErr = ch.subscribePG(ctx, jp.Config.Options.Wait)
 		if c.isGone(ch) {
+			// Left or replaced while the subscriptions were created: remove them.
+			t.unsubscribePG(ch)
 			return
 		}
 		if jp.Config.Options.Wait && bindErr != nil {
@@ -229,6 +231,7 @@ func (c *Conn) join(m *inMsg) {
 	}
 
 	if err := ctx.Err(); err != nil {
+		t.unsubscribePG(ch)
 		return
 	}
 

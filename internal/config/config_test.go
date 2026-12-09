@@ -30,3 +30,21 @@ func TestInternalURL(t *testing.T) {
 		t.Fatal("env override ignored")
 	}
 }
+
+func TestRealtimeMode(t *testing.T) {
+	t.Setenv("KILERSTACK_DATA_DIR", t.TempDir())
+	for in, want := range map[string]string{"": "container", "container": "container", "builtin": "builtin", "BUILTIN": "builtin"} {
+		t.Setenv("KILERSTACK_REALTIME", in)
+		c, err := Load()
+		if err != nil {
+			t.Fatalf("%q: %v", in, err)
+		}
+		if c.Realtime != want || c.RealtimeBuiltin() != (want == "builtin") {
+			t.Errorf("%q: Realtime=%q builtin=%v", in, c.Realtime, c.RealtimeBuiltin())
+		}
+	}
+	t.Setenv("KILERSTACK_REALTIME", "elixir")
+	if _, err := Load(); err == nil {
+		t.Error("an unknown mode must be refused")
+	}
+}

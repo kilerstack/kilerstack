@@ -1,5 +1,16 @@
 # internal/realtime
 
+Two ways to run Realtime, chosen with `KILERSTACK_REALTIME`:
+
+| Value | What runs | Default |
+|---|---|---|
+| `container` | One shared Supabase Realtime container (Elixir), every project is one tenant. Described below. | yes |
+| `builtin` | A Go server inside the kilerstack process (`builtin/`). No container, no Realtime meta database. See [Built-in server](#built-in-server). | no |
+
+With the switch at `container` nothing of the built-in server runs: no schema change, no extra connection.
+
+## Container mode
+
 One shared Supabase Realtime container in multi-tenant mode. Every kilerstack project is one tenant.
 
 ```
@@ -90,3 +101,78 @@ slot retains less than 1 MB. `GET /api/admin/realtime` lists slots with the WAL 
 4. Registering a tenant again (`PUT`) disconnects its sockets. This only happens at start and boot.
 5. A crashed container restarts by itself (`--restart unless-stopped`). A removed container comes back at the
    next project start or kilerstack boot.
+
+## Built-in server
+
+`KILERSTACK_REALTIME=builtin` runs the server in package `builtin`. Switching is per instance. When kilerstack starts
+in `builtin` mode it stops the Realtime container once (the container stays, `container` mode starts it again).
+A project keeps its data: the built-in server uses the same `realtime` schema, so the container can take over again
+without running its migrations.
+
+```
+supabase-js ── /p/<ref>/realtime/v1/websocket ──> gateway (apikey check, CORS)
+                                                     │  serveBuiltin (builtin_mode.go)
+                                                     ▼
+                         builtin.Server ── tenant <ref> ── sockets, channels, presence, broadcast fan-out
+                                              │                 │
+                                              │                 └ LISTEN kilerstack_realtime   (database broadcasts)
+                                              └ replication worker: 1 connection, 1 temporary wal2json slot gb_rt_<ref>_
+                                                 realtime.subscription rows  ──> realtime.list_changes_sync (apply_rls)
+```
+
+### Files
+
+| File | What |
+|---|---|
+| `builtin_mode.go` | glue: tenant registration, schema install, slot clean-up, gateway routing, admin memory text |
+| `builtin/ws.go` | RFC 6455 server (handshake, frames, ping/pong, close codes). Standard library only. |
+| `builtin/proto.go` | Phoenix frames: vsn 1.0.0 (JSON object), vsn 2.0.0 (JSON array, binary user broadcast kinds 3 and 4) |
+| `builtin/conn.go` | socket: read loop, write queue, heartbeat, join/leave dispatch |
+| `builtin/channel.go` | join (token, private check, postgres_changes), access_token, broadcast, expiry |
+| `builtin/presence.go` | track, untrack, presence_state, presence_diff |
+| `builtin/broadcast.go`, `rest.go` | fan-out, `POST /api/broadcast` (batch and `/<topic>/events/<event>`), replay query |
+| `builtin/cdc.go` | replication worker: slot, polling of the WAL position, subscriptions, dispatch |
+| `builtin/msgs.go` | `LISTEN` for `realtime.send` / `realtime.broadcast_changes` / inserts into `realtime.messages` |
+| `builtin/db.go` | schema install, message partitions, `realtime.authorize` for private channels |
+| `builtin/sql/realtime_schema.sql` | the Supabase Realtime v2.181.0 `realtime` schema (Apache-2.0, see NOTICE) |
+| `builtin/sql/kilerstack_ext.sql` | the `NOTIFY` trigger on `realtime.messages` |
+
+### How the parts work
+
+- **Protocol.** Replies and pushes follow the traces of the Elixir server: `phx_reply` with `postgres_changes` bindings,
+  `system` messages (`Subscribed to PostgreSQL`, errors), `presence_state` after the join, `phx_close` after a leave,
+  `phx_close` after a bad token refresh. Join errors use the same texts (`MalformedJWT: ...`, `JwtSignatureError: ...`,
+  `InvalidJWTToken: Token has expired N seconds ago`, `Unauthorized: You do not have permissions to read from this Channel topic: x`)
+  and answer after `ErrorBackoff` (1 s) so a client that rejoins in a loop is slowed down. A join runs in its own goroutine:
+  heartbeats and other channels do not wait for it.
+- **vsn 2.0.0 broadcasts** go out as binary frames of kind 4 (what the Elixir server sends), vsn 1.0.0 gets JSON text.
+- **postgres_changes.** Every binding is one row in `realtime.subscription` (own uuid). The worker reads the slot with
+  `realtime.list_changes_sync` when `pg_current_wal_flush_lsn()` moved (checked every 10 ms). Supabase's `apply_rls` runs
+  the filters and the RLS check for each subscriber with its claims, and builds `columns`, `record` and `old_record`
+  (replica identity rules, 400/401/413 error rows). The worker only maps subscription ids to channels.
+  Filters: `eq neq lt lte gt gte in like ilike is match imatch isdistinct`, `not.` prefix, several conditions with `,`.
+  `select` (column list) is passed to `apply_rls`. No `table` means every published table of the schema (at join time).
+- **No lost rows after SUBSCRIBED.** The join reply is sent after the slot exists and the subscription rows are
+  committed, and the `LISTEN` of the tenant is active. The Elixir server answers first and creates both later.
+  A rejected binding (table not in the publication, bad column) still joins and sends a `system` error, like Elixir;
+  with `postgres_changes_options.wait` the join fails with `RealtimeDisabledForConfiguration: ...`.
+- **Slots.** One temporary slot per project while it has a postgres_changes subscriber. It goes away with the connection
+  (crash safe), when the last subscriber is gone for 30 s, and at project stop and delete (`dropSlots`, same code as the container).
+- **Database broadcast.** A trigger on `realtime.messages` sends `NOTIFY`; no second slot, so all projects can use it
+  (the container serves one project at a time). A payload over 7 kB or binary: the server reads the row.
+- **Private channels.** `realtime.authorize` (the Supabase function) probes the RLS policies of `realtime.messages` as the
+  subscriber's role: read and write rights for `broadcast` and `presence`. The check runs at join and again at `access_token`.
+  The day partitions of `realtime.messages` exist before the first join (the container creates them on demand and
+  fails the first join of a new project).
+- **Settings** (Realtime > Settings): concurrent users, events and joins per second, channels per client, private only,
+  presence enabled. They are read when the tenant registers and apply at once when saved.
+- **Memory** shown by `GET /api/admin/realtime` is the heap of the whole kilerstack process, because there is no container.
+  `mode`, `sockets` and `channels` are new fields.
+
+### Not implemented (open)
+
+- `/realtime/v1/longpoll` answers 404. realtime-js uses WebSocket only.
+- `persist[ttl]` of a stored broadcast is ignored (the message is stored without expiry; partitions older than 3 days are dropped).
+- A binary broadcast to a vsn 1.0.0 receiver is dropped (the Elixir server cannot send it either).
+- Tenants run in one process. There is no cluster mode.
+- `postgres_changes` with no `table` subscribes the tables published when the channel joins, not tables added later.

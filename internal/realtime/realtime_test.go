@@ -128,3 +128,11 @@ func TestTenantHost(t *testing.T) {
 		t.Fatalf("first label must be the ref, got %q", h)
 	}
 }
+
+func TestBuiltinSlotNameMatchesContainerPattern(t *testing.T) {
+	ref := strings.Repeat("a", 30)
+	// The e2e tests and the panel look for gb_rt_<ref>*, in both modes.
+	if got := slotNameBuiltin(ref); !strings.HasPrefix(got, "gb_rt_"+ref) || len(got) > 63 {
+		t.Fatalf("slot name %q (%d chars)", got, len(got))
+	}
+}

@@ -15,13 +15,13 @@ func TestVerifyJWT(t *testing.T) {
 	}
 	// Same texts the Elixir server answers with.
 	cases := map[string]string{
-		"garbage":       "MalformedJWT: The token provided is not a valid JWT",
-		"a.b":           "MalformedJWT: The token provided is not a valid JWT",
-		"":              "MalformedJWT: The token provided is not a valid JWT",
-		"@@@.@@@.@@@":   "MalformedJWT: The token provided is not a valid JWT",
-		mkToken(t, "other-secret", map[string]any{"role": "anon", "exp": now.Add(time.Hour).Unix()}): "JwtSignatureError: Failed to validate JWT signature",
-		mkToken(t, testSecret, map[string]any{"role": "anon"}):                                       "InvalidJWTToken: Fields `role` and `exp` are required in JWT",
-		mkToken(t, testSecret, map[string]any{"exp": now.Add(time.Hour).Unix()}):                     "InvalidJWTToken: Fields `role` and `exp` are required in JWT",
+		"garbage":     "MalformedJWT: The token provided is not a valid JWT",
+		"a.b":         "MalformedJWT: The token provided is not a valid JWT",
+		"":            "MalformedJWT: The token provided is not a valid JWT",
+		"@@@.@@@.@@@": "MalformedJWT: The token provided is not a valid JWT",
+		mkToken(t, "other-secret", map[string]any{"role": "anon", "exp": now.Add(time.Hour).Unix()}):      "JwtSignatureError: Failed to validate JWT signature",
+		mkToken(t, testSecret, map[string]any{"role": "anon"}):                                            "InvalidJWTToken: Fields `role` and `exp` are required in JWT",
+		mkToken(t, testSecret, map[string]any{"exp": now.Add(time.Hour).Unix()}):                          "InvalidJWTToken: Fields `role` and `exp` are required in JWT",
 		mkToken(t, testSecret, map[string]any{"role": "anon", "exp": now.Add(-100 * time.Second).Unix()}): "InvalidJWTToken: Token has expired 100 seconds ago",
 	}
 	for tok, want := range cases {

@@ -32,7 +32,7 @@ func TestJoinErrorsUseElixirTexts(t *testing.T) {
 	c := dialWS(t, hs, "1.0.0", anonToken(t))
 	cases := map[string]string{
 		"garbage": "MalformedJWT: The token provided is not a valid JWT",
-		mkToken(t, "nope", map[string]any{"role": "anon", "exp": time.Now().Add(time.Hour).Unix()}): "JwtSignatureError: Failed to validate JWT signature",
+		mkToken(t, "nope", map[string]any{"role": "anon", "exp": time.Now().Add(time.Hour).Unix()}):            "JwtSignatureError: Failed to validate JWT signature",
 		mkToken(t, testSecret, map[string]any{"role": "anon", "exp": time.Now().Add(-5 * time.Second).Unix()}): "InvalidJWTToken: Token has expired 5 seconds ago",
 	}
 	for tok, want := range cases {

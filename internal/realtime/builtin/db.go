@@ -52,15 +52,23 @@ func EnsureSchema(ctx context.Context, conn *pgx.Conn) error {
 			return fmt.Errorf("install realtime schema: %w", err)
 		}
 	}
-	if err := inTx(ctx, conn, extSQL); err != nil {
-		return fmt.Errorf("install realtime notify trigger: %w", err)
+	var ext bool
+	if err := conn.QueryRow(ctx, `select to_regprocedure('realtime.kilerstack_notify_message()') is not null
+		and exists(select 1 from pg_trigger where tgname = 'kilerstack_notify_message' and tgrelid = 'realtime.messages'::regclass)`).Scan(&ext); err != nil {
+		return err
+	}
+	if !ext {
+		if err := inTx(ctx, conn, extSQL); err != nil {
+			return fmt.Errorf("install realtime notify trigger: %w", err)
+		}
 	}
 	return EnsurePartitions(ctx, conn)
 }
 
 // inTx runs a multi-statement script in one transaction (simple protocol).
 func inTx(ctx context.Context, conn *pgx.Conn, sql string) error {
-	_, err := conn.Exec(ctx, "begin;\n"+sql+"\ncommit;")
+	// One installer at a time: concurrent create-or-replace of a function fails.
+	_, err := conn.Exec(ctx, "begin;\nselect pg_advisory_xact_lock(hashtext('kilerstack/realtime/schema'));\n"+sql+"\ncommit;")
 	if err != nil {
 		_, _ = conn.Exec(context.WithoutCancel(ctx), "rollback")
 	}

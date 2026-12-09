@@ -63,9 +63,6 @@ func (l *msgListener) run() {
 func (l *msgListener) session() error {
 	ctx, cancel := context.WithTimeout(l.ctx, 30*time.Second)
 	conn, err := l.t.connect(ctx, "kilerstack-realtime-listen")
-	if err == nil {
-		err = EnsureSchema(ctx, conn)
-	}
 	cancel()
 	if err != nil {
 		if conn != nil {

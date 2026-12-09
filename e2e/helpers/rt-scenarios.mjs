@@ -157,6 +157,7 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
 
   // 3. filters: every operator on one channel; each binding keeps its own list.
   {
+    psql(proj.ref, 'truncate public.d_items')
     const filters = ['n=eq.3', 'n=neq.3', 'n=lt.3', 'n=lte.3', 'n=gt.3', 'n=gte.3', 'n=in.(1,5)', 'v=eq."a,b"', 'n=not.eq.3', 'n=not.in.(1,5)', 'v=like.t%', 'v=ilike.T%', 'v=is.null', 'n=gt.1,n=lt.5', 'id=eq.4']
     const buckets = Object.fromEntries(filters.map((f) => [f, []]))
     let ch = svc.channel('cdc-filters')
@@ -175,6 +176,7 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
 
   // 4. event filter on the binding: INSERT only, and UPDATE only.
   {
+    psql(proj.ref, 'truncate public.d_items')
     const ins = inbox(); const upd = inbox()
     const { ch } = await subscribe(svc.channel('cdc-events')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'd_items' }, (p) => ins.push(p.eventType + ':' + p.new.id))
@@ -408,6 +410,7 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
 
   // 12. leave and rejoin the same topic: no duplicate events.
   {
+    psql(proj.ref, 'truncate public.d_items')
     const got = inbox()
     const mkch = () => svc.channel('cdc-rejoin').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'd_items' }, (p) => got.push(p.new.id))
     const first = (await subscribe(mkch(), { cdc: true })).ch
@@ -420,6 +423,8 @@ export async function realtimeScenarios({ srv, proj, mode, stamp, createClient, 
     await svc.removeChannel(second)
   }
 
-  for (const c of clients) { try { await c.removeAllChannels() } catch { /* ignore */ } }
+  for (const c of clients) {
+    try { await c.removeAllChannels(); await c.realtime.disconnect() } catch { /* ignore */ }
+  }
   return out
 }
