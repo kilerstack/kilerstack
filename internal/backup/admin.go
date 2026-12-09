@@ -49,6 +49,17 @@ func init() {
 		}
 		admin.WriteJSON(w, http.StatusCreated, b)
 	})
+	reg("POST /api/admin/backups/check", func(s *Service, w http.ResponseWriter, r *http.Request) {
+		err := Check(r.Context())
+		switch {
+		case err == nil:
+			admin.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+		case err == ErrRemoteOff:
+			admin.WriteJSON(w, http.StatusOK, map[string]any{"ok": false, "enabled": false, "message": err.Error()})
+		default:
+			admin.WriteJSON(w, http.StatusOK, map[string]any{"ok": false, "enabled": true, "message": err.Error()})
+		}
+	})
 	reg("POST /api/admin/backups/run-all", func(s *Service, w http.ResponseWriter, r *http.Request) {
 		res, err := s.RunAll(r.Context(), KindNightly)
 		if err != nil {
@@ -131,6 +142,10 @@ func download(s *Service, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rel = b.StoragePath
+	}
+	if err := s.ensureLocal(r.Context(), b); err != nil {
+		admin.WriteError(w, http.StatusNotFound, err.Error())
+		return
 	}
 	p, err := s.abs(rel)
 	if err != nil {

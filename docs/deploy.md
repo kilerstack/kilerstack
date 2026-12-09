@@ -75,8 +75,8 @@ Restarting kilerstack does not stop project containers. Only the gateway is down
 
 ## Backups
 
-Nightly `pg_dump` per project into `<data>/backups`, on the same disk. Copy them off the server
-(for example to S3 or R2). One disk failure otherwise loses everything.
+Nightly `pg_dump` per project into `<data>/backups`, on the same disk. Set an S3-compatible bucket (R2, S3, MinIO) and kilerstack
+copies every backup there: see "Off-server copies" in [CLI and operations](./operations). One disk failure otherwise loses everything.
 
 ## Checklist after each deploy
 

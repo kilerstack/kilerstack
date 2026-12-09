@@ -15,7 +15,8 @@ const backupUsage = `  kilerstack backup run <ref> | --all
   kilerstack backup list [<ref>] [--json]
   kilerstack backup restore <id> [--name NAME] [--ref REF] [--jwt-secret SECRET]
   kilerstack backup download <id> <file> [--storage]
-  kilerstack backup delete <id>`
+  kilerstack backup delete <id>
+  kilerstack backup check            try the off-server bucket (write, read, delete a small object)`
 
 func init() {
 	Register(Command{Name: "backup", Usage: backupUsage, Run: runBackup})
@@ -52,6 +53,20 @@ func runBackup(args []string) error {
 	}
 
 	switch sub {
+	case "check":
+		var out struct {
+			OK      bool   `json:"ok"`
+			Enabled bool   `json:"enabled"`
+			Message string `json:"message"`
+		}
+		if err := c.Do(ctx, "POST", "/backups/check", nil, &out); err != nil {
+			return err
+		}
+		if !out.OK {
+			return errors.New(out.Message)
+		}
+		fmt.Println("off-server bucket works: wrote, read and deleted a test object")
+		return nil
 	case "run":
 		if *all {
 			var out struct {
@@ -111,13 +126,17 @@ func runBackup(args []string) error {
 			return printJSON(out)
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tPROJECT\tKIND\tCREATED (UTC)\tDATABASE\tSTORAGE")
+		fmt.Fprintln(tw, "ID\tPROJECT\tKIND\tCREATED (UTC)\tDATABASE\tSTORAGE\tOFF-SITE")
 		for _, b := range out.Backups {
 			st := "-"
 			if b.StoragePath != "" {
 				st = humanSize(b.StorageSize)
 			}
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\n", b.ID, b.Ref, b.Kind, b.CreatedAt.UTC().Format("2006-01-02 15:04"), humanSize(b.Size), st)
+			off := "-"
+			if b.Remote {
+				off = "yes"
+			}
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", b.ID, b.Ref, b.Kind, b.CreatedAt.UTC().Format("2006-01-02 15:04"), humanSize(b.Size), st, off)
 		}
 		return tw.Flush()
 	case "restore":

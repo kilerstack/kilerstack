@@ -33,8 +33,12 @@ import (
 //go:embed sql/0500_backups.sql
 var backupsSQL string
 
+//go:embed sql/0510_backups_remote.sql
+var backupsRemoteSQL string
+
 func init() {
 	dbschema.Register(dbschema.Migration{ID: "0500_backups", Target: dbschema.Meta, SQL: backupsSQL})
+	dbschema.Register(dbschema.Migration{ID: "0510_backups_remote", Target: dbschema.Meta, SQL: backupsRemoteSQL})
 }
 
 // Backup kinds.
@@ -58,9 +62,10 @@ type Backup struct {
 	StorageSize int64     `json:"storage_size"`
 	Kind        string    `json:"kind"`
 	CreatedAt   time.Time `json:"created_at"`
+	Remote      bool      `json:"remote"` // a copy is in the off-server bucket
 }
 
-const cols = `id, ref, project_name, path, size, coalesce(storage_path, ''), storage_size, kind, created_at`
+const cols = `id, ref, project_name, path, size, coalesce(storage_path, ''), storage_size, kind, created_at, remote_at is not null`
 
 // Service runs backup operations for one app.
 type Service struct {
@@ -160,6 +165,10 @@ func (s *Service) Run(ctx context.Context, ref, kind string) (*Backup, error) {
 		return nil, err
 	}
 	s.a.Log.Info("backup done", "ref", ref, "id", b.ID, "size", b.Size, "storage_size", b.StorageSize, "kind", kind)
+	if err := s.upload(ctx, b); err != nil {
+		// The local backup is good. The next run uploads it again.
+		s.a.Log.Error("backup upload failed", "ref", ref, "id", b.ID, "err", err)
+	}
 	return b, nil
 }
 
@@ -196,7 +205,7 @@ func (s *Service) List(ctx context.Context, ref string) ([]Backup, error) {
 	out := []Backup{}
 	for rows.Next() {
 		var b Backup
-		if err := rows.Scan(&b.ID, &b.Ref, &b.ProjectName, &b.Path, &b.Size, &b.StoragePath, &b.StorageSize, &b.Kind, &b.CreatedAt); err != nil {
+		if err := rows.Scan(&b.ID, &b.Ref, &b.ProjectName, &b.Path, &b.Size, &b.StoragePath, &b.StorageSize, &b.Kind, &b.CreatedAt, &b.Remote); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -208,7 +217,7 @@ func (s *Service) List(ctx context.Context, ref string) ([]Backup, error) {
 func (s *Service) Get(ctx context.Context, id int64) (*Backup, error) {
 	var b Backup
 	err := s.a.Manager.Meta.QueryRow(ctx, `select `+cols+` from backups where id = $1`, id).
-		Scan(&b.ID, &b.Ref, &b.ProjectName, &b.Path, &b.Size, &b.StoragePath, &b.StorageSize, &b.Kind, &b.CreatedAt)
+		Scan(&b.ID, &b.Ref, &b.ProjectName, &b.Path, &b.Size, &b.StoragePath, &b.StorageSize, &b.Kind, &b.CreatedAt, &b.Remote)
 	if err != nil {
 		if strings.Contains(err.Error(), "no rows") {
 			return nil, ErrNotFound
@@ -235,6 +244,9 @@ func (s *Service) Delete(ctx context.Context, id int64) error {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			return err
 		}
+	}
+	if err := s.removeRemote(ctx, b); err != nil {
+		s.a.Log.Error("backup bucket delete failed; the object may stay", "ref", b.Ref, "id", id, "err", err)
 	}
 	_, err = s.a.Manager.Meta.Exec(ctx, `delete from backups where id = $1`, id)
 	return err
@@ -286,6 +298,7 @@ func (s *Service) RunAll(ctx context.Context, kind string) ([]RunAllResult, erro
 	if err != nil {
 		return nil, err
 	}
+	defer s.syncRemote(ctx, 20) // after the new backups: also retries earlier failed uploads
 	var out []RunAllResult
 	for _, p := range ps {
 		if p.Status == project.StatusCreating {
@@ -351,4 +364,9 @@ func (s *Service) Loop(ctx context.Context) {
 		}
 		s.a.Log.Info("nightly backup finished", "projects", len(res), "failed", failed)
 	}
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
 }

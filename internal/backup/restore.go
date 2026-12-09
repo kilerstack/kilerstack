@@ -36,6 +36,9 @@ func (s *Service) Restore(ctx context.Context, id int64, o RestoreOptions) (*pro
 	if err != nil {
 		return nil, err
 	}
+	if err := s.ensureLocal(ctx, b); err != nil {
+		return nil, err
+	}
 	dumpPath, err := s.abs(b.Path)
 	if err != nil {
 		return nil, err

@@ -83,6 +83,34 @@ kilerstack backup delete <id>
   and starts it. Settings in `project_env` (SMTP, OAuth, function secrets) are not part of a backup.
 - Background tasks: other packages add a serve-time goroutine with `server.RegisterBackground(name, fn)`.
 
+### Off-server copies (S3, Cloudflare R2, MinIO)
+
+Backups live on the server's disk. To keep a copy somewhere else, set a bucket:
+
+```sh
+KILERSTACK_BACKUP_S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com   # or https://s3.amazonaws.com, http://host:9000
+KILERSTACK_BACKUP_S3_BUCKET=my-backups
+KILERSTACK_BACKUP_S3_ACCESS_KEY=...
+KILERSTACK_BACKUP_S3_SECRET_KEY=...
+KILERSTACK_BACKUP_S3_REGION=auto            # R2: auto (default). AWS and MinIO: the region, for example us-east-1
+KILERSTACK_BACKUP_S3_PREFIX=kilerstack      # optional; objects go to <prefix>/<instance>/<ref>/<file>
+```
+
+Restart kilerstack, then run `kilerstack backup check`: it writes, reads and deletes a small test object and tells you what fails.
+(For R2, create an API token with *Object Read & Write* on the bucket.)
+
+- Every backup is uploaded right after it is taken (database dump and storage archive). `backup list` shows `OFF-SITE yes`,
+  and the panel shows the same in Database > Backups.
+- If the upload fails, the local backup stays valid. The next nightly run uploads it again, including older backups
+  that have no copy yet (so setting a bucket later also copies the existing backups, 20 per run).
+- Retention and `backup delete` remove the bucket copy too.
+- If the local files are gone (a lost disk), `backup download` and `backup restore` fetch them from the bucket first.
+  On a new server, set the same bucket and the same instance name, and the index rows are needed: restore the meta database,
+  or download the dump from the bucket with any S3 tool and use `pg_restore`.
+- An upload is one PUT request: the S3 limit for that is 5 GiB per file.
+- Use a key that can write and delete in this bucket only, and turn on bucket versioning or object lock if you want
+  protection against a deleted or encrypted server.
+
 ## Admin routes
 
 ```

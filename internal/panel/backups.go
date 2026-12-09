@@ -19,6 +19,7 @@ type backupRow struct {
 	Size        int64     `json:"size"`
 	StorageSize int64     `json:"storage_size"`
 	Kind        string    `json:"kind"`
+	Remote      bool      `json:"remote"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
