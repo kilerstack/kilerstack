@@ -119,6 +119,8 @@ type signedClaims struct {
 	Kind   string
 	Owner  string
 	Upsert bool
+	// Transform is the image options of a signed render URL, as a query string.
+	Transform string
 }
 
 // signToken makes a signed URL token with the project JWT secret. It has no
@@ -136,6 +138,9 @@ func signToken(p *project.Project, c signedClaims, ttl time.Duration) (string, e
 	}
 	if c.Upsert {
 		m["upsert"] = true
+	}
+	if c.Transform != "" {
+		m["transform"] = c.Transform
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, m).SignedString([]byte(p.JWTSecret))
 }
@@ -158,5 +163,6 @@ func verifyToken(p *project.Project, token, kind, bucket, name string) (*signedC
 	c := &signedClaims{URL: got, Kind: k}
 	c.Owner, _ = claims["owner"].(string)
 	c.Upsert, _ = claims["upsert"].(bool)
+	c.Transform, _ = claims["transform"].(string)
 	return c, nil
 }

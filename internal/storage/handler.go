@@ -35,9 +35,11 @@ func skipAPIKey(r *http.Request) bool {
 		if strings.HasPrefix(rest, "object/sign/") && r.URL.Query().Get("token") != "" {
 			return true
 		}
-		// An <img> tag cannot send a header. The route answers 501 for everyone,
-		// so it needs no key (public render works without one on Supabase cloud).
+		// An <img> tag cannot send a header: public and signed image URLs need no key.
 		if strings.HasPrefix(rest, "render/image/public/") {
+			return true
+		}
+		if strings.HasPrefix(rest, "render/image/sign/") && r.URL.Query().Get("token") != "" {
 			return true
 		}
 	case http.MethodPut:
@@ -57,8 +59,10 @@ func (h *handler) ServeProject(w http.ResponseWriter, r *http.Request, p *projec
 		h.buckets(w, r, p, segs[1:])
 	case "object":
 		h.objects(w, r, p, segs[1:])
-	case "render", "upload", "s3":
-		writeError(w, newErr(http.StatusNotImplemented, "not_implemented", "This storage feature is not supported by kilerstack (no image transforms, resumable uploads or S3 API)"))
+	case "render":
+		h.render(w, r, p, segs[1:])
+	case "upload", "s3":
+		writeError(w, newErr(http.StatusNotImplemented, "not_implemented", "This storage feature is not supported by kilerstack (no resumable uploads or S3 API)"))
 	default:
 		writeError(w, newErr(http.StatusNotFound, "not_found", "Route not found"))
 	}
@@ -401,31 +405,33 @@ func (h *handler) doUpload(w http.ResponseWriter, r *http.Request, p *project.Pr
 // download serves an object. mode "public" needs a public bucket and no
 // credentials; "authenticated" runs RLS as the caller; "signed" has been
 // checked by the caller (token) and reads without RLS.
-func (h *handler) download(w http.ResponseWriter, r *http.Request, p *project.Project, mode, bucket, name string, actor *Actor) {
-	var obj *Object
-	var err error
+// lookup finds the object of a request by access mode: public (a public bucket), signed (the token was
+// checked by the caller) or authenticated (RLS for the caller; pass actor to skip reading the headers).
+func (h *handler) lookup(r *http.Request, p *project.Project, mode, bucket, name string, actor *Actor) (*Object, error) {
 	switch mode {
 	case "public":
-		var public bool
-		if public, err = h.svc.IsPublicBucket(r.Context(), p, bucket); err == nil {
-			if !public {
-				err = errBucketNotFound
-			} else {
-				obj, err = h.svc.FindObject(r.Context(), p, nil, bucket, name)
-			}
+		public, err := h.svc.IsPublicBucket(r.Context(), p, bucket)
+		if err != nil {
+			return nil, err
 		}
+		if !public {
+			return nil, errBucketNotFound
+		}
+		return h.svc.FindObject(r.Context(), p, nil, bucket, name)
 	case "signed":
-		obj, err = h.svc.FindObject(r.Context(), p, nil, bucket, name)
-	default:
-		if actor == nil {
-			var aerr *apiError
-			if actor, aerr = actorFromRequest(r, p); aerr != nil {
-				writeError(w, aerr)
-				return
-			}
-		}
-		obj, err = h.svc.FindObject(r.Context(), p, actor, bucket, name)
+		return h.svc.FindObject(r.Context(), p, nil, bucket, name)
 	}
+	if actor == nil {
+		var aerr *apiError
+		if actor, aerr = actorFromRequest(r, p); aerr != nil {
+			return nil, aerr
+		}
+	}
+	return h.svc.FindObject(r.Context(), p, actor, bucket, name)
+}
+
+func (h *handler) download(w http.ResponseWriter, r *http.Request, p *project.Project, mode, bucket, name string, actor *Actor) {
+	obj, err := h.lookup(r, p, mode, bucket, name, actor)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -641,6 +647,13 @@ func (h *handler) signOne(w http.ResponseWriter, r *http.Request, p *project.Pro
 	}
 	var body struct {
 		ExpiresIn int64 `json:"expiresIn"`
+		Transform *struct {
+			Width   int    `json:"width"`
+			Height  int    `json:"height"`
+			Resize  string `json:"resize"`
+			Format  string `json:"format"`
+			Quality int    `json:"quality"`
+		} `json:"transform"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -650,16 +663,47 @@ func (h *handler) signOne(w http.ResponseWriter, r *http.Request, p *project.Pro
 		writeError(w, terr)
 		return
 	}
+	claims := signedClaims{URL: bucket + "/" + name, Kind: kindDownload}
+	if t := body.Transform; t != nil {
+		q := url.Values{}
+		if t.Width > 0 {
+			q.Set("width", strconv.Itoa(t.Width))
+		}
+		if t.Height > 0 {
+			q.Set("height", strconv.Itoa(t.Height))
+		}
+		if t.Resize != "" {
+			q.Set("resize", t.Resize)
+		}
+		if t.Quality > 0 {
+			q.Set("quality", strconv.Itoa(t.Quality))
+		}
+		if t.Format != "" {
+			q.Set("format", t.Format)
+		}
+		o, perr := parseTransform(q)
+		if perr != nil {
+			writeError(w, perr)
+			return
+		}
+		if o != nil {
+			claims.Transform = o.encode()
+		}
+	}
 	if _, err := h.svc.FindObject(r.Context(), p, actor, bucket, name); err != nil {
 		writeError(w, err)
 		return
 	}
-	tok, err := signToken(p, signedClaims{URL: bucket + "/" + name, Kind: kindDownload}, ttl)
+	tok, err := signToken(p, claims, ttl)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"signedURL": signedPath(bucket, name, tok)})
+	u := signedPath(bucket, name, tok)
+	if claims.Transform != "" {
+		u = "/render/image/sign/" + strings.TrimPrefix(u, "/object/sign/")
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"signedURL": u})
 }
 
 func (h *handler) signMany(w http.ResponseWriter, r *http.Request, p *project.Project, bucket string) {
