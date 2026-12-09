@@ -1,8 +1,14 @@
 package gateway
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -45,7 +51,17 @@ func (l *limiter) allow(key string, limit int, per time.Duration, now time.Time)
 				delete(l.m, k)
 			}
 		}
-		if len(l.m) > 8192 { // still too many live keys: start over rather than grow
+		// Still too many live keys, for example an attacker that sends random e-mail addresses.
+		// Forget the keys with the fewest hits first. A key that is at its limit (a locked account)
+		// stays, so flooding the table does not unlock anything.
+		if len(l.m) > 8192 {
+			for k, w := range l.m {
+				if w.n <= 2 {
+					delete(l.m, k)
+				}
+			}
+		}
+		if len(l.m) > 65536 { // hard stop for memory
 			l.m = map[string]*window{}
 		}
 	}
@@ -81,6 +97,70 @@ func authBucket(method, path string) (bucket string, limit int) {
 		}
 	}
 	return "", 0
+}
+
+// Per-account limits. They stop a slow attack on one account from many addresses, which the
+// per-IP limit above cannot see. The key is a hash of the e-mail address or phone number.
+const (
+	acctPassLimit   = 10 // password sign-in attempts per account
+	acctPassWindow  = 5 * time.Minute
+	acctVerifyLimit = 10 // OTP / magic link code checks per account (a 6-digit code has 10^6 values)
+	acctVerifyWin   = 10 * time.Minute
+	acctMailLimit   = 5 // recover, otp, magiclink, resend: mails sent to one address
+	acctMailWindow  = 10 * time.Minute
+	maxAccountBody  = 64 << 10
+)
+
+// accountBucket names the per-account bucket of a request, or "" for none.
+func accountBucket(method, path, rawQuery string) (bucket string, limit int, window time.Duration) {
+	if method != http.MethodPost {
+		return "", 0, 0
+	}
+	switch strings.TrimSuffix(path, "/") {
+	case "/auth/v1/token":
+		if q, _ := url.ParseQuery(rawQuery); q.Get("grant_type") == "password" {
+			return "acct-pass", acctPassLimit, acctPassWindow
+		}
+	case "/auth/v1/verify":
+		return "acct-verify", acctVerifyLimit, acctVerifyWin
+	case "/auth/v1/recover", "/auth/v1/otp", "/auth/v1/magiclink", "/auth/v1/resend":
+		return "acct-mail", acctMailLimit, acctMailWindow
+	}
+	return "", 0, 0
+}
+
+// accountID reads the e-mail address or phone number of a request body and puts the body back.
+// It returns "" when there is none (the per-IP limit still applies).
+func accountID(r *http.Request) string {
+	if r.Body == nil || r.Body == http.NoBody {
+		return ""
+	}
+	b, err := io.ReadAll(io.LimitReader(r.Body, maxAccountBody+1))
+	r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	if err != nil || len(b) > maxAccountBody {
+		if len(b) > maxAccountBody {
+			// Keep the rest of the body for the upstream, but do not parse it.
+			r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(b), http.NoBody))
+		}
+		return ""
+	}
+	var v struct {
+		Email string `json:"email"`
+		Phone string `json:"phone"`
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return ""
+	}
+	id := strings.ToLower(strings.TrimSpace(v.Email))
+	if id == "" {
+		id = strings.TrimSpace(v.Phone)
+	}
+	if id == "" {
+		return ""
+	}
+	h := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(h[:12])
 }
 
 // clientIP is the address of the caller. Behind a loopback proxy (Caddy) it

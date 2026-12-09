@@ -60,9 +60,16 @@ After any firewall change, test one function call, not only the public ports.
 
 ## Rate limits
 
-Per client IP and project, per minute, anon key only: 30 to `/auth/v1/token`, 30 to OTP and MFA verify, 10 to each of
-signup, recover, otp, magiclink and resend. Over the limit: 429 with `Retry-After`. Panel login locks after 5 failures for 15 minutes.
-The count is per IP, not per account.
+Anon key only (`service_role` is exempt). Over a limit: 429 with `Retry-After`.
+
+Per client IP and project, per minute: 30 to `/auth/v1/token`, 30 to OTP and MFA verify, 10 to each of
+signup, recover, otp, magiclink and resend.
+
+Per account (a hash of the e-mail address or phone number, any IP), so a slow attack from many addresses is stopped too:
+10 password sign-ins per 5 minutes, 10 code checks (`/auth/v1/verify`) per 10 minutes, 5 mails (recover, otp, magiclink, resend)
+per 10 minutes. The counters live in memory: a restart resets them.
+
+Panel login locks after 5 failures for 15 minutes.
 
 ## Update
 

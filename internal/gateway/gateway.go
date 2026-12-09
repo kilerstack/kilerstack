@@ -204,6 +204,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+			if bucket, limit, win := accountBucket(r2.Method, r2.URL.Path, r2.URL.RawQuery); bucket != "" {
+				if id := accountID(r2); id != "" {
+					if ok, retry := g.lim.allow(ref+"|"+id+"|"+bucket, limit, win, time.Now()); !ok {
+						writeRateLimited(w, retry)
+						return
+					}
+				}
+			}
 		}
 		if strings.TrimSpace(r2.Header.Get("Authorization")) == "" {
 			r2.Header.Set("Authorization", "Bearer "+key)
