@@ -95,6 +95,10 @@ func (x *api) execSQL(w http.ResponseWriter, r *http.Request, p *project.Project
 		}
 	}
 	limit := RowLimit(b.Limit)
+	if pr := admin.PrincipalFrom(r.Context()); pr != nil && pr.ReadOnly {
+		x.execReadOnly(w, r, p, b, limit) // never on a superuser connection
+		return
+	}
 	conn := x.open(w, r.Context(), p)
 	if conn == nil {
 		return

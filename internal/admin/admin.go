@@ -17,8 +17,12 @@ import (
 //go:embed sql/0010_admin_tokens.sql
 var adminTokensSQL string
 
+//go:embed sql/0011_admin_token_scopes.sql
+var adminTokenScopesSQL string
+
 func init() {
 	dbschema.Register(dbschema.Migration{ID: "0010_admin_tokens", Target: dbschema.Meta, SQL: adminTokensSQL})
+	dbschema.Register(dbschema.Migration{ID: "0011_admin_token_scopes", Target: dbschema.Meta, SQL: adminTokenScopesSQL})
 }
 
 // New builds the /api/admin/ handler: authentication first, then the
@@ -41,6 +45,10 @@ func New(a *app.App) http.Handler {
 		pr, status, msg := auth.Authenticate(r)
 		if pr == nil {
 			WriteError(w, status, msg)
+			return
+		}
+		if ok, why := allowedByScope(pr, r); !ok {
+			WriteError(w, http.StatusForbidden, why)
 			return
 		}
 		mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, pr)))

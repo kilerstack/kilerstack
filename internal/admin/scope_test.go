@@ -1,0 +1,70 @@
+package admin
+
+import (
+	"net/http/httptest"
+	"testing"
+)
+
+func TestAllowedByScope(t *testing.T) {
+	full := &Principal{Kind: "token"}
+	ro := &Principal{Kind: "token", ReadOnly: true}
+	one := &Principal{Kind: "token", Projects: []string{"aaaa"}}
+	roOne := &Principal{Kind: "token", ReadOnly: true, Projects: []string{"aaaa"}}
+	session := &Principal{Kind: "session"}
+
+	cases := []struct {
+		p            *Principal
+		method, path string
+		want         bool
+	}{
+		{full, "DELETE", "/api/admin/projects/aaaa", true},
+		{full, "POST", "/api/admin/tokens", true},
+		{session, "POST", "/api/admin/tokens", true},
+
+		{ro, "GET", "/api/admin/projects", true},
+		{ro, "GET", "/api/admin/projects/aaaa/functions", true},
+		{ro, "POST", "/api/admin/projects/aaaa/sql/exec", true},
+		{ro, "POST", "/api/admin/projects/aaaa/sql/run", false},
+		{ro, "POST", "/api/admin/projects/aaaa/db/push", false},
+		{ro, "DELETE", "/api/admin/projects/aaaa", false},
+		{ro, "PUT", "/api/admin/projects/aaaa/env/auth", false},
+		{ro, "GET", "/api/admin/projects/aaaa/keys", false},
+		{ro, "GET", "/api/admin/projects/aaaa/env/functions", false},
+		{ro, "GET", "/api/admin/projects/aaaa/auth-env", false},
+		{ro, "GET", "/api/admin/projects/aaaa/functions/secrets", false},
+		{ro, "GET", "/api/admin/projects/aaaa/functions/secrets/meta", true},
+		{ro, "GET", "/api/admin/projects/aaaa/db/vault", false},
+		{ro, "GET", "/api/admin/backups/3/download", false},
+		{ro, "GET", "/api/admin/tokens", false},
+		{ro, "POST", "/api/admin/tokens", false},
+		{ro, "POST", "/api/admin/logout", true},
+
+		{one, "GET", "/api/admin/projects", true},
+		{one, "GET", "/api/admin/projects/aaaa", true},
+		{one, "POST", "/api/admin/projects/aaaa/db/push", true},
+		{one, "GET", "/api/admin/projects/aaaa/keys", true},
+		{one, "GET", "/api/admin/projects/bbbb", false},
+		{one, "POST", "/api/admin/projects/bbbb/sql/exec", false},
+		{one, "POST", "/api/admin/projects", false},
+		{one, "GET", "/api/admin/backups", false},
+		{one, "POST", "/api/admin/backups/run-all", false},
+		{one, "GET", "/api/admin/tokens", false},
+		{one, "POST", "/api/admin/tokens", false},
+		{one, "GET", "/api/admin/logs", false},
+		{one, "GET", "/api/admin/session", true},
+
+		{roOne, "POST", "/api/admin/projects/aaaa/sql/exec", true},
+		{roOne, "POST", "/api/admin/projects/bbbb/sql/exec", false},
+		{roOne, "GET", "/api/admin/projects/aaaa/keys", false},
+	}
+	for _, c := range cases {
+		r := httptest.NewRequest(c.method, c.path, nil)
+		got, why := allowedByScope(c.p, r)
+		if got != c.want {
+			t.Errorf("%+v %s %s: got %v (%s), want %v", *c.p, c.method, c.path, got, why, c.want)
+		}
+	}
+	if !full.Full() || ro.Full() || one.Full() || !one.CanSeeProject("aaaa") || one.CanSeeProject("bbbb") || !ro.CanSeeProject("x") {
+		t.Fatal("Full / CanSeeProject")
+	}
+}

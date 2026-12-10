@@ -268,7 +268,12 @@ func runOne(ctx context.Context, conn *pgx.Conn, stmt string, limit int, o stmtO
 func runStmt(ctx context.Context, conn *pgx.Conn, stmt string, limit int, o stmtOpts, canStop bool) StatementResult {
 	sr := StatementResult{SQL: stmt}
 	t0 := time.Now()
-	rows, err := conn.Query(ctx, stmt, pgx.QueryExecModeSimpleProtocol)
+	args := []any{pgx.QueryExecModeSimpleProtocol}
+	if o.extended {
+		// text results, like the simple protocol, so the cells read the same
+		args = []any{pgx.QueryExecModeExec, pgx.QueryResultFormats{pgx.TextFormatCode}}
+	}
+	rows, err := conn.Query(ctx, stmt, args...)
 	if err != nil {
 		sr.Error = toPGError(err)
 		sr.MS = time.Since(t0).Milliseconds()

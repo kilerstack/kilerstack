@@ -36,6 +36,9 @@ type stmtOpts struct {
 	session string     // session_user of the connection, before SET ROLE
 	elevate bool       // the reader allowed supabase_admin after a permission error
 	budget  *rowBudget // shared byte budget of the run
+	// extended runs each statement with the extended protocol: one statement per
+	// call, so "commit; ..." in one string cannot leave the transaction (read-only tokens).
+	extended bool
 }
 
 var (

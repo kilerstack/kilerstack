@@ -255,7 +255,7 @@ func (m *Manager) create(ctx context.Context, o CreateOptions) (*Project, error)
 		db := pg.QuoteIdent(p.DBName)
 		for _, q := range []string{
 			"revoke connect on database " + db + " from public",
-			"grant connect on database " + db + " to supabase_auth_admin, authenticator, supabase_storage_admin, postgres",
+			"grant connect on database " + db + " to supabase_auth_admin, authenticator, supabase_storage_admin, postgres, supabase_read_only_user",
 		} {
 			if _, err := conn.Exec(ctx, q); err != nil {
 				return err

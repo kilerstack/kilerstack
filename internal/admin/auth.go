@@ -27,9 +27,11 @@ const (
 
 // Principal says who calls the admin API.
 type Principal struct {
-	Kind string // "token" or "session"
-	Name string // token name; empty for sessions
-	CSRF string // session only: the value X-CSRF-Token must carry
+	Kind     string   // "token", "session" or "panel"
+	Name     string   // token name; empty for sessions
+	CSRF     string   // session only: the value X-CSRF-Token must carry
+	ReadOnly bool     // token scope: reads only (scope.go)
+	Projects []string // token scope: these refs only; empty means all
 }
 
 type session struct {
@@ -205,11 +207,11 @@ func (au *Auth) Authenticate(r *http.Request) (*Principal, int, string) {
 		if !ok || !strings.HasPrefix(tok, tokenPrefix) {
 			return nil, http.StatusUnauthorized, "invalid admin token"
 		}
-		name, ok := au.checkToken(r, strings.TrimSpace(tok))
+		pr, ok := au.checkToken(r, strings.TrimSpace(tok))
 		if !ok {
 			return nil, http.StatusUnauthorized, "invalid admin token"
 		}
-		return &Principal{Kind: "token", Name: name}, 0, ""
+		return pr, 0, ""
 	}
 	c, err := r.Cookie(CookieName(r))
 	if err != nil {

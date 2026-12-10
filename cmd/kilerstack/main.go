@@ -37,7 +37,7 @@ Usage:
   kilerstack project start <ref>
   kilerstack project stop <ref>
   kilerstack project delete <ref> --yes
-  kilerstack token create <name>
+  kilerstack token create <name> [--read-only] [--project REF]...   (scoped: see docs/ops.md)
   kilerstack token list
   kilerstack token revoke <id>
   kilerstack version
@@ -303,14 +303,37 @@ func cmdToken(args []string) error {
 	meta := a.Manager.Meta
 	switch args[0] {
 	case "create":
-		if len(args) != 2 {
-			return fmt.Errorf("usage: kilerstack token create <name>")
+		const createUsage = "usage: kilerstack token create <name> [--read-only] [--project REF]..."
+		var name string
+		var scope admin.TokenScope
+		for i := 1; i < len(args); i++ {
+			switch a := args[i]; {
+			case a == "--read-only":
+				scope.ReadOnly = true
+			case a == "--project" && i+1 < len(args):
+				i++
+				scope.Projects = append(scope.Projects, args[i])
+			case strings.HasPrefix(a, "--project="):
+				scope.Projects = append(scope.Projects, strings.TrimPrefix(a, "--project="))
+			case !strings.HasPrefix(a, "-") && name == "":
+				name = a
+			default:
+				return fmt.Errorf("%s", createUsage)
+			}
 		}
-		raw, t, err := admin.CreateToken(ctx, meta, args[1])
+		if name == "" {
+			return fmt.Errorf("%s", createUsage)
+		}
+		for _, ref := range scope.Projects {
+			if _, err := a.Manager.Get(ctx, ref); err != nil {
+				return fmt.Errorf("project %s: %w", ref, err)
+			}
+		}
+		raw, t, err := admin.CreateToken(ctx, meta, name, scope)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "token %d (%s) created. It is shown once.\n", t.ID, t.Name)
+		fmt.Fprintf(os.Stderr, "token %d (%s, %s) created. It is shown once.\n", t.ID, t.Name, scopeText(t.ReadOnly, t.Projects))
 		fmt.Println(raw)
 	case "list":
 		ts, err := admin.ListTokens(ctx, meta)
@@ -318,13 +341,13 @@ func cmdToken(args []string) error {
 			return err
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tCREATED\tLAST USED")
+		fmt.Fprintln(tw, "ID\tNAME\tSCOPE\tCREATED\tLAST USED")
 		for _, t := range ts {
 			last := "never"
 			if t.LastUsedAt != nil {
 				last = t.LastUsedAt.Format(time.RFC3339)
 			}
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\n", t.ID, t.Name, t.CreatedAt.Format(time.RFC3339), last)
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", t.ID, t.Name, scopeText(t.ReadOnly, t.Projects), t.CreatedAt.Format(time.RFC3339), last)
 		}
 		return tw.Flush()
 	case "revoke":
@@ -347,4 +370,16 @@ func cmdToken(args []string) error {
 		return fmt.Errorf("unknown token command %q", args[0])
 	}
 	return nil
+}
+
+// scopeText describes a token scope for the CLI.
+func scopeText(readOnly bool, projects []string) string {
+	s := "full"
+	if readOnly {
+		s = "read-only"
+	}
+	if len(projects) > 0 {
+		s += ", projects " + strings.Join(projects, ",")
+	}
+	return s
 }
