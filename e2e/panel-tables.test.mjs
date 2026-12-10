@@ -336,6 +336,23 @@ test('table menu: duplicate, edit, add and delete column, realtime, drop', async
   assert.equal(count("select count(*) from pg_class where relname = 'nopk_two'"), 0)
 })
 
+test('a column edit with several statements is one transaction', async () => {
+  psql(proj.ref, `create table public.atom(id int primary key, b text); insert into public.atom values (1, '5'), (2, null);`)
+  // Type change and rename work, but set not null fails on row 2: nothing of it may stay.
+  const form = { schema: 'public', table: 'atom', name: 'bb', type: 'int4', def: '', uq: '',
+    orig_name: 'b', orig_type: 'text', orig_def: '', orig_null: '1', orig_uq: '0', close: T('') }
+  const bad = await hx(T('/col'), 'POST', form)
+  assert.equal(bad.status, 422)
+  assert.match(bad.text, /contains null values/)
+  const col = () => psql(proj.ref, "select column_name || ':' || data_type from information_schema.columns where table_name = 'atom' and column_name <> 'id'").trim()
+  assert.equal(col(), 'b:text', 'the type change and rename were rolled back')
+  // The same form works again once the data allows it.
+  psql(proj.ref, `update public.atom set b = '7' where id = 2`)
+  const ok = await hx(T('/col'), 'POST', form)
+  assert.equal(ok.status, 204, ok.text.slice(0, 300))
+  assert.equal(col(), 'bb:integer')
+})
+
 test('writes need a session and the CSRF token', async () => {
   const anonymous = await fetch(srv.origin + T('/row'), { method: 'POST', redirect: 'manual', headers: { origin: srv.origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'schema=public&table=items' })
   assert.equal(anonymous.status, 303)

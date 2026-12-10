@@ -387,7 +387,7 @@ The context sidebar can be replaced per page: define `{{define "sidebar-body"}}`
 - `withGzip` compresses text answers. Static files carry an `ETag`; `?v=<build>` makes them `immutable`.
 - A button or link that holds a user value in a query string uses `{{.Value}}` in `href` (html/template escapes it once). `{{esc .Value}}` is only for
   plain attributes such as `hx-get`. Never put `?{{...}}` in a template: build the whole address in Go.
-- Panel code that runs SQL as `postgres` for its own forms (`runDDL`) passes `elevate: true`. The SQL editor does not: a permission error offers
+- Panel code that runs SQL as `postgres` for its own forms (`runDDL`) posts to `sql/exec` (one transaction) with `elevate: true`. The SQL editor does not: a permission error offers
   `Run as supabase_admin` after the reader confirms. `dbadmin/sql_guard.go` holds the budget, the early stop and the role check.
 
 ### File prefixes (parallel work, no conflicts)
