@@ -58,6 +58,23 @@ Default deny incoming. Allow `22`, `80`, `443`, and `172.16.0.0/12` to port `800
 Without the last rule every Edge Function call to its own project hangs until it times out.
 After any firewall change, test one function call, not only the public ports.
 
+## With Docker Compose
+
+`compose.yaml` runs the same setup in containers: the server, and with `--profile tls` Caddy. One command starts everything.
+
+```sh
+cp .env.example .env      # set KILERSTACK_DATA_DIR (absolute host path)
+docker compose up -d
+```
+
+- The server container uses the host network and the host Docker socket. It starts Postgres and the project containers as siblings.
+- The data directory is mounted at the same path inside and outside the container. The sibling containers bind-mount that path from the host.
+- The first `up` builds the builtin functions image (`images/functions`), because `ghcr.io/kilerstack/functions` is private.
+- `scripts/compose-test.sh` checks the whole path: up, project, sign-up, REST, a function, restart, clean-up.
+- The socket gives root on the host. Read the limits in the how-to page.
+
+Steps, HTTPS, backup and upgrade: [Run everything with Docker Compose](https://kilerstack.github.io/how-to/docker-compose).
+
 ## Rate limits
 
 Anon key only (`service_role` is exempt). Over a limit: 429 with `Retry-After`.

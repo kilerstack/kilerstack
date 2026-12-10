@@ -1,0 +1,80 @@
+# One command runs everything:
+#
+#   cp .env.example .env     # edit KILERSTACK_DATA_DIR (an absolute path on the host)
+#   docker compose up -d
+#
+# The kilerstack container holds the panel, the gateway and the admin API. It starts Postgres and the
+# project containers as SIBLINGS through the host Docker socket, so it needs three things:
+#   * the socket (root-equivalent access to the host: see the how-to page before you expose the panel),
+#   * the host network, because the siblings publish their ports on the host's 127.0.0.1,
+#   * the data directory at the SAME absolute path inside and outside the container.
+# This file works on a Linux Docker engine (also OrbStack). Docker Desktop needs host networking enabled.
+name: ${COMPOSE_PROJECT_NAME:-kilerstack}
+
+services:
+  # Builds the builtin Edge Functions runtime image on the first `up` and exits. The registry image
+  # ghcr.io/kilerstack/functions is private, so a normal user builds it from images/functions.
+  functions-image:
+    build:
+      context: .
+      dockerfile: images/functions/Dockerfile
+    image: ${KILERSTACK_FUNCTIONS_IMAGE:-ghcr.io/kilerstack/functions:0.1.0}
+    entrypoint: ["/bin/true"]
+    network_mode: none
+    restart: "no"
+
+  kilerstack:
+    build: .
+    image: ${KILERSTACK_IMAGE:-kilerstack:local}
+    depends_on:
+      functions-image:
+        condition: service_completed_successfully
+    network_mode: host
+    user: root
+    restart: unless-stopped
+    stop_grace_period: 20s
+    env_file:
+      - path: ${KILERSTACK_ENV_FILE:-.env}
+        required: false
+    environment:
+      KILERSTACK_DATA_DIR: ${KILERSTACK_DATA_DIR:-/var/lib/kilerstack}
+      KILERSTACK_INSTANCE: ${KILERSTACK_INSTANCE:-main}
+      KILERSTACK_PORT_RANGE: ${KILERSTACK_PORT_RANGE:-8000-8999}
+      KILERSTACK_LISTEN: ${KILERSTACK_LISTEN:-127.0.0.1:8000}
+      KILERSTACK_AUTH: ${KILERSTACK_AUTH:-builtin}
+      KILERSTACK_REALTIME: ${KILERSTACK_REALTIME:-builtin}
+      KILERSTACK_FUNCTIONS: ${KILERSTACK_FUNCTIONS:-builtin}
+      KILERSTACK_FUNCTIONS_IMAGE: ${KILERSTACK_FUNCTIONS_IMAGE:-ghcr.io/kilerstack/functions:0.1.0}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Same path on both sides. Do not change one side only.
+      - ${KILERSTACK_DATA_DIR:-/var/lib/kilerstack}:${KILERSTACK_DATA_DIR:-/var/lib/kilerstack}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null \"http://$${KILERSTACK_LISTEN}/healthz\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+  # Optional HTTPS: docker compose --profile tls up -d
+  caddy:
+    profiles: ["tls"]
+    image: caddy:2
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      kilerstack:
+        condition: service_healthy
+    environment:
+      KILERSTACK_GATEWAY: ${KILERSTACK_GATEWAY:-127.0.0.1:8000}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

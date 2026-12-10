@@ -1,0 +1,13 @@
+# On-demand TLS for kilerstack: Caddy asks the gateway before it asks Let's Encrypt for a certificate.
+# The gateway answers 200 only for the panel host and for existing projects.
+{
+	on_demand_tls {
+		ask http://{$KILERSTACK_GATEWAY:127.0.0.1:8000}/api/internal/tls-ask
+	}
+}
+https:// {
+	tls {
+		on_demand
+	}
+	reverse_proxy {$KILERSTACK_GATEWAY:127.0.0.1:8000}
+}
