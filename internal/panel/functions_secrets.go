@@ -11,6 +11,7 @@ type secretRow struct {
 	Name      string     `json:"name"`
 	Digest    string     `json:"digest"`
 	UpdatedAt *time.Time `json:"updated_at"`
+	Functions []string   `json:"functions"` // empty: every function that is not isolated
 	Updated   string     `json:"-"`
 	Full      string     `json:"-"`
 }

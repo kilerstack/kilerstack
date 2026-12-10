@@ -188,6 +188,8 @@ func functionTools() []*Tool {
 			Schema: schema(proj(P{
 				"set":    stringMap("Secrets to set, NAME to value. Values must not be empty."),
 				"delete": strList("Names to delete."),
+				"functions": strList("Optional: only these functions see the secrets in set. " +
+					"Without it a new secret reaches every function that is not isolated, and an existing one keeps its list."),
 			}), "project"),
 			Handler: func(ctx context.Context, e *Env, a Args) (any, error) {
 				ref, err := a.Project()
@@ -199,7 +201,7 @@ func functionTools() []*Tool {
 						e.Mask.Add(s)
 					}
 				}
-				if err := e.admin(ctx, "PUT", "/projects/"+esc(ref)+"/functions/secrets", pick(a, "set", "delete"), nil); err != nil {
+				if err := e.admin(ctx, "PUT", "/projects/"+esc(ref)+"/functions/secrets", pick(a, "set", "delete", "functions"), nil); err != nil {
 					return nil, err
 				}
 				return map[string]any{"ok": true, "set": len(a.Map("set")), "deleted": len(a.List("delete"))}, nil

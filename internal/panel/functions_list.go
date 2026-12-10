@@ -17,6 +17,8 @@ type fnView struct {
 	Version    int       `json:"version"`
 	DeployedAt time.Time `json:"deployed_at"`
 	URL        string    `json:"url"`
+	Isolated   bool      `json:"isolated"`
+	NetAllow   []string  `json:"net_allow"` // nil: any host
 	// Filled by the panel.
 	Updated     string `json:"-"` // "3 days ago"
 	UpdatedFull string `json:"-"`
@@ -41,6 +43,9 @@ const fnStarter = `Deno.serve(async (req) => {
   })
 })
 `
+
+// AnyHost reports a function without a network list.
+func (f fnView) AnyHost() bool { return f.NetAllow == nil }
 
 func (p *Panel) fnView(c *Ctx, nav string) (*View, *fnData) {
 	v := c.newView("Edge Functions", "functions")

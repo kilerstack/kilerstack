@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/url"
@@ -16,7 +17,11 @@ import (
 )
 
 const functionsUsage = `  kilerstack functions deploy <ref> <dir> [--only a,b] [--no-verify-jwt a,b] [--prune] [--json]
-  kilerstack functions list <ref> [--json]`
+  kilerstack functions list <ref> [--json]
+  kilerstack functions config <ref> <slug> [--isolated[=false]] [--json]
+  kilerstack functions secrets list <ref> [--json]
+  kilerstack functions secrets set <ref> NAME=value... [--functions a,b|all]
+  kilerstack functions secrets unset <ref> NAME...`
 
 func init() {
 	Register(Command{Name: "functions", Usage: functionsUsage, Run: runFunctions})
@@ -31,15 +36,37 @@ func runFunctions(args []string) error {
 		return runDeploy(args[1:])
 	case "list":
 		return runFnList(args[1:])
+	case "config":
+		return runFnConfig(args[1:])
+	case "secrets":
+		return runFnSecrets(args[1:])
 	}
 	return fmt.Errorf("unknown functions command %q\nusage:\n%s", args[0], functionsUsage)
 }
 
 type fnView struct {
-	Slug      string `json:"slug"`
-	VerifyJWT bool   `json:"verify_jwt"`
-	Version   int    `json:"version"`
-	URL       string `json:"url"`
+	Slug      string   `json:"slug"`
+	VerifyJWT bool     `json:"verify_jwt"`
+	Version   int      `json:"version"`
+	URL       string   `json:"url"`
+	Isolated  bool     `json:"isolated"`
+	NetAllow  []string `json:"net_allow"`
+}
+
+// settings is the short form of the isolation settings of a function.
+func (f fnView) settings() string {
+	out := ""
+	if f.Isolated {
+		out = " isolated"
+	}
+	switch {
+	case f.NetAllow == nil:
+	case len(f.NetAllow) == 0:
+		out += " net=none"
+	default:
+		out += " net=" + strings.Join(f.NetAllow, ",")
+	}
+	return out
 }
 
 type deployResult struct {
@@ -147,9 +174,160 @@ func runFnList(args []string) error {
 		return printJSON(out)
 	}
 	for _, f := range out.Functions {
-		fmt.Printf("%-24s v%-3d verify_jwt=%v\n", f.Slug, f.Version, f.VerifyJWT)
+		fmt.Printf("%-24s v%-3d verify_jwt=%v%s\n", f.Slug, f.Version, f.VerifyJWT, f.settings())
 	}
 	return nil
+}
+
+// runFnConfig: kilerstack functions config <ref> <slug> [--isolated[=false]]
+// Without a flag it prints the current settings.
+func runFnConfig(args []string) error {
+	fs := newFlagSet("functions config")
+	isolated := fs.Bool("isolated", false, "the function gets only SUPABASE_URL, the anon key and the secrets that name it")
+	asJSON := fs.Bool("json", false, "print JSON")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 2 {
+		return errors.New("usage: kilerstack functions config <ref> <slug> [--isolated[=false]]")
+	}
+	body := map[string]any{}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "isolated" {
+			body["isolated"] = *isolated
+		}
+	})
+	c, err := NewClient()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := newCtx(time.Minute)
+	defer cancel()
+	var f fnView
+	if len(body) == 0 {
+		var out struct {
+			Functions []fnView `json:"functions"`
+		}
+		if err := c.Do(ctx, "GET", "/projects/"+esc(pos[0])+"/functions", nil, &out); err != nil {
+			return err
+		}
+		found := false
+		for _, x := range out.Functions {
+			if x.Slug == pos[1] {
+				f, found = x, true
+			}
+		}
+		if !found {
+			return fmt.Errorf("function %s not found", pos[1])
+		}
+	} else if err := c.Do(ctx, "PATCH", "/projects/"+esc(pos[0])+"/functions/"+esc(pos[1]), body, &f); err != nil {
+		return err
+	}
+	if *asJSON {
+		return printJSON(f)
+	}
+	net := "any host"
+	if f.NetAllow != nil {
+		net = strings.Join(f.NetAllow, ",")
+		if net == "" {
+			net = "none"
+		}
+	}
+	fmt.Printf("%s: isolated=%v net=%s verify_jwt=%v\n", f.Slug, f.Isolated, net, f.VerifyJWT)
+	return nil
+}
+
+// runFnSecrets: kilerstack functions secrets list|set|unset <ref> ...
+func runFnSecrets(args []string) error {
+	const usage = "usage: kilerstack functions secrets list <ref> | set <ref> NAME=value... [--functions a,b|all] | unset <ref> NAME..."
+	if len(args) == 0 {
+		return errors.New(usage)
+	}
+	fs := newFlagSet("functions secrets")
+	targets := fs.String("functions", "", "only these functions see the secrets (comma separated); all: every function that is not isolated")
+	asJSON := fs.Bool("json", false, "print JSON")
+	pos, err := parseFlags(fs, args[1:])
+	if err != nil {
+		return err
+	}
+	if len(pos) < 1 {
+		return errors.New(usage)
+	}
+	ref := pos[0]
+	c, err := NewClient()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := newCtx(time.Minute)
+	defer cancel()
+	path := "/projects/" + esc(ref) + "/functions/secrets"
+	switch args[0] {
+	case "list":
+		var out struct {
+			Secrets []string            `json:"secrets"`
+			Scoped  map[string][]string `json:"scoped"`
+		}
+		if err := c.Do(ctx, "GET", path, nil, &out); err != nil {
+			return err
+		}
+		if *asJSON {
+			return printJSON(out)
+		}
+		for _, n := range out.Secrets {
+			if fns, ok := out.Scoped[n]; ok {
+				fmt.Printf("%s (only %s)\n", n, strings.Join(fns, ","))
+			} else {
+				fmt.Println(n)
+			}
+		}
+		return nil
+	case "set":
+		if len(pos) < 2 {
+			return errors.New(usage)
+		}
+		set := map[string]string{}
+		for _, kv := range pos[1:] {
+			k, v, ok := strings.Cut(kv, "=")
+			if !ok || k == "" {
+				return fmt.Errorf("%q: use NAME=value", kv)
+			}
+			set[k] = v
+		}
+		body := map[string]any{"set": set}
+		switch t := strings.TrimSpace(*targets); t {
+		case "":
+		case "all":
+			body["functions"] = nil
+		default:
+			body["functions"] = splitComma(t)
+		}
+		if err := c.Do(ctx, "PUT", path, body, nil); err != nil {
+			return err
+		}
+		fmt.Printf("%d secret(s) set\n", len(set))
+		return nil
+	case "unset":
+		if len(pos) < 2 {
+			return errors.New(usage)
+		}
+		if err := c.Do(ctx, "PUT", path, map[string]any{"delete": pos[1:]}, nil); err != nil {
+			return err
+		}
+		fmt.Printf("%d secret(s) removed\n", len(pos)-1)
+		return nil
+	}
+	return errors.New(usage)
+}
+
+func splitComma(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 var singleExt = []string{".ts", ".tsx", ".js", ".jsx", ".mjs"}

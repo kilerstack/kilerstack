@@ -151,7 +151,7 @@ func (h *handler) ServeProject(w http.ResponseWriter, r *http.Request, p *projec
 		}
 	}
 
-	env, err := h.s.projectEnv(ctx, p)
+	env, err := h.s.functionEnv(ctx, p, fn)
 	if err != nil {
 		h.s.m.Log.Error("functions: env", "ref", p.Ref, "err", err)
 		writeErr(w, http.StatusInternalServerError, "INTERNAL", "Internal error")

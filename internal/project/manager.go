@@ -858,6 +858,20 @@ func (m *Manager) SetEnv(ctx context.Context, ref, scope, key, value string) err
 // SetEnvs stores several settings of one scope in one step. The container is
 // recreated once, not once per key. An empty value deletes the key.
 func (m *Manager) SetEnvs(ctx context.Context, ref, scope string, kv map[string]string) error {
+	return m.SetEnvsFor(ctx, ref, scope, kv, nil)
+}
+
+// EnvTargets names the functions that see a secret of scope functions.
+// Functions nil means every function that is not isolated.
+type EnvTargets struct{ Functions []string }
+
+// SetEnvsFor is SetEnvs that also sets the target functions of the keys it
+// stores (scope functions only). With t nil a new key gets no list and an
+// existing key keeps its list.
+func (m *Manager) SetEnvsFor(ctx context.Context, ref, scope string, kv map[string]string, t *EnvTargets) error {
+	if t != nil && scope != ScopeFunctions {
+		return fmt.Errorf("only function secrets can name functions")
+	}
 	if scope != ScopeAuth && scope != ScopeRest && scope != ScopeFunctions && scope != ScopeStorage {
 		return fmt.Errorf("unknown scope %q", scope)
 	}
@@ -899,6 +913,10 @@ func (m *Manager) SetEnvs(ctx context.Context, ref, scope string, kv map[string]
 	for key, value := range kv {
 		if value == "" {
 			_, err = tx.Exec(ctx, `delete from project_env where ref=$1 and scope=$2 and key=$3`, ref, scope, key)
+		} else if t != nil {
+			_, err = tx.Exec(ctx, `insert into project_env(ref,scope,key,value,functions) values($1,$2,$3,$4,$5)
+				on conflict (ref,scope,key) do update set value = excluded.value, functions = excluded.functions`,
+				ref, scope, key, value, t.Functions)
 		} else {
 			_, err = tx.Exec(ctx, `insert into project_env(ref,scope,key,value) values($1,$2,$3,$4)
 				on conflict (ref,scope,key) do update set value = excluded.value`, ref, scope, key, value)

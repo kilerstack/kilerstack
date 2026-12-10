@@ -119,6 +119,9 @@ textarea.fn-masked { -webkit-text-security: disc; text-security: disc; }
 #fn-config { max-width: 960px; }
 .fn-title > div:first-child { flex: 1 1 420px; min-width: 0; }
 .fn-title .fn-meta { flex-wrap: wrap; }
+.fn-iso { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+.fn-iso dt { font-weight: 600; }
+.fn-iso dd { margin: 0; }
 @media (max-width: 800px) {
   .fn-tbl { min-width: 560px; }
   .tbl-wrap.visible:has(.fn-tbl) { overflow-x: auto; }
