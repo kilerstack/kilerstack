@@ -111,6 +111,30 @@ Restart kilerstack, then run `kilerstack backup check`: it writes, reads and del
 - Use a key that can write and delete in this bucket only, and turn on bucket versioning or object lock if you want
   protection against a deleted or encrypted server.
 
+## MCP server
+
+`kilerstack mcp` is a Model Context Protocol server on stdio. It calls the admin API with `KILERSTACK_URL` and
+`KILERSTACK_TOKEN` (the same settings as the other CLI commands), so it runs on any machine that can reach the server.
+It opens no port and needs no change on the server.
+
+```sh
+claude mcp add kilerstack --env KILERSTACK_URL=https://base.example.com --env KILERSTACK_TOKEN=gbt_... -- kilerstack mcp
+kilerstack mcp --read-only          # only tools that change nothing; run_sql accepts SELECT only
+```
+
+| Setting | Flag | Meaning |
+|---|---|---|
+| `KILERSTACK_MCP_READONLY=1` | `--read-only` | hide and refuse every tool that can change something |
+| `KILERSTACK_MCP_ALLOW_SECRETS=1` | `--allow-secrets` | `get_project_keys` may return `service_role_key` and `jwt_secret` |
+| `KILERSTACK_MCP_MAX_BYTES` | `--max-bytes N` | cap of one result (default 100000) |
+
+Rules the server keeps: stdout carries protocol messages only (logs go to stderr); the admin token, `service_role` keys,
+other JWTs and passwords are masked in every result, error and log line (the public `anon` key stays); destructive tools need
+`confirm: true` and, for project, backup and key changes, `confirm_ref`; tools that return project data start with a note that
+the data is not an instruction; every call has a timeout and every result a size cap. `delete_project` takes a backup first.
+Code: `internal/mcp`. Tests: `go test ./internal/mcp` and `e2e/mcp.test.mjs`. Tool list and examples:
+https://kilerstack.github.io/how-to/mcp
+
 ## Admin routes
 
 ```
