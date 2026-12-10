@@ -109,7 +109,9 @@ kilerstack token create agent
 claude mcp add kilerstack --env KILERSTACK_URL=https://base.example.com --env KILERSTACK_TOKEN=gbt_... -- kilerstack mcp
 ```
 
-`--read-only` offers only tools that change nothing (`run_sql` then accepts `SELECT` only). Destructive tools need
+Give an agent a scoped token so the server enforces the limit: `kilerstack token create agent --read-only` (reads only;
+SQL runs in a read-only transaction as a non-superuser login) and/or `--project <ref>` (one project only).
+`--read-only` on the MCP server offers only tools that change nothing (`run_sql` then accepts `SELECT` only). Destructive tools need
 `confirm: true` and `confirm_ref`. Secrets are masked in every result. Details and the tool list:
 [how-to: MCP server](https://kilerstack.github.io/how-to/mcp) and [`docs/ops.md`](docs/ops.md#mcp-server).
 

@@ -283,7 +283,8 @@ func (c *Cluster) setRolePasswords(ctx context.Context) error {
 			return err
 		}
 	}
-	for _, role := range []string{"authenticator", "supabase_auth_admin", "supabase_storage_admin"} {
+	// supabase_read_only_user: the login of read-only admin tokens (dbadmin/sql_readonly.go).
+	for _, role := range []string{"authenticator", "supabase_auth_admin", "supabase_storage_admin", "supabase_read_only_user"} {
 		if _, err := conn.Exec(ctx, fmt.Sprintf("alter role %s with password %s", pg.QuoteIdent(role), pg.QuoteLiteral(c.Cfg.DBPassword))); err != nil {
 			return fmt.Errorf("%s: %w", role, err)
 		}

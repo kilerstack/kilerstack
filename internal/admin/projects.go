@@ -127,9 +127,13 @@ func (pa *projectsAPI) list(w http.ResponseWriter, r *http.Request) {
 		pa.fail(w, err)
 		return
 	}
+	pr := PrincipalFrom(r.Context())
 	out := make([]projectView, 0, len(ps))
 	seen := map[string]bool{}
 	for _, p := range ps {
+		if !pr.CanSeeProject(p.Ref) {
+			continue // a token limited to some projects sees only those
+		}
 		v := pa.view(p)
 		v.AnonKey = ""
 		pa.applyJob(&v)
@@ -139,7 +143,7 @@ func (pa *projectsAPI) list(w http.ResponseWriter, r *http.Request) {
 	// A job whose row does not exist yet or failed and left no row.
 	pa.mu.Lock()
 	for ref, j := range pa.jobs {
-		if seen[ref] {
+		if seen[ref] || !pr.CanSeeProject(ref) {
 			continue
 		}
 		v := projectView{Ref: ref, Status: "creating", URL: pa.a.Manager.ProjectURL(ref)}

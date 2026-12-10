@@ -13,6 +13,29 @@ The CLI talks to a running server over HTTP (`/api/admin/*`).
 Local fallback: without `KILERSTACK_URL` the CLI uses `http://127.0.0.1:<first port>`. Without a token it logs in with
 `KILERSTACK_ADMIN_PASSWORD` or `<data dir>/.admin_password`.
 
+### Scoped tokens
+
+A token can be limited. The server checks the scope on every request, so a script or an agent with the token
+cannot get around it.
+
+```sh
+kilerstack token create agent --read-only                 # reads only, every project
+kilerstack token create orbit-ci --project <ref>          # one project (repeat --project for more)
+kilerstack token create orbit-agent --read-only --project <ref>
+kilerstack token list                                     # shows the scope
+```
+
+- **Read-only:** GET routes only, without the ones that hand out secrets (`keys`, `env/*`, `auth-env`,
+  `functions/secrets`, `db/vault`, backup downloads, tokens). `POST .../sql/exec` works: the server runs it as the
+  non-superuser login `supabase_read_only_user` in a `READ ONLY` transaction that always rolls back, one statement
+  per call (extended protocol), with a 30 s statement timeout. Writes, `COMMIT`, `SET ROLE`,
+  `set_config('session_authorization', ...)` and `COPY ... TO PROGRAM` fail. It reads every row (RLS does not apply) and
+  ignores the role picked in the request.
+- **Projects:** only `/api/admin/projects/<ref>/...` of the listed refs. `GET /api/admin/projects` lists only them.
+  Instance-wide routes (create a project, backups by id, `run-all`, logs, tokens) answer 403.
+- A scoped token can never list, create or revoke tokens.
+- The panel and the admin password always have every right. Tokens made before this change are full tokens.
+
 New sub-commands register from `init()` with `cli.Register(cli.Command{...})`. `cmd/kilerstack/main.go` dispatches to them.
 
 ## db push
@@ -172,6 +195,10 @@ It opens no port and needs no change on the server.
 claude mcp add kilerstack --env KILERSTACK_URL=https://base.example.com --env KILERSTACK_TOKEN=gbt_... -- kilerstack mcp
 kilerstack mcp --read-only          # only tools that change nothing; run_sql accepts SELECT only
 ```
+
+`--read-only` is a check in the MCP process only: an agent that can read the token can call the API directly.
+For a real limit, give the agent a scoped token (`kilerstack token create agent --read-only [--project <ref>]`, see
+"Scoped tokens"): the server then enforces it.
 
 | Setting | Flag | Meaning |
 |---|---|---|
