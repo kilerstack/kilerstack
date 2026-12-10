@@ -1,5 +1,0 @@
-{
-  "extends": "./tsconfig.base.json",
-  "compilerOptions": { "module": "NodeNext", "moduleResolution": "NodeNext", "outDir": "dist-test", "rootDir": ".", "declaration": false },
-  "include": ["src", "test"]
-}

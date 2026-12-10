@@ -1,9 +1,0 @@
-include: package:lints/recommended.yaml
-
-analyzer:
-  language:
-    strict-casts: false
-linter:
-  rules:
-    - prefer_final_locals
-    - unawaited_futures

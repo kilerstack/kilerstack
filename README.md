@@ -115,9 +115,9 @@ claude mcp add kilerstack --env KILERSTACK_URL=https://base.example.com --env KI
 
 ## Client libraries
 
-Supabase client libraries work with kilerstack. The repository also has small clients without Supabase code
-(auth, REST, storage, functions, realtime): [TypeScript](clients/typescript), [Python](clients/python), [Go](clients/go),
-[Dart](clients/dart), [Swift](clients/swift) and [Kotlin](clients/kotlin). None is published to a registry yet.
+Supabase client libraries work with kilerstack. There are also small clients without Supabase code
+(auth, REST, storage, functions, realtime) in [kilerstack-clients](https://github.com/kilerstack/kilerstack-clients):
+TypeScript, Python, Go, Dart, Swift and Kotlin. None is published to a registry yet.
 Guides: <https://kilerstack.github.io/clients/>.
 
 ## Contributing
