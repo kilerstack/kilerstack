@@ -18,7 +18,7 @@ import (
 
 const functionsUsage = `  kilerstack functions deploy <ref> <dir> [--only a,b] [--no-verify-jwt a,b] [--prune] [--json]
   kilerstack functions list <ref> [--json]
-  kilerstack functions config <ref> <slug> [--isolated[=false]] [--json]
+  kilerstack functions config <ref> <slug> [--isolated[=false]] [--net host,host|none|any] [--json]
   kilerstack functions secrets list <ref> [--json]
   kilerstack functions secrets set <ref> NAME=value... [--functions a,b|all]
   kilerstack functions secrets unset <ref> NAME...`
@@ -179,23 +179,34 @@ func runFnList(args []string) error {
 	return nil
 }
 
-// runFnConfig: kilerstack functions config <ref> <slug> [--isolated[=false]]
+// runFnConfig: kilerstack functions config <ref> <slug> [--isolated[=false]] [--net ...]
 // Without a flag it prints the current settings.
 func runFnConfig(args []string) error {
 	fs := newFlagSet("functions config")
 	isolated := fs.Bool("isolated", false, "the function gets only SUPABASE_URL, the anon key and the secrets that name it")
+	netList := fs.String("net", "", "hosts the function may connect to (host or host:port, comma separated); none: no network; any: no limit (builtin runtime)")
 	asJSON := fs.Bool("json", false, "print JSON")
 	pos, err := parseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 2 {
-		return errors.New("usage: kilerstack functions config <ref> <slug> [--isolated[=false]]")
+		return errors.New("usage: kilerstack functions config <ref> <slug> [--isolated[=false]] [--net host,host|none|any]")
 	}
 	body := map[string]any{}
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "isolated" {
+		switch f.Name {
+		case "isolated":
 			body["isolated"] = *isolated
+		case "net":
+			switch v := strings.TrimSpace(*netList); v {
+			case "any":
+				body["net_allow"] = nil
+			case "none", "":
+				body["net_allow"] = []string{}
+			default:
+				body["net_allow"] = splitComma(v)
+			}
 		}
 	})
 	c, err := NewClient()

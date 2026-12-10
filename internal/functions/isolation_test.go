@@ -85,3 +85,57 @@ func TestParseTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestNetHeader(t *testing.T) {
+	self := "http://host.docker.internal:8301/p/abcd"
+	for _, c := range []struct {
+		allow    []string
+		isolated bool
+		want     string
+	}{
+		{nil, false, ""}, // any host: no header
+		{[]string{}, false, "-"},
+		{[]string{"api.example.com"}, false, "api.example.com"},
+		{nil, true, "host.docker.internal:8301"}, // isolated without a list: no network but the project
+		{[]string{}, true, "host.docker.internal:8301"},
+		{[]string{"api.example.com"}, true, "api.example.com,host.docker.internal:8301"},
+		{[]string{"host.docker.internal:8301"}, true, "host.docker.internal:8301"},
+	} {
+		if got := netHeader(c.allow, self, c.isolated); got != c.want {
+			t.Errorf("%v isolated=%v: got %q, want %q", c.allow, c.isolated, got, c.want)
+		}
+	}
+}
+
+func TestVersionTokenCoversNet(t *testing.T) {
+	f := &Function{Version: 3}
+	env, _ := encodeEnv(map[string]string{"A": "1"})
+	a, b, c := versionToken(f, env, ""), versionToken(f, env, "-"), versionToken(f, env, "a.com")
+	if a == b || b == c || a == c {
+		t.Fatalf("tokens must differ: %s %s %s", a, b, c)
+	}
+	if a != f.token()+"."+env.hash[:8] {
+		t.Fatalf("without a list the token is the old one: %s", a)
+	}
+}
+
+func TestParseNetAllow(t *testing.T) {
+	if l, err := parseNetAllow(nil); l != nil || err != nil {
+		t.Errorf("absent: %v %v", l, err)
+	}
+	if l, err := parseNetAllow(json.RawMessage(`null`)); l != nil || err != nil {
+		t.Errorf("null: %v %v", l, err)
+	}
+	if l, err := parseNetAllow(json.RawMessage(`[]`)); l == nil || len(l) != 0 || err != nil {
+		t.Errorf("empty: %v %v", l, err)
+	}
+	l, err := parseNetAllow(json.RawMessage(`["API.example.com","api.example.com","10.0.0.1:8080"]`))
+	if err != nil || !reflect.DeepEqual(l, []string{"api.example.com", "10.0.0.1:8080"}) {
+		t.Errorf("list: %v %v", l, err)
+	}
+	for _, bad := range []string{`["*.example.com"]`, `["https://a.com"]`, `"a.com"`, `[1]`} {
+		if _, err := parseNetAllow(json.RawMessage(bad)); err == nil {
+			t.Errorf("%s: want an error", bad)
+		}
+	}
+}

@@ -41,6 +41,7 @@ type upstream struct {
 	rawPath string // encoded, "" when equal to path
 	token   string
 	env     string // base64 JSON for X-Gb-Env
+	net     string // X-Gb-Net; "" sends no header (any host)
 	fn      string // "<ref>/<slug>" the gateway checked; the runtime verifies the path against it
 }
 
@@ -72,7 +73,10 @@ func newHandler(s *Service) *handler {
 			pr.Out.Header.Set("X-Gb-Version", u.token)
 			pr.Out.Header.Set("X-Gb-Env", u.env)
 			pr.Out.Header.Set("X-Gb-Fn", u.fn)
-			pr.Out.Header.Set(runner.SigHeader, runner.Sign(s.sigKey, u.fn, u.token, u.env))
+			if u.net != "" {
+				pr.Out.Header.Set(runner.NetHeader, u.net)
+			}
+			pr.Out.Header.Set(runner.SigHeader, runner.Sign(s.sigKey, u.fn, u.token, u.env, u.net))
 			pr.SetXForwarded()
 		},
 		ModifyResponse: func(resp *http.Response) error {
@@ -157,13 +161,24 @@ func (h *handler) ServeProject(w http.ResponseWriter, r *http.Request, p *projec
 		writeErr(w, http.StatusInternalServerError, "INTERNAL", "Internal error")
 		return
 	}
+	// Only the builtin runtime can hold a function to its network list. The
+	// container runtime does not run a function that has one (fail closed).
+	if fn.NetAllow != nil && !h.s.builtin {
+		writeErr(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE",
+			"This function has a network list, which needs KILERSTACK_FUNCTIONS=builtin")
+		return
+	}
+	var netHdr string
+	if h.s.builtin {
+		netHdr = netHeader(fn.NetAllow, h.s.internalProjectURL(ctx, p.Ref), fn.Isolated)
+	}
 	if err := h.s.EnsureRuntime(ctx); err != nil {
 		h.s.m.Log.Error("functions: runtime", "err", err)
 		writeErr(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Function runtime is unavailable")
 		return
 	}
 
-	up := &upstream{port: int(h.s.port.Load()), token: fn.token() + "." + env.hash[:8], env: env.header, fn: p.Ref + "/" + slug}
+	up := &upstream{port: int(h.s.port.Load()), token: versionToken(fn, env, netHdr), env: env.header, net: netHdr, fn: p.Ref + "/" + slug}
 	esc = "/" + p.Ref + "/" + slug + tail
 	up.path = unescape(esc)
 	if esc != up.path {

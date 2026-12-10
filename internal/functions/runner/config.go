@@ -7,8 +7,9 @@
 //	GET|POST|... /<ref>/<slug>/<rest>?<query>
 //	  X-Gb-Fn       "<ref>/<slug>": the function the kilerstack gateway checked verify_jwt for
 //	  X-Gb-Version  token of the deploy and the env; a new token replaces the worker
-//	  X-Gb-Env      base64 JSON: SUPABASE_* variables and the project secrets
-//	  X-Gb-Sig      HMAC-SHA256 of the three headers above (see sign.go)
+//	  X-Gb-Env      base64 JSON: SUPABASE_* variables and the secrets of the function
+//	  X-Gb-Net      optional network list: "-" none, "a.com,b:8080" only these hosts; absent: any host
+//	  X-Gb-Sig      HMAC-SHA256 of the headers above (see sign.go)
 //
 // One plain Deno process (worker.js) runs per function. The supervisor starts it
 // on demand, stops it when idle, replaces it on a new version token, restarts it

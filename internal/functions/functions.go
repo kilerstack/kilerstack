@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -36,6 +37,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kilerstack/kilerstack/internal/dbschema"
+	"github.com/kilerstack/kilerstack/internal/functions/runner"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
 
@@ -379,6 +381,38 @@ func encodeEnv(env map[string]string) (envState, error) {
 	}
 	sum := sha256.Sum256(body)
 	return envState{hash: hex.EncodeToString(sum[:]), header: base64.StdEncoding.EncodeToString(body)}, nil
+}
+
+// netHeader is the X-Gb-Net value of a function in builtin mode ("" for any
+// host). An isolated function always has a list (none set: no network), and
+// its list gets the host of SUPABASE_URL, so supabase-js inside it works.
+func netHeader(allow []string, selfURL string, isolated bool) string {
+	if isolated && allow == nil {
+		allow = []string{}
+	}
+	if allow == nil {
+		return ""
+	}
+	hosts := append(make([]string, 0, len(allow)+1), allow...)
+	if isolated {
+		if u, err := url.Parse(selfURL); err == nil && u.Host != "" {
+			if h, err := runner.NormalizeHost(u.Host); err == nil && !contains(hosts, h) {
+				hosts = append(hosts, h)
+			}
+		}
+	}
+	return runner.EncodeNet(hosts)
+}
+
+// versionToken names what a worker was started with: the deploy, the env and
+// the network list. A new token replaces the worker.
+func versionToken(f *Function, env envState, net string) string {
+	t := f.token() + "." + env.hash[:8]
+	if net != "" {
+		sum := sha256.Sum256([]byte(net))
+		t += "." + hex.EncodeToString(sum[:4])
+	}
+	return t
 }
 
 // reservedSecret reports names a user cannot set: SUPABASE_* is owned by kilerstack.
