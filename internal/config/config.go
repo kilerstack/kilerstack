@@ -25,7 +25,7 @@ const (
 	ImageEdgeRuntime = "public.ecr.aws/supabase/edge-runtime:v1.77.9"
 	// ImageFunctions is the builtin Edge Functions runtime (Deno + supervisor),
 	// built from images/functions. Used when KILERSTACK_FUNCTIONS=builtin.
-	ImageFunctions = "ghcr.io/kilerstack/functions:0.1.0"
+	ImageFunctions = "ghcr.io/kilerstack/functions:0.2.0"
 )
 
 // Connection budget per project.
@@ -207,9 +207,14 @@ func (c *Config) HostDSN(db string) string {
 
 // ContainerDSN builds a DSN usable inside the Docker network.
 func (c *Config) ContainerDSN(role, db string) string {
+	return c.ContainerDSNWithPassword(role, c.DBPassword, db)
+}
+
+// ContainerDSNWithPassword is ContainerDSN for a role that has its own password.
+func (c *Config) ContainerDSNWithPassword(role, password, db string) string {
 	u := url.URL{
 		Scheme: "postgres",
-		User:   url.UserPassword(role, c.DBPassword),
+		User:   url.UserPassword(role, password),
 		Host:   net.JoinHostPort(c.DBHost(), "5432"),
 		Path:   "/" + db,
 	}

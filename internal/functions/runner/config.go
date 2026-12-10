@@ -8,6 +8,7 @@
 //	  X-Gb-Fn       "<ref>/<slug>": the function the kilerstack gateway checked verify_jwt for
 //	  X-Gb-Version  token of the deploy and the env; a new token replaces the worker
 //	  X-Gb-Env      base64 JSON: SUPABASE_* variables and the project secrets
+//	  X-Gb-Sig      HMAC-SHA256 of the three headers above (see sign.go)
 //
 // One plain Deno process (worker.js) runs per function. The supervisor starts it
 // on demand, stops it when idle, replaces it on a new version token, restarts it
@@ -34,6 +35,7 @@ type Config struct {
 	CPUHardMS    int           // GB_FN_CPU_HARD_MS: kill; 0 = off
 	MaxWorkers   int           // GB_FN_MAX_PARALLELISM: processes alive at once
 	IdleTimeout  time.Duration // GB_FN_IDLE_SEC: a worker without requests stops after this time
+	SigningKey   []byte        // GB_FN_SIGNING_KEY: checks X-Gb-Sig; without it every request is refused
 }
 
 // LoadConfig reads the environment and applies defaults and minimums.
@@ -62,6 +64,7 @@ func LoadConfig() Config {
 		CPUHardMS:    num("GB_FN_CPU_HARD_MS", 0),
 		MaxWorkers:   num("GB_FN_MAX_PARALLELISM", 32),
 		IdleTimeout:  time.Duration(num("GB_FN_IDLE_SEC", 120)) * time.Second,
+		SigningKey:   []byte(strings.TrimSpace(os.Getenv("GB_FN_SIGNING_KEY"))),
 	}
 	if c.MemoryMB < 16 {
 		c.MemoryMB = 16

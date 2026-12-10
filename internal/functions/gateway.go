@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kilerstack/kilerstack/internal/app"
+	"github.com/kilerstack/kilerstack/internal/functions/runner"
 	"github.com/kilerstack/kilerstack/internal/gateway"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
@@ -71,6 +72,7 @@ func newHandler(s *Service) *handler {
 			pr.Out.Header.Set("X-Gb-Version", u.token)
 			pr.Out.Header.Set("X-Gb-Env", u.env)
 			pr.Out.Header.Set("X-Gb-Fn", u.fn)
+			pr.Out.Header.Set(runner.SigHeader, runner.Sign(s.sigKey, u.fn, u.token, u.env))
 			pr.SetXForwarded()
 		},
 		ModifyResponse: func(resp *http.Response) error {

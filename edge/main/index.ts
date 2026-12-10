@@ -11,6 +11,10 @@
 // Inputs (internal headers, removed before the user function sees the request)
 //   x-gb-version   token that changes on every deploy or secret change; a new token forces a new user worker
 //   x-gb-env       base64 of a JSON object: SUPABASE_* variables and the project secrets
+//   x-gb-fn        "<ref>/<slug>": the function the gateway checked verify_jwt for
+//   x-gb-sig       hex HMAC-SHA256 of x-gb-fn, x-gb-version and x-gb-env under
+//                  GB_FN_SIGNING_KEY (see internal/functions/runner/sign.go).
+//                  A function can reach this port, so unsigned requests are refused.
 //
 // Limits come from the container env: GB_FN_MEMORY_MB, GB_FN_TIMEOUT_MS,
 // GB_FN_CPU_SOFT_MS, GB_FN_CPU_HARD_MS.
@@ -26,6 +30,24 @@ const MEMORY_MB = intEnv('GB_FN_MEMORY_MB', 256)
 const TIMEOUT_MS = intEnv('GB_FN_TIMEOUT_MS', 150_000)
 const CPU_SOFT_MS = intEnv('GB_FN_CPU_SOFT_MS', 0)
 const CPU_HARD_MS = intEnv('GB_FN_CPU_HARD_MS', 0)
+
+const SIGNING_KEY = (Deno.env.get('GB_FN_SIGNING_KEY') ?? '').trim()
+const hmacKey = SIGNING_KEY
+  ? crypto.subtle.importKey('raw', new TextEncoder().encode(SIGNING_KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  : null
+
+// signedByGateway checks x-gb-sig. It compares in constant time and refuses
+// everything when the container has no key.
+async function signedByGateway(req: Request): Promise<boolean> {
+  const sig = req.headers.get('x-gb-sig') ?? ''
+  if (!hmacKey || sig.length !== 64) return false
+  const msg = `${req.headers.get('x-gb-fn') ?? ''}\n${req.headers.get('x-gb-version') ?? ''}\n${req.headers.get('x-gb-env') ?? ''}`
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey, new TextEncoder().encode(msg)))
+  const want = Array.from(mac, (b) => b.toString(16).padStart(2, '0')).join('')
+  let diff = 0
+  for (let i = 0; i < 64; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i)
+  return diff === 0
+}
 
 const REF_RE = /^[a-z][a-z0-9]{3,29}$/
 const SLUG_RE = /^[A-Za-z][A-Za-z0-9_-]{0,62}$/
@@ -90,6 +112,9 @@ Deno.serve(async (req: Request) => {
   const checked = req.headers.get('x-gb-fn')
   if (checked !== `${ref}/${slug}` || rest.some((s) => s === '.' || s === '..')) {
     return json(400, { code: 'BAD_REQUEST', message: 'path does not match the checked function' })
+  }
+  if (!(await signedByGateway(req))) {
+    return json(403, { code: 'FORBIDDEN', message: 'request was not signed by the kilerstack gateway' })
   }
   const servicePath = `${FUNCTIONS_DIR}/${ref}/${slug}`
   // A deploy replaces the directory; allow a moment for the swap to finish.

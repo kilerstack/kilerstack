@@ -88,6 +88,13 @@ type Service struct {
 	envs    map[string]envEntry
 	gen     map[string]uint64 // per ref: bumped by dropCache, so a slow projectEnv cannot cache stale data
 	metrics *fnMetrics        // invocation counters (metrics_counter.go)
+
+	// sigKey signs the internal headers for the runtime (runner/sign.go). It is
+	// derived from the cluster DB password, so it is stable across restarts.
+	sigKey []byte
+	// dbRoles maps a ref to the time its functions DB login was last checked (dbrole.go).
+	dbRoles sync.Map
+	roleMu  sync.Mutex
 }
 
 type fnEntry struct {
@@ -123,6 +130,7 @@ func shared(m *project.Manager) *Service {
 			envs:    map[string]envEntry{},
 			gen:     map[string]uint64{},
 			metrics: newMetrics(),
+			sigKey:  []byte(deriveSecret(m.Cfg.DBPassword, "kilerstack/functions-gateway-signing/v1")),
 		}
 	})
 	return svc
@@ -229,11 +237,14 @@ func (s *Service) projectEnv(ctx context.Context, p *project.Project) (envState,
 			env[k] = v
 		}
 	}
-	cfg := s.m.Cfg
+	// The DB login of this project only, never the cluster-wide postgres role (dbrole.go).
+	if err := s.ensureDBRole(ctx, p); err != nil {
+		return envState{}, fmt.Errorf("functions DB login: %w", err)
+	}
 	env["SUPABASE_URL"] = s.internalProjectURL(ctx, p.Ref)
 	env["SUPABASE_ANON_KEY"] = p.AnonKey
 	env["SUPABASE_SERVICE_ROLE_KEY"] = p.ServiceKey
-	env["SUPABASE_DB_URL"] = strings.Replace(cfg.ContainerDSN("postgres", p.DBName), "postgres://", "postgresql://", 1)
+	env["SUPABASE_DB_URL"] = s.dbURL(p)
 	body, err := json.Marshal(env) // map keys are sorted: stable bytes
 	if err != nil {
 		return envState{}, err
@@ -302,6 +313,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 // starts the runtime when the project has functions.
 func (s *Service) onStart(ctx context.Context, p *project.Project) error {
 	s.dropCache(p.Ref)
+	s.dbRoles.Delete(p.Ref) // a new project (or a restore under an old ref) gets its login checked again
 	fns, err := s.list(ctx, p.Ref)
 	if err != nil || len(fns) == 0 {
 		return err
@@ -317,10 +329,11 @@ func (s *Service) onStart(ctx context.Context, p *project.Project) error {
 }
 
 // onDelete removes the files of a project. The meta rows go with the project row.
-func (s *Service) onDelete(_ context.Context, p *project.Project) error {
+func (s *Service) onDelete(ctx context.Context, p *project.Project) error {
 	s.dropCache(p.Ref)
 	s.metrics.forget(p.Ref, "")
-	return os.RemoveAll(filepath.Join(s.dir, p.Ref))
+	roleErr := s.dropDBRole(ctx, p)
+	return errors.Join(os.RemoveAll(filepath.Join(s.dir, p.Ref)), roleErr)
 }
 
 func (s *Service) projectDir(ref string) string { return filepath.Join(s.dir, ref) }

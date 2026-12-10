@@ -55,6 +55,8 @@ func (s *Service) builtinSpec(port int) dockerx.Spec {
 		"GB_FN_CPU_HARD_MS":     strconv.Itoa(l.CPUHardMS),
 		"GB_FN_MAX_PARALLELISM": strconv.Itoa(l.MaxParallelism),
 		"GB_FN_IDLE_SEC":        strconv.Itoa(l.IdleSec),
+		// Checks X-Gb-Sig (runner/sign.go). Workers do not inherit it.
+		"GB_FN_SIGNING_KEY": string(s.sigKey),
 	}
 	extra := []string{
 		// Lets a function reach the host when KILERSTACK_INTERNAL_URL names host.docker.internal.
