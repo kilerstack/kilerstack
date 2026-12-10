@@ -131,7 +131,10 @@ func (s *Service) Run(ctx context.Context, ref, kind string) (*Backup, error) {
 	}
 	b := &Backup{Ref: ref, ProjectName: p.Name, Kind: kind, Path: relDir + "/" + ts + ".dump"}
 	dumpPath, _ := s.abs(b.Path)
-	if err := s.dump(ctx, p.DBName, dumpPath); err != nil {
+	// A stuck pg_dump or tar must not hold the project lock (and the nightly loop) forever.
+	dctx, cancel := context.WithTimeout(ctx, dumpTimeout())
+	defer cancel()
+	if err := s.dump(dctx, p.DBName, dumpPath); err != nil {
 		os.Remove(dumpPath)
 		return nil, err
 	}
@@ -145,7 +148,7 @@ func (s *Service) Run(ctx context.Context, ref, kind string) (*Backup, error) {
 	if info, err := os.Stat(storageDir); err == nil && info.IsDir() {
 		b.StoragePath = relDir + "/" + ts + ".storage.tar.gz"
 		tarPath, _ := s.abs(b.StoragePath)
-		n, err := tarGz(storageDir, tarPath)
+		n, err := tarGzCtx(dctx, storageDir, tarPath)
 		if err != nil {
 			os.Remove(dumpPath)
 			os.Remove(tarPath)
@@ -184,6 +187,7 @@ func (s *Service) dump(ctx context.Context, db, dest string) error {
 	cmd := exec.CommandContext(ctx, s.a.Cfg.DockerBin, "exec", s.a.Cfg.DBHost(),
 		"pg_dump", "-U", "supabase_admin", "-d", db, "-Fc")
 	cmd.Stdout, cmd.Stderr = f, &errb
+	cmd.WaitDelay = 10 * time.Second // after a timeout, do not wait for the pipes forever
 	runErr := cmd.Run()
 	if cerr := f.Close(); runErr == nil {
 		runErr = cerr
@@ -285,10 +289,11 @@ func (s *Service) Prune(ctx context.Context, ref string) (int, error) {
 
 // RunAllResult is the outcome for one project of a nightly run.
 type RunAllResult struct {
-	Ref    string  `json:"ref"`
-	Backup *Backup `json:"backup,omitempty"`
-	Pruned int     `json:"pruned"`
-	Error  string  `json:"error,omitempty"`
+	Ref    string      `json:"ref"` // "_meta" for the meta DB
+	Backup *Backup     `json:"backup,omitempty"`
+	Meta   *MetaResult `json:"meta,omitempty"` // set for the "_meta" entry
+	Pruned int         `json:"pruned"`
+	Error  string      `json:"error,omitempty"`
 }
 
 // RunAll backs up every project that is not half-created, then prunes. It
@@ -298,6 +303,7 @@ func (s *Service) RunAll(ctx context.Context, kind string) ([]RunAllResult, erro
 	if err != nil {
 		return nil, err
 	}
+	defer s.syncMeta(ctx)       // the newest meta backup, when its upload failed
 	defer s.syncRemote(ctx, 20) // after the new backups: also retries earlier failed uploads
 	var out []RunAllResult
 	for _, p := range ps {
@@ -317,6 +323,13 @@ func (s *Service) RunAll(ctx context.Context, kind string) ([]RunAllResult, erro
 		}
 		out = append(out, r)
 	}
+	// The meta DB last: it then lists the backups of this run.
+	m := RunAllResult{Ref: metaRef}
+	if m.Meta, err = s.RunMeta(ctx); err != nil {
+		m.Error = err.Error()
+		s.a.Log.Error("meta backup failed", "err", err)
+	}
+	out = append(out, m)
 	return out, nil
 }
 
@@ -343,6 +356,17 @@ func (s *Service) Loop(ctx context.Context) {
 		s.a.Log.Info("nightly backup is off (KILERSTACK_BACKUP=off)")
 		return
 	}
+	// Catch up a missed run (the server was down at the backup hour). Wait a
+	// little so a restart loop does not start a backup each time.
+	if last := s.lastNightly(ctx); !last.IsZero() && time.Since(last) > maxAge() {
+		s.a.Log.Warn("last nightly backup is late; running one soon", "last", last.Format(time.RFC3339))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Minute):
+		}
+		s.nightly(ctx)
+	}
 	for {
 		next := NextRun(time.Now(), hour)
 		s.a.Log.Info("next nightly backup", "at", next.Format(time.RFC3339))
@@ -351,18 +375,26 @@ func (s *Service) Loop(ctx context.Context) {
 			return
 		case <-time.After(time.Until(next)):
 		}
-		res, err := s.RunAll(ctx, KindNightly)
-		if err != nil {
-			s.a.Log.Error("nightly backup failed", "err", err)
-			continue
-		}
+		s.nightly(ctx)
+	}
+}
+
+// nightly runs one nightly backup of everything, logs the outcome and alerts on problems.
+func (s *Service) nightly(ctx context.Context) {
+	res, err := s.RunAll(ctx, KindNightly)
+	if err != nil {
+		s.a.Log.Error("nightly backup failed", "err", err)
+	} else {
 		failed := 0
 		for _, r := range res {
 			if r.Error != "" {
 				failed++
 			}
 		}
-		s.a.Log.Info("nightly backup finished", "projects", len(res), "failed", failed)
+		s.a.Log.Info("nightly backup finished", "projects", len(res)-1, "failed", failed)
+	}
+	if ctx.Err() == nil {
+		s.reportRun(ctx, res, err)
 	}
 }
 

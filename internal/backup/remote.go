@@ -68,7 +68,10 @@ func (s *Service) upload(ctx context.Context, b *Backup) error {
 		if err != nil {
 			return err
 		}
-		if err := c.Put(ctx, s.remoteKey(c, b.Ref, rel), p); err != nil {
+		uctx, cancel := context.WithTimeout(ctx, uploadTimeout())
+		err = c.Put(uctx, s.remoteKey(c, b.Ref, rel), p)
+		cancel()
+		if err != nil {
 			return err
 		}
 	}
