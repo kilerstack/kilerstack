@@ -56,6 +56,7 @@ Several agents or developers share one machine and one Docker daemon. Each works
 | `KILERSTACK_POSTGRES_IMAGE` | Postgres image; applies when the instance is created (see below) | pinned `ghcr.io/supabase/postgres` tag in `internal/config` |
 | `KILERSTACK_SMTP_HOST`, `_PORT`, `_USER`, `_PASS`, `_ADMIN_EMAIL`, `_SENDER_NAME` | shared mail server for every project that has no SMTP of its own (host and `_ADMIN_EMAIL` are required) | unset |
 | `KILERSTACK_BACKUP_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`, `_REGION`, `_PREFIX` | off-server copies of backups to an S3-compatible bucket (see `docs/ops.md`) | unset |
+| `KILERSTACK_STORAGE_QUOTA_MB` | storage limit of each project in MB; a project overrides it with `STORAGE_QUOTA_MB` (project_env scope `storage`, see `docs/ops.md`) | no limit |
 | `KILERSTACK_FUNCTIONS` | Edge Functions runtime: `container` (shared edge-runtime) or `builtin` (Deno under the kilerstack supervisor) | `container` |
 | `KILERSTACK_FUNCTIONS_IMAGE` | image of the builtin runtime (a local build or a mirror) | pinned `ghcr.io/kilerstack/functions` tag |
 | `KILERSTACK_REALTIME` | `container` (shared Supabase Realtime container) or `builtin` (Go server in this process, [details](../internal/realtime/README.md)) | `container` |
@@ -225,7 +226,7 @@ Hooks must not call `Create`, `Delete`, `Start` or `Stop`.
 
 ## project_env
 
-Table `project_env(ref, scope, key, value)`. Scope `auth` is passed to GoTrue as env (`GOTRUE_SMTP_*`,
+Table `project_env(ref, scope, key, value)`. Scope `storage` holds `STORAGE_QUOTA_MB` (read per request, no restart). Scope `auth` is passed to GoTrue as env (`GOTRUE_SMTP_*`,
 `GOTRUE_EXTERNAL_GOOGLE_*`, `GOTRUE_MAILER_AUTOCONFIRM`, ...). Scope `rest` goes to PostgREST. Scope `functions` is for
 edge function secrets. Use `Manager.SetEnv`: it validates the key and recreates the container when the env changed.
 kilerstack owns DB URLs, JWT secret, API URL and pool sizes. `SetEnv` rejects those keys.

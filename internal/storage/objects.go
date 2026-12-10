@@ -73,6 +73,8 @@ type UploadOptions struct {
 	Size int64
 	// OwnerSub is the owner when no actor is given (signed upload URL).
 	OwnerSub string
+	// tusID is the TUS upload this stores; the quota check leaves it out.
+	tusID string
 }
 
 func insertObjectSQL(upsert bool) string {
@@ -172,6 +174,14 @@ func (s *Service) Upload(ctx context.Context, p *project.Project, a *Actor, buck
 			return nil, err
 		}
 	}
+	replBucket, replName := "", ""
+	if o.Upsert {
+		replBucket, replName = bucket, name
+	}
+	// Check the quota before the body (declared size), and again after it.
+	if err := s.checkQuota(ctx, p, o.Size, replBucket, replName, o.tusID); err != nil {
+		return nil, err
+	}
 
 	tmp, err := s.newTemp(p.Ref)
 	if err != nil {
@@ -200,6 +210,12 @@ func (s *Service) Upload(ctx context.Context, p *project.Project, a *Actor, buck
 			return nil, errTooLarge
 		}
 		return nil, fmt.Errorf("storage: write upload: %w", err)
+	}
+
+	if o.Size < 0 {
+		if err := s.checkQuota(ctx, p, n, replBucket, replName, o.tusID); err != nil {
+			return nil, err
+		}
 	}
 
 	cc := o.CacheControl
@@ -512,6 +528,13 @@ func (s *Service) Copy(ctx context.Context, p *project.Project, a *Actor, srcBuc
 	srcPath, err := s.filePath(p.Ref, srcBucket, *src.Version)
 	if err != nil {
 		return nil, errObjectNotFound
+	}
+	replBucket, replName := "", ""
+	if upsert {
+		replBucket, replName = dstBucket, dstName
+	}
+	if err := s.checkQuota(ctx, p, m.Size, replBucket, replName, ""); err != nil {
+		return nil, err
 	}
 	var oldVersion *string
 	if upsert {

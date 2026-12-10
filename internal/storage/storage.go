@@ -75,6 +75,8 @@ type Service struct {
 	app       *app.App
 	root      string // <data>/storage
 	fileLimit atomic.Int64
+	// globalQuota is KILERSTACK_STORAGE_QUOTA_MB in bytes (0: no limit).
+	globalQuota int64
 
 	mu    sync.Mutex
 	pools map[string]*pgxpool.Pool
@@ -99,6 +101,8 @@ func Shared(a *app.App) *Service {
 			app:   a,
 			root:  filepath.Join(a.Cfg.DataDir, "storage"),
 			pools: map[string]*pgxpool.Pool{},
+
+			globalQuota: globalQuotaFromEnv(),
 		}
 		s.fileLimit.Store(limit)
 		sharedMu.Lock()

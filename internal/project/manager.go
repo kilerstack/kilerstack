@@ -43,6 +43,8 @@ const (
 	ScopeAuth      = "auth"
 	ScopeRest      = "rest"
 	ScopeFunctions = "functions"
+	// ScopeStorage holds storage settings read per request (STORAGE_QUOTA_MB).
+	ScopeStorage = "storage"
 )
 
 var (
@@ -856,8 +858,13 @@ func (m *Manager) SetEnv(ctx context.Context, ref, scope, key, value string) err
 // SetEnvs stores several settings of one scope in one step. The container is
 // recreated once, not once per key. An empty value deletes the key.
 func (m *Manager) SetEnvs(ctx context.Context, ref, scope string, kv map[string]string) error {
-	if scope != ScopeAuth && scope != ScopeRest && scope != ScopeFunctions {
+	if scope != ScopeAuth && scope != ScopeRest && scope != ScopeFunctions && scope != ScopeStorage {
 		return fmt.Errorf("unknown scope %q", scope)
+	}
+	if scope == ScopeStorage {
+		if err := checkStorageEnv(kv); err != nil {
+			return err
+		}
 	}
 	for key := range kv {
 		if !envKeyRe.MatchString(key) {
@@ -903,7 +910,7 @@ func (m *Manager) SetEnvs(ctx context.Context, ref, scope string, kv map[string]
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	if len(kv) == 0 || scope == ScopeFunctions || p.Status != StatusRunning {
+	if len(kv) == 0 || scope == ScopeFunctions || scope == ScopeStorage || p.Status != StatusRunning {
 		return nil
 	}
 	err = m.ensureContainers(ctx, p)
@@ -925,6 +932,22 @@ func (m *Manager) SetEnvs(ctx context.Context, ref, scope string, kv map[string]
 			_ = m.waitHealthy(bg, p, 2*time.Minute)
 		}
 		return fmt.Errorf("%w (the previous settings were restored)", err)
+	}
+	return nil
+}
+
+// checkStorageEnv accepts only the known storage keys with valid values.
+func checkStorageEnv(kv map[string]string) error {
+	for k, v := range kv {
+		if k != "STORAGE_QUOTA_MB" {
+			return fmt.Errorf("unknown storage setting %q (known: STORAGE_QUOTA_MB)", k)
+		}
+		if v == "" {
+			continue
+		}
+		if n, err := strconv.ParseInt(v, 10, 64); err != nil || n < 0 || n > 1<<30 {
+			return fmt.Errorf("STORAGE_QUOTA_MB must be a whole number of MB (0: no limit), got %q", v)
+		}
 	}
 	return nil
 }

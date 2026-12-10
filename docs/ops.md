@@ -58,6 +58,23 @@ kilerstack db migrations <ref>                            # applied versions
 - After a push that applied files: `NOTIFY pgrst, 'reload schema'`.
 - The project DB owner becomes `postgres` on the first push (the core clones it as `supabase_admin`).
 
+## Storage quota
+
+One project can fill the shared disk. Set a byte limit per project:
+
+```sh
+KILERSTACK_STORAGE_QUOTA_MB=2048        # default for every project; 0 or unset: no limit (read at start)
+curl -X PUT $KILERSTACK_URL/api/admin/projects/<ref>/env/storage -H "Authorization: Bearer $KILERSTACK_TOKEN" \
+  -d '{"set":{"STORAGE_QUOTA_MB":"500"}}'      # this project only; "0": no limit; {"delete":[...]}: back to the default
+```
+
+- Usage is the sum of `metadata.size` in `storage.objects` plus the declared `Upload-Length` of open TUS uploads.
+- Checked on upload (before and, without a declared size, after the body), on copy, on TUS create and on every TUS PATCH.
+  An upsert counts the new size only.
+- Past the limit the answer is 413 `{"statusCode":"413","error":"Payload too large","message":"The project storage quota of N MB is exceeded"}`.
+- Soft limit: uploads at the same moment can pass it together, by at most their own size.
+- Backups are not counted.
+
 ## db import
 
 ```sh

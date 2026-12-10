@@ -44,6 +44,7 @@ Deleting a project removes `storage/<ref>`.
 ## Limits
 
 - Global file size: `KILERSTACK_STORAGE_FILE_SIZE_LIMIT` (default 50MB). A bucket `file_size_limit` may be lower, not higher.
+- Project quota: `KILERSTACK_STORAGE_QUOTA_MB` (default none), or `STORAGE_QUOTA_MB` per project. See `docs/ops.md`.
 - Bucket `allowed_mime_types` accepts `type/subtype` and `type/*`.
 - Bucket id: 1-100 chars, `A-Za-z0-9_ .-`, first char not `.` or `-`. Object name: 1-1024 bytes, no empty, `.` or `..` segments.
 - HTML, SVG and XML downloads carry `Content-Security-Policy: sandbox`. All downloads carry `nosniff`.
