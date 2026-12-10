@@ -13,6 +13,7 @@ package authadmin
 import (
 	"context"
 	"encoding/json"
+	"github.com/kilerstack/kilerstack/internal/config"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -275,6 +276,7 @@ func (x *api) recover(w http.ResponseWriter, r *http.Request, p *project.Project
 		admin.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	env = config.WithSMTPDefault(env) // the shared mail server counts as SMTP
 	if env["GOTRUE_SMTP_HOST"] == "" {
 		admin.WriteJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "SMTP is not configured", "code": "smtp_missing"})
 		return

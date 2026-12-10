@@ -47,10 +47,15 @@ func TestParseTransform(t *testing.T) {
 	}
 	for _, q := range []url.Values{
 		{"width": {"0"}}, {"width": {"99999"}}, {"width": {"abc"}}, {"resize": {"zoom"}, "width": {"10"}},
-		{"quality": {"5"}, "width": {"10"}}, {"format": {"webp"}, "width": {"10"}}, {"quality": {"50"}},
+		{"quality": {"5"}, "width": {"10"}}, {"format": {"gif"}, "width": {"10"}}, {"quality": {"50"}},
 	} {
 		if _, err := parseTransform(q); err == nil {
 			t.Errorf("%v must be refused", q)
+		}
+	}
+	for _, f := range []string{"origin", "webp", "avif"} {
+		if _, err := parseTransform(url.Values{"format": {f}, "width": {"10"}}); err != nil {
+			t.Errorf("format %s must be accepted: %v", f, err)
 		}
 	}
 	got := transformOpts{Width: 10, Resize: "contain", Quality: 70}.encode()

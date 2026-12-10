@@ -42,6 +42,18 @@ test('a project with no SMTP of its own sends mail through the shared server', a
   assert.match(msg.raw, /Shared Sender/)
 })
 
+test('admin actions use the shared server too: invite, test mail, recovery mail', async () => {
+  const base = `/projects/${proj.ref}/auth`
+  const inv = `invited-${stamp}@example.com`
+  const r1 = await srv.admin.request('POST', `${base}/invite`, { email: inv })
+  assert.ok([200, 201].includes(r1.status), r1.text)
+  await sink.waitFor((m) => m.to.some((t) => t.includes(inv)), 20000)
+  const t = await srv.admin.request('POST', `${base}/smtp/test`, { to: `test-${stamp}@example.com` })
+  assert.equal(t.status, 200, t.text)
+  assert.ok(t.json.ok !== false && !t.json.error, JSON.stringify(t.json))
+  await sink.waitFor((m) => m.to.some((x) => x.includes(`test-${stamp}@example.com`)), 20000)
+})
+
 test('the panel says that the project uses the shared mail server', async () => {
   const r = await srv.admin.request('GET', `/projects/${proj.ref}/auth-env`).catch(() => null)
   // the panel page is HTML behind the panel login; the admin API shows the effective settings in builtin mode only

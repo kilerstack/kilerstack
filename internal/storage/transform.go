@@ -5,7 +5,7 @@ package storage
 //
 // JPEG, PNG, GIF (first frame) and WebP (read only) sources are supported. The output keeps the
 // source type: JPEG stays JPEG, PNG stays PNG, GIF and WebP become PNG. There is no AVIF or WebP
-// output (no pure Go encoder), and `format` accepts only "origin". EXIF orientation of JPEGs is applied.
+// output (no pure Go encoder): `format=webp` and `format=avif` are accepted and answered in the source format. EXIF orientation of JPEGs is applied.
 //
 // Limits: a source of at most 25 MiB and 25 megapixels, a target of at most 2500 px per side,
 // and a few transforms at a time (KILERSTACK_STORAGE_RENDER_CONCURRENCY, default 2).
@@ -88,9 +88,11 @@ func parseTransform(q url.Values) (*transformOpts, *apiError) {
 		return nil, badRequest("Invalid resize: use cover, contain or fill")
 	}
 	switch q.Get("format") {
-	case "", "origin":
+	case "", "origin", "webp", "avif":
+		// webp and avif are accepted like on Supabase, but kilerstack has no encoder for them:
+		// the answer keeps the source format, and Content-Type says which one it is.
 	default:
-		return nil, badRequest("Invalid format: only origin is supported (the source format is kept)")
+		return nil, badRequest("Invalid format: use origin, webp or avif")
 	}
 	return o, nil
 }

@@ -202,3 +202,12 @@ change; that cost is the same SQL in both modes. The built-in numbers need `max_
 - A binary broadcast to a vsn 1.0.0 receiver is dropped (the Elixir server cannot send it either).
 - Tenants run in one process. There is no cluster mode.
 - `postgres_changes` with no `table` subscribes the tables published when the channel joins, not tables added later.
+
+## Row level security and fast changes (both modes)
+
+For an INSERT or UPDATE on a table with RLS, the check `realtime.apply_rls` (Supabase's own SQL, used by both the
+Elixir container and the builtin server) reads the row again **from the table** by its primary key, as each subscriber.
+If the row was deleted (or changed so that the policy no longer matches) before the change was processed, that
+subscriber does not get the INSERT or UPDATE event. The DELETE event still arrives. Supabase Realtime behaves the same way.
+The builtin server reads the WAL every 10 ms, which keeps this window small but not zero.
+Do not rely on seeing every intermediate state of a row that changes many times within milliseconds.

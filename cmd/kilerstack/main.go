@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/kilerstack/kilerstack/internal/buildinfo"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -66,7 +67,7 @@ func run(args []string) error {
 	case "token":
 		return cmdToken(args[1:])
 	case "version":
-		fmt.Println("kilerstack dev")
+		fmt.Println("kilerstack " + buildinfo.Version())
 		return nil
 	case "help", "-h", "--help":
 		fmt.Print(usage, registeredUsage())

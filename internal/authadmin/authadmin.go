@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kilerstack/kilerstack/internal/config"
 	"io"
 	"net/http"
 	"net/url"
@@ -187,6 +188,7 @@ func (x *api) invite(w http.ResponseWriter, r *http.Request, p *project.Project)
 		admin.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	env = config.WithSMTPDefault(env) // the shared mail server counts as SMTP
 	if env["GOTRUE_SMTP_HOST"] == "" {
 		admin.WriteJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "SMTP is not configured", "code": "smtp_missing"})
 		return

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/kilerstack/kilerstack/internal/buildinfo"
 	"io"
 	"net/http"
 	"os"
@@ -42,7 +43,7 @@ func runMCP(args []string) error {
 	}
 	opt := mcp.Options{
 		API:          &mcpAPI{},
-		Version:      "dev",
+		Version:      buildinfo.Version(),
 		ReadOnly:     *ro || envBool("KILERSTACK_MCP_READONLY"),
 		AllowSecrets: *secrets || envBool("KILERSTACK_MCP_ALLOW_SECRETS"),
 		MaxBytes:     *maxBytes,

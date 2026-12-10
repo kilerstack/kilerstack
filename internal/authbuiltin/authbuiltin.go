@@ -85,7 +85,9 @@ func (r *runtime) sweepLoop() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			p, err := r.m.Get(ctx, ref)
 			cancel()
-			if errors.Is(err, project.ErrNotFound) || (err == nil && (p.AuthMode != project.AuthBuiltin || p.Status != project.StatusRunning)) {
+			// A project that is still being created (or started) is not "stopped": its instance was just built
+			// and the creation is waiting for it. Only a deleted, stopped or switched project loses its instance.
+			if shouldSweep(p, err) {
 				r.m.Log.Info("builtin auth: stopping instance of a project that left builtin mode", "ref", ref)
 				r.Remove(ref)
 			}
@@ -332,4 +334,15 @@ func (g *ring) tail(n int) string {
 		return ""
 	}
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// shouldSweep says whether the builtin auth instance of a project must stop.
+func shouldSweep(p *project.Project, err error) bool {
+	if errors.Is(err, project.ErrNotFound) {
+		return true
+	}
+	if err != nil || p == nil {
+		return false // a lookup error is no reason to stop a running service
+	}
+	return p.AuthMode != project.AuthBuiltin || p.Status == project.StatusStopped
 }

@@ -3,6 +3,7 @@ package authadmin
 import (
 	"crypto/tls"
 	"fmt"
+	"github.com/kilerstack/kilerstack/internal/config"
 	"net"
 	"net/http"
 	"net/smtp"
@@ -44,7 +45,12 @@ func (x *api) smtpTest(w http.ResponseWriter, r *http.Request, p *project.Projec
 		admin.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	env = config.WithSMTPDefault(env) // the shared mail server counts as SMTP
 	host := env["GOTRUE_SMTP_HOST"]
+	if strings.EqualFold(strings.TrimSpace(host), "host.docker.internal") {
+		// The auth container reaches the host by this name; the test runs on the host itself.
+		host = "127.0.0.1"
+	}
 	if host == "" {
 		admin.WriteError(w, http.StatusUnprocessableEntity, "SMTP is not configured")
 		return

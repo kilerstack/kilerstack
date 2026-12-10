@@ -51,7 +51,7 @@
 <form id="smtp-test" class="cardx" hx-post="/projects/{{.Ref}}/auth/smtp/test" hx-target="#smtp-test-result" hx-swap="outerHTML" hx-indicator="#smtp-test" hx-disabled-elt="find button[type=submit]">
 <div class="srow"><div class="srow-text"><label for="t-to">To</label><p>Sends one message with the saved settings. The test runs from the kilerstack server, so a host name that only Docker knows can fail here and still work for auth.</p></div>
 <div class="srow-ctl"><input id="t-to" type="email" name="to" autocomplete="off" placeholder="you@example.com" required></div></div>
-<div class="cardx-foot"><span id="smtp-test-result" aria-live="polite"></span><button id="smtp-test-btn" type="submit" class="btn-primary" {{if not .HasSMTP}}disabled{{end}}>Send test email</button></div></form>
+<div class="cardx-foot"><span id="smtp-test-result" aria-live="polite"></span><button id="smtp-test-btn" type="submit" class="btn-primary" {{if and (not .HasSMTP) (not .Shared)}}disabled{{end}}>Send test email</button></div></form>
 {{end}}
 
 {{define "smtp-card"}}{{$f := .F}}<form id="smtp-form" class="cardx" hx-post="/projects/{{.Ref}}/auth/smtp" hx-target="#smtp-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" data-card-form autocomplete="off">

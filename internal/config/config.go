@@ -295,3 +295,23 @@ func SMTPDefaults() map[string]string {
 	}
 	return m
 }
+
+// WithSMTPDefault returns the auth settings of a project with the shared mail server filled in
+// when the project has no SMTP of its own. The input map is not changed.
+func WithSMTPDefault(env map[string]string) map[string]string {
+	if env["GOTRUE_SMTP_HOST"] != "" {
+		return env
+	}
+	def := SMTPDefaults()
+	if def == nil {
+		return env
+	}
+	out := make(map[string]string, len(env)+len(def))
+	for k, v := range env {
+		out[k] = v
+	}
+	for k, v := range def {
+		out[k] = v
+	}
+	return out
+}

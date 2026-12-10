@@ -22,7 +22,8 @@ ssh_opts=(-i "$key" -o BatchMode=yes)
 
 cd "$root"
 go vet ./...
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o "$out" ./cmd/kilerstack
+ver="$(git describe --tags --always --dirty 2>/dev/null || echo dev)"
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -X github.com/kilerstack/kilerstack/internal/buildinfo.version=$ver" -o "$out" ./cmd/kilerstack
 
 scp -q "${ssh_opts[@]}" "$out" "$host:/usr/local/bin/kilerstack.new"
 ssh "${ssh_opts[@]}" "$host" SVC="$svc" sh -s <<'REMOTE'

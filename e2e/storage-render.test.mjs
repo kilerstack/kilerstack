@@ -76,11 +76,19 @@ test('the answer has an ETag, and a repeat request with it gets 304', async () =
 
 test('bad options and objects that are not images get a 400', async () => {
   const base = `${proj.url}/storage/v1/render/image/public/pics`
-  for (const q of ['width=0', 'width=99999', 'width=abc', 'width=10&resize=zoom', 'width=10&format=webp', 'quality=50']) {
+  for (const q of ['width=0', 'width=99999', 'width=abc', 'width=10&resize=zoom', 'width=10&format=gif', 'quality=50']) {
     assert.equal((await fetchBuf(`${base}/a/photo.png?${q}`)).status, 400, q)
   }
   assert.equal((await fetchBuf(`${base}/note.txt?width=10`)).status, 400, 'a text file is not an image')
   assert.equal((await fetchBuf(`${base}/missing.png?width=10`)).status, 404)
+})
+
+test('format webp and avif are accepted and answered in the source format', async () => {
+  for (const format of ['webp', 'avif', 'origin']) {
+    const r = await fetchBuf(service.storage.from('pics').getPublicUrl('a/photo.png', { transform: { width: 40, format } }).data.publicUrl)
+    assert.equal(r.status, 200, format)
+    assert.equal(r.type, 'image/png', format)
+  }
 })
 
 test('a private bucket is not served on the public route', async () => {

@@ -7,6 +7,7 @@ package panel
 // kilerstack runs (see docs/dev.md, "Auth settings").
 
 import (
+	"github.com/kilerstack/kilerstack/internal/config"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -87,7 +88,7 @@ var (
 		{Name: "confirm", Label: "Confirm email", Desc: "Users must confirm their e-mail address before they sign in for the first time. This needs SMTP.",
 			Kind: "bool", Envs: []string{"GOTRUE_MAILER_AUTOCONFIRM"}, On: "false", Off: "true", Default: "off", NeedsSMTP: true},
 	}, Validate: func(env envMap, v map[string]string, b map[string]bool) map[string]string {
-		if b["confirm"] && !env.has("GOTRUE_SMTP_HOST") {
+		if b["confirm"] && !hasSMTP(env) {
 			return map[string]string{"confirm": "Set up SMTP first. Without a mail server nobody could receive the confirmation link."}
 		}
 		return nil
@@ -226,7 +227,7 @@ func (f *fieldDef) read(env envMap) rowView {
 
 // view builds the card for a page.
 func (c *cardDef) view(ref string, env envMap) *cardView {
-	cv := &cardView{Def: c, Ref: ref, NoSMTP: env != nil && !env.has("GOTRUE_SMTP_HOST")}
+	cv := &cardView{Def: c, Ref: ref, NoSMTP: env != nil && !hasSMTP(env)}
 	for i := range c.Fields {
 		cv.Rows = append(cv.Rows, c.Fields[i].read(env))
 	}
@@ -236,7 +237,7 @@ func (c *cardDef) view(ref string, env envMap) *cardView {
 // parse reads the posted form into env changes. It fills row views with the
 // values as typed, so an error answer keeps the input.
 func (c *cardDef) parse(cx *Ctx, env envMap) (set map[string]string, del []string, cv *cardView, ok bool) {
-	cv = &cardView{Def: c, Ref: cx.Proj.Ref, NoSMTP: !env.has("GOTRUE_SMTP_HOST")}
+	cv = &cardView{Def: c, Ref: cx.Proj.Ref, NoSMTP: !hasSMTP(env)}
 	vals, bools := map[string]string{}, map[string]bool{}
 	_ = cx.R.ParseForm()
 	set = map[string]string{}
@@ -414,3 +415,6 @@ func (p *Panel) authCardSave(c *Ctx) {
 	}
 	c.Frag(page, tpl, cv)
 }
+
+// hasSMTP: the project has its own SMTP, or the server has a shared one.
+func hasSMTP(env envMap) bool { return env.has("GOTRUE_SMTP_HOST") || config.SMTPDefaults() != nil }
