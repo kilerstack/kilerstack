@@ -86,7 +86,13 @@ The handler checks `Authorization: Bearer <jwt>` (the `apikey` acts as the beare
 
 ## Environment of a function
 
-`SUPABASE_URL` is `<KILERSTACK_INTERNAL_URL or host.docker.internal / bridge gateway IP>/p/<ref>`: path mode through the gateway, so it works in host mode too and needs no DNS. The container also gets `--add-host host.docker.internal:host-gateway`. `SUPABASE_DB_URL` uses the `postgres` role and the project database.
+`SUPABASE_URL` is `<KILERSTACK_INTERNAL_URL or host.docker.internal / bridge gateway IP>/p/<ref>`: path mode through the gateway, so it works in host mode too and needs no DNS. The container also gets `--add-host host.docker.internal:host-gateway`. `SUPABASE_DB_URL` uses the project's own login `<db>_fn` (for example `p_abcd_fn`), never the cluster-wide `postgres` role (`dbrole.go`):
+
+- CONNECT on the project database only. Other project databases and the meta DB answer `permission denied`.
+- `BYPASSRLS`, the table rights of `service_role`, and all rights on the `auth` schema (through the group `functions_db`, migration `0360`).
+- No DDL and no `set role postgres`. Run schema changes as migrations (`kilerstack db push`). This differs from Supabase, which hands functions `postgres`.
+- The password is an HMAC of the cluster DB password: nothing is stored, and a function cannot work back to the cluster password.
+- kilerstack creates the login on the first function request of a project and checks it again every 5 minutes. Project delete drops it.
 
 ## Limits (env of the kilerstack process)
 
@@ -111,7 +117,9 @@ A function that hits a limit gets 546 `WORKER_LIMIT`; the runtime and other func
 ## Known limits
 
 - One runtime serves all projects: a crash or a memory hog affects every project until Docker restarts it. Worker limits reduce the risk.
-- User workers cannot read host files (tested: `Deno.readTextFile` answers NotFound), so they cannot read another project's code. But `SUPABASE_DB_URL` carries the cluster-wide `postgres` password, and the container sits on the instance Docker network: a function can open any project database. kilerstack is for your own projects, not for untrusted tenants.
+- User workers cannot read host files (tested: `Deno.readTextFile` answers NotFound), so they cannot read another project's code. `SUPABASE_DB_URL` opens only the project's own database (see above).
+- A function can reach the runtime port (`127.0.0.1:9000`) from inside the container. The runtime therefore accepts only requests whose `X-Gb-Fn`, `X-Gb-Version` and `X-Gb-Env` carry the gateway's signature (`X-Gb-Sig`, HMAC-SHA256 with `GB_FN_SIGNING_KEY`; `runner/sign.go`). A forged call to another project's function answers 403.
+- kilerstack is still meant for your own projects, not for untrusted tenants: network access is not filtered, and the Deno sandbox is weaker than a VM.
 - The first request after a container (re)start can fail once with a DNS error while Docker DNS settles; a retry works.
 
 ### Routes for the panel screens (`admin_panel_*.go`)
@@ -198,9 +206,9 @@ serves many requests at once, a CPU hog among them stops all of them.
 | Other projects | Separate isolates in one process | Separate processes. The module cache is shared (public code). |
 | Root filesystem | Writable | Read-only, tmpfs for sockets, no capabilities |
 
-What stays the same in both modes (and is a limit of both): `SUPABASE_DB_URL` carries the cluster-wide `postgres` password and the
-container sits on the instance Docker network, so a function can open any project database. kilerstack is for your own projects, not
-for untrusted tenants. Network access is not filtered. The Deno sandbox is weaker than a VM: a bug in Deno or V8 could reach the
+What stays the same in both modes: `SUPABASE_DB_URL` is the project's own login (see "Environment of a function"), and the runtime
+refuses requests without the gateway signature (`X-Gb-Sig`). kilerstack is for your own projects, not for untrusted tenants.
+Network access is not filtered. The Deno sandbox is weaker than a VM: a bug in Deno or V8 could reach the
 supervisor process and the files it can read (the functions directory, read-only).
 
 Deno permissions of a worker: `--allow-net --allow-env --allow-sys --allow-import`, `--allow-read=<project dir>,<module cache>,<socket>`,

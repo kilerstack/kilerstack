@@ -18,7 +18,7 @@ services:
     build:
       context: .
       dockerfile: images/functions/Dockerfile
-    image: ${KILERSTACK_FUNCTIONS_IMAGE:-ghcr.io/kilerstack/functions:0.1.0}
+    image: ${KILERSTACK_FUNCTIONS_IMAGE:-ghcr.io/kilerstack/functions:0.2.0}
     entrypoint: ["/bin/true"]
     network_mode: none
     restart: "no"
@@ -44,7 +44,7 @@ services:
       KILERSTACK_AUTH: ${KILERSTACK_AUTH:-builtin}
       KILERSTACK_REALTIME: ${KILERSTACK_REALTIME:-builtin}
       KILERSTACK_FUNCTIONS: ${KILERSTACK_FUNCTIONS:-builtin}
-      KILERSTACK_FUNCTIONS_IMAGE: ${KILERSTACK_FUNCTIONS_IMAGE:-ghcr.io/kilerstack/functions:0.1.0}
+      KILERSTACK_FUNCTIONS_IMAGE: ${KILERSTACK_FUNCTIONS_IMAGE:-ghcr.io/kilerstack/functions:0.2.0}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # Same path on both sides. Do not change one side only.

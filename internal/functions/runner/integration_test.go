@@ -91,6 +91,7 @@ func newTestSupervisor(t *testing.T, mutate func(*Config)) (*Supervisor, *httpte
 		Listen: "127.0.0.1:0", FunctionsDir: funcs, DenoBin: deno,
 		DenoDir: filepath.Join(root, "d"), RunDir: filepath.Join(root, "r"),
 		MemoryMB: 64, TimeoutMS: 4000, MaxWorkers: 8, IdleTimeout: time.Hour,
+		SigningKey: testKey,
 	}
 	if mutate != nil {
 		mutate(&cfg)
@@ -109,6 +110,13 @@ func newTestSupervisor(t *testing.T, mutate func(*Config)) (*Supervisor, *httpte
 	return s, srv
 }
 
+var testKey = []byte("test-signing-key")
+
+// signReq adds the gateway signature of the request's internal headers.
+func signReq(req *http.Request) {
+	req.Header.Set(SigHeader, Sign(testKey, req.Header.Get("X-Gb-Fn"), req.Header.Get("X-Gb-Version"), req.Header.Get("X-Gb-Env")))
+}
+
 func call(t *testing.T, srv *httptest.Server, slug, version string, env map[string]string, method, path, body string) (*http.Response, string) {
 	t.Helper()
 	b, _ := json.Marshal(env)
@@ -116,6 +124,7 @@ func call(t *testing.T, srv *httptest.Server, slug, version string, env map[stri
 	req.Header.Set("X-Gb-Fn", testRef+"/"+slug)
 	req.Header.Set("X-Gb-Version", version)
 	req.Header.Set("X-Gb-Env", base64.StdEncoding.EncodeToString(b))
+	signReq(req)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("%s: %v", slug, err)
@@ -147,6 +156,7 @@ func TestRequestContract(t *testing.T) {
 	// the path of another function than the one checked is refused
 	req, _ := http.NewRequest("GET", srv.URL+"/"+testRef+"/echo", nil)
 	req.Header.Set("X-Gb-Fn", testRef+"/other")
+	signReq(req)
 	r2, _ := http.DefaultClient.Do(req)
 	if r2.StatusCode != 400 {
 		t.Fatalf("mismatch: status %d", r2.StatusCode)
@@ -155,11 +165,31 @@ func TestRequestContract(t *testing.T) {
 	// unknown function
 	req, _ = http.NewRequest("GET", srv.URL+"/"+testRef+"/nope", nil)
 	req.Header.Set("X-Gb-Fn", testRef+"/nope")
+	signReq(req)
 	r3, _ := http.DefaultClient.Do(req)
 	if r3.StatusCode != 404 {
 		t.Fatalf("unknown: status %d", r3.StatusCode)
 	}
 	r3.Body.Close()
+	// a request that the gateway did not sign is refused: no signature, a wrong
+	// key, or a signature for other headers (another env)
+	for name, sig := range map[string]string{
+		"none":      "",
+		"wrong key": Sign([]byte("other"), testRef+"/echo", "v1", ""),
+		"other env": Sign(testKey, testRef+"/echo", "v1", "e30="),
+	} {
+		req, _ = http.NewRequest("GET", srv.URL+"/"+testRef+"/echo", nil)
+		req.Header.Set("X-Gb-Fn", testRef+"/echo")
+		req.Header.Set("X-Gb-Version", "v1")
+		if sig != "" {
+			req.Header.Set(SigHeader, sig)
+		}
+		r4, _ := http.DefaultClient.Do(req)
+		if r4.StatusCode != 403 {
+			t.Fatalf("%s: status %d", name, r4.StatusCode)
+		}
+		r4.Body.Close()
+	}
 }
 
 func TestEnvIsClosedAndNewVersionReplacesWorker(t *testing.T) {
@@ -266,6 +296,7 @@ func TestStreamingAndDefaultExport(t *testing.T) {
 	_, srv := newTestSupervisor(t, nil)
 	req, _ := http.NewRequest("GET", srv.URL+"/"+testRef+"/stream", nil)
 	req.Header.Set("X-Gb-Fn", testRef+"/stream")
+	signReq(req)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -296,8 +327,8 @@ func TestWebSocketUpgrade(t *testing.T) {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(15 * time.Second))
-	fmt.Fprintf(conn, "GET /%s/ws HTTP/1.1\r\nHost: x\r\nX-Gb-Fn: %s/ws\r\nX-Gb-Version: v1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"+
-		"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n", testRef, testRef)
+	fmt.Fprintf(conn, "GET /%s/ws HTTP/1.1\r\nHost: x\r\nX-Gb-Fn: %s/ws\r\nX-Gb-Version: v1\r\nX-Gb-Sig: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"+
+		"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n", testRef, testRef, Sign(testKey, testRef+"/ws", "v1", ""))
 	br := bufio.NewReader(conn)
 	status, _ := br.ReadString('\n')
 	if !strings.Contains(status, "101") {

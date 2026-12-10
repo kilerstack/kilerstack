@@ -60,6 +60,9 @@ type Supervisor struct {
 
 // New prepares the run directory and writes the worker script.
 func New(cfg Config) (*Supervisor, error) {
+	if len(cfg.SigningKey) == 0 {
+		return nil, errors.New("GB_FN_SIGNING_KEY is not set: the runtime cannot check that requests come from the kilerstack gateway")
+	}
 	if err := os.MkdirAll(cfg.RunDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -170,6 +173,11 @@ func (s *Supervisor) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	entry, ok := s.findEntry(funcDir)
 	if !ok {
 		writeErr(rw, http.StatusNotFound, "NOT_FOUND", "Requested function was not found")
+		return
+	}
+	// Only the kilerstack gateway may name a function and its env (sign.go).
+	if !validSig(s.cfg.SigningKey, r.Header.Get("X-Gb-Fn"), r.Header.Get("X-Gb-Version"), r.Header.Get("X-Gb-Env"), r.Header.Get(SigHeader)) {
+		writeErr(rw, http.StatusForbidden, "FORBIDDEN", "request was not signed by the kilerstack gateway")
 		return
 	}
 	env, err := decodeEnv(r.Header.Get("X-Gb-Env"))

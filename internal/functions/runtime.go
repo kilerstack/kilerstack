@@ -93,6 +93,8 @@ func (s *Service) spec(port int) dockerx.Spec {
 		"GB_FN_TIMEOUT_MS":  strconv.Itoa(l.TimeoutMS),
 		"GB_FN_CPU_SOFT_MS": strconv.Itoa(l.CPUSoftMS),
 		"GB_FN_CPU_HARD_MS": strconv.Itoa(l.CPUHardMS),
+		// Checks X-Gb-Sig (runner/sign.go). Workers do not inherit it.
+		"GB_FN_SIGNING_KEY": string(s.sigKey),
 	}
 	ports := []string{fmt.Sprintf("127.0.0.1:%d:9000", port)}
 	vols := []string{
