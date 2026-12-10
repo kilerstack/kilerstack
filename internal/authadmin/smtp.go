@@ -67,6 +67,14 @@ func (x *api) smtpTest(w http.ResponseWriter, r *http.Request, p *project.Projec
 // SendTestMail connects to an SMTP server and sends one short message.
 // Port 465 uses TLS at once; other ports use STARTTLS when the server offers it.
 func SendTestMail(host string, port int, user, pass, from, fromName, to, projectName string) *SMTPResult {
+	body := "This is a test e-mail from kilerstack.\r\nProject: " + strings.NewReplacer("\r", " ", "\n", " ").Replace(projectName) +
+		"\r\nIf you can read this, the SMTP settings work.\r\n"
+	return SendMail(host, port, user, pass, from, fromName, to, "kilerstack SMTP test", body)
+}
+
+// SendMail sends one plain text message (the same connection rules as SendTestMail).
+// body uses \r\n line ends; a line with a single dot is escaped by the DATA writer.
+func SendMail(host string, port int, user, pass, from, fromName, to, subject, body string) *SMTPResult {
 	t0 := time.Now()
 	res := &SMTPResult{}
 	fail := func(step string, err error) *SMTPResult {
@@ -132,10 +140,9 @@ func SendTestMail(host string, port int, user, pass, from, fromName, to, project
 	}
 	c.Text.EndResponse(id)
 	name := strings.NewReplacer("\r", "", "\n", "", `"`, "").Replace(fromName)
-	hdr := "From: " + quoteAddr(name, from) + "\r\nTo: " + to + "\r\nSubject: kilerstack SMTP test\r\n" +
+	subject = strings.NewReplacer("\r", " ", "\n", " ").Replace(subject)
+	hdr := "From: " + quoteAddr(name, from) + "\r\nTo: " + to + "\r\nSubject: " + subject + "\r\n" +
 		"Date: " + time.Now().Format(time.RFC1123Z) + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
-	body := "This is a test e-mail from kilerstack.\r\nProject: " + strings.NewReplacer("\r", " ", "\n", " ").Replace(projectName) +
-		"\r\nIf you can read this, the SMTP settings work.\r\n"
 	dw := c.Text.DotWriter()
 	if _, err := dw.Write([]byte(hdr + body)); err != nil {
 		return fail("data", err)

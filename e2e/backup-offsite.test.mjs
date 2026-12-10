@@ -4,9 +4,10 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { startServer, createProject, deleteProject } from './helpers/server.mjs'
-import { DATA_DIR, INSTANCE, FIRST_PORT, PREFIX } from './helpers/env.mjs'
+import { BIN, DATA_DIR, INSTANCE, FIRST_PORT, PREFIX } from './helpers/env.mjs'
 
 const MINIO = `${PREFIX}-${INSTANCE}-s3`
 const PORT = FIRST_PORT + 950
@@ -20,6 +21,8 @@ const docker = (...a) => spawnSync('docker', a, { encoding: 'utf8' })
 const curlS3 = (...a) => spawnSync('curl', ['-s', '--aws-sigv4', 'aws:amz:us-east-1:s3', '--user', `${AK}:${SK}`, ...a], { encoding: 'utf8' }).stdout
 // number of objects under a prefix, from a signed list request
 const inBucket = (prefix = '') => (curlS3(`http://127.0.0.1:${PORT}/${BUCKET}?list-type=2&prefix=${encodeURIComponent(prefix)}`).match(/<Key>/g) || []).length
+
+const META_KEY = 'e2e-meta-backup-key-0123456789abcdef'
 
 before(async () => {
   docker('rm', '-f', MINIO)
@@ -47,6 +50,7 @@ before(async () => {
       KILERSTACK_BACKUP_S3_REGION: 'us-east-1',
       KILERSTACK_BACKUP_S3_PREFIX: 'e2e',
       KILERSTACK_BACKUP_S3_HEADER_TIMEOUT_SEC: '4',
+      KILERSTACK_BACKUP_ENCRYPTION_KEY: META_KEY,
     },
   })
   proj = await createProject(srv, `e2e-offsite-${Date.now()}`)
@@ -111,4 +115,39 @@ test('backup check proves the bucket settings, and says what is wrong', async ()
   const ok = await srv.admin.request('POST', '/backups/check', {})
   assert.equal(ok.json.ok, true, ok.text)
   assert.equal(inBucket('e2e/kilerstack-check'), 0, 'the probe object is removed')
+})
+
+test('run-all backs up the meta DB, encrypted in the bucket; status and decrypt work', async () => {
+  const all = await srv.admin.request('POST', '/backups/run-all', {})
+  assert.ok([200, 201].includes(all.status), all.text)
+  const meta = all.json.results.find((r) => r.ref === '_meta')
+  assert.ok(meta && meta.meta, 'run-all must report the meta DB: ' + all.text)
+  assert.equal(meta.error, undefined, all.text)
+  assert.equal(meta.meta.remote, true, 'the meta backup must reach the bucket: ' + all.text)
+  const prefix = `e2e/${INSTANCE}/_meta/`
+  assert.ok(inBucket(prefix) >= 2, 'meta dump and globals must be in the bucket')
+
+  // the bucket copy is encrypted: fetch it, it must not be a pg_dump file, and decrypt opens it
+  const list = curlS3(`http://127.0.0.1:${PORT}/${BUCKET}?list-type=2&prefix=${encodeURIComponent(prefix)}`)
+  const key = [...list.matchAll(/<Key>([^<]+\.meta\.dump\.enc)<\/Key>/g)].map((m) => m[1]).sort().pop()
+  assert.ok(key, list)
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ks-meta-'))
+  const enc = path.join(tmp, 'meta.enc')
+  spawnSync('curl', ['-s', '--aws-sigv4', 'aws:amz:us-east-1:s3', '--user', `${AK}:${SK}`, '-o', enc, `http://127.0.0.1:${PORT}/${BUCKET}/${key}`])
+  const head = fs.readFileSync(enc).subarray(0, 7).toString()
+  assert.equal(head, 'KSENC1\n', 'the bucket copy must be encrypted')
+  const out = path.join(tmp, 'meta.dump')
+  const r = spawnSync(BIN, ['backup', 'decrypt', enc, out], { encoding: 'utf8', env: { ...process.env, KILERSTACK_BACKUP_ENCRYPTION_KEY: META_KEY } })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(fs.readFileSync(out).subarray(0, 5).toString(), 'PGDMP', 'decrypted file is a pg_dump archive')
+  fs.rmSync(tmp, { recursive: true, force: true })
+
+  const st = await srv.admin.request('GET', '/backups/status')
+  assert.equal(st.status, 200, st.text)
+  assert.ok(Array.isArray(st.json.problems), st.text)
+  const pub = await fetch(`http://127.0.0.1:${FIRST_PORT}/healthz/backup`)
+  const pj = await pub.json()
+  assert.ok([200, 503].includes(pub.status))
+  assert.equal(typeof pj.problems, 'number', 'the public check gives a count, not details')
+  assert.ok(!JSON.stringify(pj).includes(proj.ref), 'the public check must not name projects')
 })

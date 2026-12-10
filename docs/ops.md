@@ -71,6 +71,8 @@ kilerstack backup list [<ref>]
 kilerstack backup download <id> out.dump [--storage]
 kilerstack backup restore <id> --name NAME [--ref REF] [--jwt-secret S]    # into a NEW project
 kilerstack backup delete <id>
+kilerstack backup status                    # are the backups current? exit 1 when not
+kilerstack backup decrypt <in.enc> <out>    # open an encrypted meta backup (offline)
 ```
 
 - Files: `<data dir>/backups/<ref>/<UTC timestamp>.dump` (`pg_dump -Fc` of the whole project DB) and
@@ -81,7 +83,56 @@ kilerstack backup delete <id>
 - Backups of a deleted project stay and can be restored.
 - Restore creates a project, stops it, runs `pg_restore --clean --if-exists` as `supabase_admin`, unpacks the storage archive
   and starts it. Settings in `project_env` (SMTP, OAuth, function secrets) are not part of a backup.
+- Time limits: one dump (and its storage archive) may take `KILERSTACK_BACKUP_TIMEOUT_MIN` minutes (default 120),
+  one upload `KILERSTACK_BACKUP_UPLOAD_TIMEOUT_MIN` (default 60). A stuck `pg_dump` then fails instead of blocking every later night.
+- A missed run (the server was down at the backup hour) is caught up 10 minutes after the next start.
 - Background tasks: other packages add a serve-time goroutine with `server.RegisterBackground(name, fn)`.
+
+### Meta DB backup
+
+The project dumps alone cannot bring back a lost server: the meta DB holds each project's JWT secret and API keys
+(every installed app has the anon key built in), `project_env` (SMTP, OAuth, function secrets), admin tokens and the
+backup index. Each nightly run (and `backup run --all`) therefore also writes
+
+- `<data dir>/backups/_meta/<UTC timestamp>.meta.dump`: `pg_dump -Fc` of the meta DB;
+- `<data dir>/backups/_meta/<UTC timestamp>.globals.sql`: `pg_dumpall --globals-only --no-role-passwords` (cluster roles).
+
+The nightly retention rule applies. With a bucket **and** `KILERSTACK_BACKUP_ENCRYPTION_KEY`, both files go to
+`<prefix>/<instance>/_meta/<file>.enc`, encrypted with AES-256-GCM. The bucket never sees the key.
+
+```sh
+KILERSTACK_BACKUP_ENCRYPTION_KEY=$(openssl rand -base64 32)   # keep a copy OFF the server (password manager)
+```
+
+Without the key the meta backup stays on the server, and `backup status` reports it as a problem.
+The key cannot be recovered: lose it and the bucket copies of the meta DB are unreadable.
+
+**Lost server, step by step:**
+
+1. Install kilerstack with the same `KILERSTACK_INSTANCE` and bucket settings.
+2. Download the newest `_meta/*.meta.dump.enc` and `*.globals.sql.enc` with any S3 tool.
+3. Decrypt them: `KILERSTACK_BACKUP_ENCRYPTION_KEY=... kilerstack backup decrypt meta.dump.enc meta.dump`.
+4. Stop kilerstack. Load the roles, then replace the meta DB:
+   `psql -U supabase_admin -f globals.sql` (ignore "already exists"), then
+   `pg_restore -U supabase_admin -d kilerstack --clean --if-exists meta.dump` (inside the Postgres container; the DB is `growbase` with `KILERSTACK_LEGACY_NAMES=growbase`).
+5. Start kilerstack. Restore each project from its backup with `--ref <old ref> --jwt-secret <old secret>`
+   (both are in the restored `projects` table), so installed apps keep working.
+
+### Alerts
+
+A failed nightly backup sends an alert when a channel is set:
+
+```sh
+KILERSTACK_ALERT_WEBHOOK_URL=https://hooks.slack.com/...   # POST {"text": ..., "content": ...}: Slack and Discord read one of them
+KILERSTACK_ALERT_EMAIL=you@example.com                     # through the shared mail server (KILERSTACK_SMTP_*)
+```
+
+It reports a failed project backup, a failed upload, a failed meta backup, and a meta backup that could not go off the
+server. Without a channel these are only log lines.
+
+`GET /healthz/backup` answers 200 when every running project and the meta DB have a backup (and, with a bucket, an
+off-server copy) younger than `KILERSTACK_BACKUP_MAX_AGE_HOURS` (default 26), and 503 otherwise. The answer is public
+and gives only a count. Point an external uptime check at it. `kilerstack backup status` lists the details.
 
 ### Off-server copies (S3, Cloudflare R2, MinIO)
 

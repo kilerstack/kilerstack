@@ -3,6 +3,7 @@ package backup
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"io/fs"
@@ -15,7 +16,10 @@ import (
 // tarGz archives a directory into dest (written under a temporary name and
 // renamed at the end). Entry names are relative to dir. Symlinks and special
 // files are skipped. It returns the size of the archive.
-func tarGz(dir, dest string) (int64, error) {
+func tarGz(dir, dest string) (int64, error) { return tarGzCtx(context.Background(), dir, dest) }
+
+// tarGzCtx is tarGz that stops (and removes the partial file) when ctx ends.
+func tarGzCtx(ctx context.Context, dir, dest string) (int64, error) {
 	tmp := dest + ".part"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -25,6 +29,9 @@ func tarGz(dir, dest string) (int64, error) {
 	tw := tar.NewWriter(gz)
 	walkErr := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		rel, err := filepath.Rel(dir, p)

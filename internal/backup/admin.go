@@ -20,7 +20,8 @@ import (
 //	GET    /api/admin/backups[?ref=]               list (all projects or one)
 //	GET    /api/admin/projects/{ref}/backups       list of one project
 //	POST   /api/admin/projects/{ref}/backups       back up now (?kind=pre-delete marks a backup taken before a delete)
-//	POST   /api/admin/backups/run-all              nightly run now (all projects, then prune)
+//	POST   /api/admin/backups/run-all              nightly run now (all projects and the meta DB, then prune)
+//	GET    /api/admin/backups/status               are the backups current? {ok, problems[]}
 //	GET    /api/admin/backups/{id}/download[?part=storage]
 //	DELETE /api/admin/backups/{id}
 //	POST   /api/admin/backups/{id}/restore         {name, ref?, jwt_secret?} -> new project
@@ -103,8 +104,25 @@ func init() {
 		})
 	})
 
+	reg("GET /api/admin/backups/status", func(s *Service, w http.ResponseWriter, r *http.Request) {
+		st, err := s.Status(r.Context())
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		admin.WriteJSON(w, http.StatusOK, st)
+	})
+
 	// The nightly backup runs inside "kilerstack serve".
 	server.RegisterBackground("backup", func(ctx context.Context, a *app.App) { For(a).Loop(ctx) })
+	// GET /healthz/backup: 503 when a backup is late. Public, so only counts (details: backups/status).
+	server.RegisterHealth("backup", func(ctx context.Context, a *app.App) (bool, any) {
+		st, err := For(a).Status(ctx)
+		if err != nil {
+			return false, map[string]any{"ok": false, "error": "status check failed"}
+		}
+		return st.OK, map[string]any{"ok": st.OK, "problems": len(st.Problems), "max_age_hours": st.MaxAgeH, "checked_at": st.Checked}
+	})
 }
 
 func list(s *Service, w http.ResponseWriter, r *http.Request, ref string) {

@@ -29,6 +29,7 @@ func Run(ctx context.Context, a *app.App) error {
 	startBackground(ctx, a)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+	mux.Handle("GET /healthz/{name}", healthHandler(a))
 	mux.Handle("GET /api/internal/tls-ask", tlsAsk(a))
 	mux.Handle("/api/admin/", admin.New(a))
 	mux.Handle("/p/", gw)

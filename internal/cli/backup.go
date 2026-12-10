@@ -16,7 +16,9 @@ const backupUsage = `  kilerstack backup run <ref> | --all
   kilerstack backup restore <id> [--name NAME] [--ref REF] [--jwt-secret SECRET]
   kilerstack backup download <id> <file> [--storage]
   kilerstack backup delete <id>
-  kilerstack backup check            try the off-server bucket (write, read, delete a small object)`
+  kilerstack backup check            try the off-server bucket (write, read, delete a small object)
+  kilerstack backup status           are the backups current? (exit 1 when not)
+  kilerstack backup decrypt <in> <out>   open an encrypted meta backup from the bucket (KILERSTACK_BACKUP_ENCRYPTION_KEY)`
 
 func init() {
 	Register(Command{Name: "backup", Usage: backupUsage, Run: runBackup})
@@ -37,6 +39,20 @@ func runBackup(args []string) error {
 	pos, err := parseFlags(fs, rest)
 	if err != nil {
 		return err
+	}
+	if sub == "decrypt" { // works offline: no server, no token
+		if len(pos) != 2 {
+			return errors.New("usage: kilerstack backup decrypt <in.enc> <out>")
+		}
+		key := os.Getenv("KILERSTACK_BACKUP_ENCRYPTION_KEY")
+		if key == "" {
+			return errors.New("set KILERSTACK_BACKUP_ENCRYPTION_KEY to the key the backup was made with")
+		}
+		if err := backup.DecryptFile(key, pos[0], pos[1]); err != nil {
+			return err
+		}
+		fmt.Println("wrote", pos[1])
+		return nil
 	}
 	c, err := NewClient()
 	if err != nil {
@@ -67,6 +83,30 @@ func runBackup(args []string) error {
 		}
 		fmt.Println("off-server bucket works: wrote, read and deleted a test object")
 		return nil
+	case "status":
+		var st backup.Status
+		if err := c.Do(ctx, "GET", "/backups/status", nil, &st); err != nil {
+			return err
+		}
+		if *asJSON {
+			if err := printJSON(st); err != nil {
+				return err
+			}
+		} else {
+			for _, p := range st.Problems {
+				fmt.Println("PROBLEM:", p)
+			}
+			if st.OK {
+				fmt.Printf("backups are current (younger than %d hours)\n", st.MaxAgeH)
+			}
+			if !st.Alerts {
+				fmt.Println("note: no alert channel is set (KILERSTACK_ALERT_WEBHOOK_URL, KILERSTACK_ALERT_EMAIL)")
+			}
+		}
+		if !st.OK {
+			return fmt.Errorf("%d backup problem(s)", len(st.Problems))
+		}
+		return nil
 	case "run":
 		if *all {
 			var out struct {
@@ -83,6 +123,20 @@ func runBackup(args []string) error {
 				if r.Error != "" {
 					failed++
 					fmt.Printf("%s: FAILED: %s\n", r.Ref, r.Error)
+					continue
+				}
+				if r.Meta != nil {
+					fmt.Printf("meta DB: %s", humanSize(r.Meta.Size))
+					if r.Meta.Remote {
+						fmt.Print(", off-site (encrypted)")
+					}
+					if r.Meta.Warning != "" {
+						fmt.Print(" - ", r.Meta.Warning)
+					}
+					fmt.Println()
+					continue
+				}
+				if r.Backup == nil {
 					continue
 				}
 				fmt.Printf("%s: backup %d (%s), pruned %d\n", r.Ref, r.Backup.ID, humanSize(r.Backup.Size), r.Pruned)
