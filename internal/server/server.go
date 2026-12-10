@@ -32,7 +32,7 @@ func Run(ctx context.Context, a *app.App) error {
 	mux.Handle("GET /healthz/{name}", healthHandler(a))
 	mux.Handle("GET /api/internal/tls-ask", tlsAsk(a))
 	mux.Handle("/api/admin/", admin.New(a))
-	mux.Handle("/p/", gw)
+	mux.Handle("/p/", panelOriginSandbox(gw))
 	mux.Handle("/", panel.New(a))
 	// A project host (<ref>.<base domain>) goes to the gateway only. It must
 	// never reach /api/admin or other panel routes, whatever the path says.
@@ -90,4 +90,18 @@ func listeners(ctx context.Context, a *app.App) ([]net.Listener, error) {
 		return out, nil
 	}
 	return append(out, extra), nil
+}
+
+// panelOriginSandbox serves path-mode project URLs (/p/<ref>/...) that arrive on
+// the panel host. There a response shares the panel's origin: an HTML page
+// from an Edge Function (or any project route) could run script that calls
+// /api/admin with the panel session cookie. The sandbox CSP gives such a page
+// an opaque origin (no cookies, no storage of the panel). API clients
+// (supabase-js, fetch) ignore CSP, so nothing else changes. Project hosts
+// (<ref>.<base domain>) do not pass here: they have their own origin.
+func panelOriginSandbox(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-downloads")
+		next.ServeHTTP(w, r)
+	})
 }

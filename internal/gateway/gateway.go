@@ -184,6 +184,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	r2.RequestURI = ""
 
+	var afterAuth func(status int) // counts a failed sign-in or code check after the answer
 	if rt.skip == nil || !rt.skip(r2) {
 		key := apikeyOf(r2)
 		if key == "" {
@@ -198,17 +199,45 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// Brute-force and mail-flood protection. service_role is a trusted server.
 		if role == "anon" {
+			src := sourceKey(clientIP(r))
 			if bucket, limit := authBucket(r2.Method, r2.URL.Path); bucket != "" {
-				if ok, retry := g.lim.allow(ref+"|"+clientIP(r)+"|"+bucket, limit, authWindow, time.Now()); !ok {
+				if ok, retry := g.lim.allow(ref+"|"+src+"|"+bucket, limit, authWindow, time.Now()); !ok {
 					writeRateLimited(w, retry)
 					return
 				}
 			}
-			if bucket, limit, win := accountBucket(r2.Method, r2.URL.Path, r2.URL.RawQuery); bucket != "" {
+			if bucket, limit, global, win := accountBucket(r2.Method, r2.URL.Path, r2.URL.RawQuery); bucket != "" {
 				if id := accountID(r2); id != "" {
-					if ok, retry := g.lim.allow(ref+"|"+id+"|"+bucket, limit, win, time.Now()); !ok {
-						writeRateLimited(w, retry)
-						return
+					pair, all := ref+"|"+id+"|"+bucket+"|"+src, ref+"|"+id+"|"+bucket
+					now := time.Now()
+					if bucket == "acct-mail" { // every request may send a mail: count it now
+						if ok, retry := g.lim.allow(pair, limit, win, now); !ok {
+							writeRateLimited(w, retry)
+							return
+						}
+						if ok, retry := g.lim.allow(all, global, win, now); !ok {
+							writeRateLimited(w, retry)
+							return
+						}
+					} else { // passwords and codes: only failures count (see accountFailure)
+						for _, k := range []struct {
+							key   string
+							limit int
+						}{{pair, limit}, {all, global}} {
+							if ok, retry := g.lim.peek(k.key, k.limit, win, now); !ok {
+								writeRateLimited(w, retry)
+								return
+							}
+						}
+						afterAuth = func(status int) {
+							switch {
+							case accountFailure(status):
+								g.lim.hit(pair, win, time.Now())
+								g.lim.hit(all, win, time.Now())
+							case status >= 200 && status < 300:
+								g.lim.reset(pair)
+							}
+						}
 					}
 				}
 			}
@@ -221,6 +250,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	began := time.Now()
 	rt.h.ServeProject(rec, r2, p)
 	Stats.Record(ref, ServiceOf(path), rec.Status(), time.Since(began))
+	if afterAuth != nil {
+		afterAuth(rec.Status())
+	}
 }
 
 func (g *Gateway) match(path string) *route {

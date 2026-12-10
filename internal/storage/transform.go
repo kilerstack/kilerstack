@@ -194,15 +194,7 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, p *project.Proj
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	src, rerr := io.ReadAll(io.LimitReader(f, maxRenderSource+1))
-	if rerr != nil {
-		writeError(w, rerr)
-		return
-	}
-	if len(src) > maxRenderSource {
-		writeError(w, newErr(http.StatusUnprocessableEntity, "InvalidRequest", "The image is too large to transform (limit 25 MiB)"))
-		return
-	}
+	// Take a slot before reading the source: waiting requests must not each hold 25 MiB.
 	select {
 	case renderSem <- struct{}{}:
 		defer func() { <-renderSem }()
@@ -211,6 +203,15 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, p *project.Proj
 		writeError(w, newErr(http.StatusTooManyRequests, "SlowDown", "Too many image transforms at the moment, try again"))
 		return
 	case <-r.Context().Done():
+		return
+	}
+	src, rerr := io.ReadAll(io.LimitReader(f, maxRenderSource+1))
+	if rerr != nil {
+		writeError(w, rerr)
+		return
+	}
+	if len(src) > maxRenderSource {
+		writeError(w, newErr(http.StatusUnprocessableEntity, "InvalidRequest", "The image is too large to transform (limit 25 MiB)"))
 		return
 	}
 	out, ct, terr := transformImage(r.Context(), src, *opts)

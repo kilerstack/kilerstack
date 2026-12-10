@@ -55,10 +55,13 @@ type tusState struct {
 	Created      time.Time `json:"created"`
 }
 
-var tusLocks sync.Map // upload id -> *sync.Mutex: one PATCH at a time per upload
+var tusLocks sync.Map // "<ref>/<upload id>" -> *sync.Mutex: one PATCH at a time per upload
 
-func tusLock(id string) func() {
-	v, _ := tusLocks.LoadOrStore(id, &sync.Mutex{})
+// tusLock locks one upload. Callers check the id format first, and forget the
+// lock when the upload does not exist: otherwise random ids from anyone with
+// the anon key would fill the map forever.
+func tusLock(key string) func() {
+	v, _ := tusLocks.LoadOrStore(key, &sync.Mutex{})
 	m := v.(*sync.Mutex)
 	m.Lock()
 	return m.Unlock
@@ -111,7 +114,7 @@ func (s *Service) tusRemove(ref, id string) {
 	if dir, err := s.tusDir(ref); err == nil && tusIDRe.MatchString(id) {
 		os.Remove(filepath.Join(dir, id+".json"))
 		os.Remove(filepath.Join(dir, id+".bin"))
-		tusLocks.Delete(id)
+		tusLocks.Delete(ref + "/" + id)
 	}
 }
 
@@ -322,10 +325,16 @@ func (h *handler) tusHead(w http.ResponseWriter, p *project.Project, id string) 
 func sameCaller(st *tusState, a *Actor) bool { return st.Role == a.Role && st.Sub == a.Sub }
 
 func (h *handler) tusPatch(w http.ResponseWriter, r *http.Request, p *project.Project, actor *Actor, id string) {
-	unlock := tusLock(id)
+	if !tusIDRe.MatchString(id) {
+		tusErr(w, http.StatusNotFound, "Upload not found or expired")
+		return
+	}
+	lockKey := p.Ref + "/" + id
+	unlock := tusLock(lockKey)
 	defer unlock()
 	st, err := h.svc.tusLoad(p.Ref, id)
 	if err != nil {
+		tusLocks.Delete(lockKey)
 		tusErr(w, http.StatusNotFound, "Upload not found or expired")
 		return
 	}
@@ -415,10 +424,16 @@ func (h *handler) tusFinish(r *http.Request, p *project.Project, actor *Actor, s
 }
 
 func (h *handler) tusDelete(w http.ResponseWriter, p *project.Project, actor *Actor, id string) {
-	unlock := tusLock(id)
+	if !tusIDRe.MatchString(id) {
+		tusErr(w, http.StatusNotFound, "Upload not found or expired")
+		return
+	}
+	lockKey := p.Ref + "/" + id
+	unlock := tusLock(lockKey)
 	defer unlock()
 	st, err := h.svc.tusLoad(p.Ref, id)
 	if err != nil {
+		tusLocks.Delete(lockKey)
 		tusErr(w, http.StatusNotFound, "Upload not found or expired")
 		return
 	}

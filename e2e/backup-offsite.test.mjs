@@ -135,12 +135,18 @@ test('run-all backs up the meta DB, encrypted in the bucket; status and decrypt 
   const enc = path.join(tmp, 'meta.enc')
   spawnSync('curl', ['-s', '--aws-sigv4', 'aws:amz:us-east-1:s3', '--user', `${AK}:${SK}`, '-o', enc, `http://127.0.0.1:${PORT}/${BUCKET}/${key}`])
   const head = fs.readFileSync(enc).subarray(0, 7).toString()
-  assert.equal(head, 'KSENC1\n', 'the bucket copy must be encrypted')
+  assert.equal(head, 'KSENC2\n', 'the bucket copy must be encrypted')
   const out = path.join(tmp, 'meta.dump')
   const r = spawnSync(BIN, ['backup', 'decrypt', enc, out], { encoding: 'utf8', env: { ...process.env, KILERSTACK_BACKUP_ENCRYPTION_KEY: META_KEY } })
   assert.equal(r.status, 0, r.stderr)
   assert.equal(fs.readFileSync(out).subarray(0, 5).toString(), 'PGDMP', 'decrypted file is a pg_dump archive')
   fs.rmSync(tmp, { recursive: true, force: true })
+
+  // project backups are encrypted in the bucket too
+  await srv.admin.request('POST', `/projects/${proj.ref}/backups`, {})
+  const plist = curlS3(`http://127.0.0.1:${PORT}/${BUCKET}?list-type=2&prefix=${encodeURIComponent(`e2e/${INSTANCE}/${proj.ref}/`)}`)
+  const pkeys = [...plist.matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => m[1])
+  assert.ok(pkeys.length > 0 && pkeys.every((k) => k.endsWith('.enc')), 'project objects must be encrypted: ' + pkeys.join(', '))
 
   const st = await srv.admin.request('GET', '/backups/status')
   assert.equal(st.status, 200, st.text)

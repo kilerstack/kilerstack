@@ -36,9 +36,13 @@ var backupsSQL string
 //go:embed sql/0510_backups_remote.sql
 var backupsRemoteSQL string
 
+//go:embed sql/0520_backups_remote_encrypted.sql
+var backupsRemoteEncSQL string
+
 func init() {
 	dbschema.Register(dbschema.Migration{ID: "0500_backups", Target: dbschema.Meta, SQL: backupsSQL})
 	dbschema.Register(dbschema.Migration{ID: "0510_backups_remote", Target: dbschema.Meta, SQL: backupsRemoteSQL})
+	dbschema.Register(dbschema.Migration{ID: "0520_backups_remote_encrypted", Target: dbschema.Meta, SQL: backupsRemoteEncSQL})
 }
 
 // Backup kinds.
@@ -62,10 +66,11 @@ type Backup struct {
 	StorageSize int64     `json:"storage_size"`
 	Kind        string    `json:"kind"`
 	CreatedAt   time.Time `json:"created_at"`
-	Remote      bool      `json:"remote"` // a copy is in the off-server bucket
+	Remote      bool      `json:"remote"`           // a copy is in the off-server bucket
+	RemoteEnc   bool      `json:"remote_encrypted"` // that copy is encrypted (objects end in .enc)
 }
 
-const cols = `id, ref, project_name, path, size, coalesce(storage_path, ''), storage_size, kind, created_at, remote_at is not null`
+const cols = `id, ref, project_name, path, size, coalesce(storage_path, ''), storage_size, kind, created_at, remote_at is not null, remote_encrypted`
 
 // Service runs backup operations for one app.
 type Service struct {
@@ -209,7 +214,7 @@ func (s *Service) List(ctx context.Context, ref string) ([]Backup, error) {
 	out := []Backup{}
 	for rows.Next() {
 		var b Backup
-		if err := rows.Scan(&b.ID, &b.Ref, &b.ProjectName, &b.Path, &b.Size, &b.StoragePath, &b.StorageSize, &b.Kind, &b.CreatedAt, &b.Remote); err != nil {
+		if err := rows.Scan(&b.ID, &b.Ref, &b.ProjectName, &b.Path, &b.Size, &b.StoragePath, &b.StorageSize, &b.Kind, &b.CreatedAt, &b.Remote, &b.RemoteEnc); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -221,7 +226,7 @@ func (s *Service) List(ctx context.Context, ref string) ([]Backup, error) {
 func (s *Service) Get(ctx context.Context, id int64) (*Backup, error) {
 	var b Backup
 	err := s.a.Manager.Meta.QueryRow(ctx, `select `+cols+` from backups where id = $1`, id).
-		Scan(&b.ID, &b.Ref, &b.ProjectName, &b.Path, &b.Size, &b.StoragePath, &b.StorageSize, &b.Kind, &b.CreatedAt, &b.Remote)
+		Scan(&b.ID, &b.Ref, &b.ProjectName, &b.Path, &b.Size, &b.StoragePath, &b.StorageSize, &b.Kind, &b.CreatedAt, &b.Remote, &b.RemoteEnc)
 	if err != nil {
 		if strings.Contains(err.Error(), "no rows") {
 			return nil, ErrNotFound
