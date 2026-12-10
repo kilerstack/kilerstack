@@ -45,19 +45,23 @@ func databaseTools() []*Tool {
 				if err := e.admin(ctx, "POST", "/projects/"+esc(ref)+"/sql/exec", body, &out); err != nil {
 					return nil, err
 				}
+				if !e.AllowSecrets {
+					maskSQLResult(out)
+				}
 				ok, _ := out["ok"].(bool)
 				return &Output{Value: out, IsError: !ok}, nil
 			},
 		},
 		{
 			Name: "push_migrations", Title: "Push migrations", Destructive: true, Timeout: 10 * time.Minute,
-			Description: "Apply SQL migration files to a project, in the order given. Each file runs in one transaction and is recorded in supabase_migrations.schema_migrations; applied files are skipped. Use dry_run=true first: it runs the pending files, lists every error and rolls back. Name files like 20240101000000_init.sql.",
+			Description: "Apply SQL migration files to a project, in the order given. Each file runs in one transaction and is recorded in supabase_migrations.schema_migrations; applied files are skipped. A file older than the newest applied version is refused unless include_all=true; versions applied on the server but missing from files come back in remote_only. Use dry_run=true first: it runs the pending files, lists every error and rolls back. Name files like 20240101000000_init.sql.",
 			Schema: schema(proj(P{
 				"files": P{"type": "array", "description": "Migration files in the order to apply.", "maxItems": 500, "items": objectOf("One migration file.", P{
 					"name": P{"type": "string", "description": "File name ending in .sql, for example 20240101000000_create_notes.sql.", "pattern": `^[A-Za-z0-9._-]+\.sql$`},
 					"sql":  strMax("The SQL text.", 5_000_000),
 				}, "name", "sql")},
-				"dry_run": boolean("Run in a transaction, report all errors, roll back."),
+				"dry_run":     boolean("Run in a transaction, report all errors, roll back."),
+				"include_all": boolean("Also apply files older than the newest applied version. Without it such a push is refused."),
 			}), "project", "files"),
 			Handler: func(ctx context.Context, e *Env, a Args) (any, error) {
 				ref, err := a.Project()
@@ -72,7 +76,7 @@ func databaseTools() []*Tool {
 					}
 					files = append(files, pick(m, "name", "sql"))
 				}
-				body := map[string]any{"files": files, "dry_run": a.Bool("dry_run")}
+				body := map[string]any{"files": files, "dry_run": a.Bool("dry_run"), "include_all": a.Bool("include_all")}
 				var out map[string]any
 				err = e.admin(ctx, "POST", "/projects/"+esc(ref)+"/db/push", body, &out)
 				if ae, ok := asAPIError(err, 422); ok {

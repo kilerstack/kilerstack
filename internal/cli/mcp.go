@@ -32,7 +32,7 @@ const maxBodyRead = 16 << 20
 func runMCP(args []string) error {
 	fs := newFlagSet("mcp")
 	ro := fs.Bool("read-only", false, "offer and allow only tools that change nothing (also KILERSTACK_MCP_READONLY=1)")
-	secrets := fs.Bool("allow-secrets", false, "let get_project_keys return service_role_key and jwt_secret (also KILERSTACK_MCP_ALLOW_SECRETS=1)")
+	secrets := fs.Bool("allow-secrets", false, "let get_project_keys return service_role_key and jwt_secret, and run_sql secret cells (also KILERSTACK_MCP_ALLOW_SECRETS=1)")
 	maxBytes := fs.Int("max-bytes", 0, "cap of one result in bytes (default 100000; also KILERSTACK_MCP_MAX_BYTES)")
 	pos, err := parseFlags(fs, args)
 	if err != nil {

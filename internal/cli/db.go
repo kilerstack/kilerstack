@@ -12,7 +12,7 @@ import (
 	"github.com/kilerstack/kilerstack/internal/names"
 )
 
-const dbUsage = `  kilerstack db push <ref> <dir|file>... [--dry-run] [--json]
+const dbUsage = `  kilerstack db push <ref> <dir|file>... [--dry-run] [--include-all] [--json]
   kilerstack db migrations <ref>
   kilerstack db import <ref> [<postgres-url>] [--dry-run] [--clean] [--json]`
 
@@ -41,13 +41,14 @@ func runDB(args []string) error {
 func runPush(args []string) error {
 	fs := newFlagSet("db push")
 	dry := fs.Bool("dry-run", false, "run every pending file in a transaction, report all errors, roll back")
+	includeAll := fs.Bool("include-all", false, "also apply files older than the newest applied version")
 	asJSON := fs.Bool("json", false, "print the JSON result")
 	pos, err := parseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) < 2 {
-		return errors.New("usage: kilerstack db push <ref> <dir|file>... [--dry-run]")
+		return errors.New("usage: kilerstack db push <ref> <dir|file>... [--dry-run] [--include-all]")
 	}
 	ref, paths := pos[0], pos[1:]
 	files, warns, err := migrate.Collect(paths)
@@ -64,7 +65,7 @@ func runPush(args []string) error {
 	ctx, cancel := newCtx(30 * time.Minute)
 	defer cancel()
 	var res migrate.PushResult
-	apiErr := c.Do(ctx, "POST", "/projects/"+esc(ref)+"/db/push", map[string]any{"files": files, "dry_run": *dry}, &res)
+	apiErr := c.Do(ctx, "POST", "/projects/"+esc(ref)+"/db/push", map[string]any{"files": files, "dry_run": *dry, "include_all": *includeAll}, &res)
 	var ae *Error
 	if apiErr != nil && !(errors.As(apiErr, &ae) && ae.Status == 422) {
 		return apiErr

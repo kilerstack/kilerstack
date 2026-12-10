@@ -230,6 +230,48 @@ test('db push skips create extension pg_cron|pg_net and drops BEGIN/COMMIT', asy
   assert.equal(psql(p.ref, 'select public.f()').trim(), 'a;b')
 })
 
+test('db push refuses a file older than the newest applied one unless --include-all, and warns about remote-only versions', async () => {
+  const p = await newProject('ops-order')
+  const dir = tmpDir()
+  fs.writeFileSync(path.join(dir, '20990101000000_a.sql'), 'create table public.ord_a (i int);')
+  fs.writeFileSync(path.join(dir, '20990103000000_c.sql'), 'create table public.ord_c (i int);')
+  const first = cli(['db', 'push', p.ref, dir])
+  assert.equal(first.status, 0, first.all)
+  assert.match(first.stdout, /2 applied/)
+
+  // A file that sorts before the newest applied version (a merged branch).
+  fs.writeFileSync(path.join(dir, '20990102000000_b.sql'), 'create table public.ord_b (i int);')
+  for (const extra of [[], ['--dry-run']]) {
+    const r = cli(['db', 'push', p.ref, dir, ...extra])
+    assert.notEqual(r.status, 0)
+    assert.match(r.all, /20990102000000_b\.sql/)
+    assert.match(r.all, /--include-all/)
+    assert.match(r.all, /409/)
+  }
+  assert.equal(count(p.ref, `select count(*) from pg_class where relname = 'ord_b'`), 0, 'nothing was applied')
+  const api = await fetch(`${ORIGIN}/api/admin/projects/${p.ref}/db/push`, {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ files: [{ name: '20990102000000_b.sql', sql: 'select 1' }] }),
+  })
+  assert.equal(api.status, 409)
+  assert.match((await api.json()).message, /include_all/)
+
+  const all = cli(['db', 'push', p.ref, dir, '--include-all', '--json'])
+  assert.equal(all.status, 0, all.all)
+  const res = JSON.parse(all.stdout)
+  assert.equal(res.applied, 1)
+  assert.ok(res.warnings.some((w) => /20990102000000_b\.sql: older than the newest applied version 20990103000000/.test(w)), res.warnings)
+  assert.equal(count(p.ref, `select count(*) from pg_class where relname = 'ord_b'`), 1)
+
+  // A version on the server without a local file is reported, not an error.
+  fs.rmSync(path.join(dir, '20990101000000_a.sql'))
+  const drift = cli(['db', 'push', p.ref, dir])
+  assert.equal(drift.status, 0, drift.all)
+  assert.match(drift.stdout, /version 20990101000000 is applied on the server but has no local file/)
+  const j = JSON.parse(cli(['db', 'push', p.ref, dir, '--json']).stdout)
+  assert.deepEqual(j.remote_only, ['20990101000000'])
+})
+
 test('db push: a bad token is rejected', async () => {
   const r = cli(['db', 'migrations', 'nobody'], { KILERSTACK_TOKEN: 'gbt_wrong' })
   assert.notEqual(r.status, 0)

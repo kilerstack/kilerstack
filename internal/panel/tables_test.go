@@ -103,3 +103,18 @@ func TestFilterLabel(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestDDLError(t *testing.T) {
+	ok := &dbadmin.ExecResult{RunResult: dbadmin.RunResult{OK: true, Statements: []dbadmin.StatementResult{{SQL: "a"}}}}
+	if got := ddlError(ok); got != "" {
+		t.Fatalf("ok result: %q", got)
+	}
+	failed := &dbadmin.ExecResult{RunResult: dbadmin.RunResult{Statements: []dbadmin.StatementResult{
+		{SQL: "a"}, {SQL: "b", Error: &dbadmin.PGError{Message: "boom"}}}}}
+	if got := ddlError(failed); got != "boom" {
+		t.Fatalf("failed result: %q", got)
+	}
+	if got := ddlError(&dbadmin.ExecResult{}); got == "" {
+		t.Fatal("a result that is not OK must give an error")
+	}
+}

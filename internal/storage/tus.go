@@ -149,6 +149,11 @@ func tusHeaders(w http.ResponseWriter, max int64) {
 	}
 }
 
+func tusQuotaErr(w http.ResponseWriter, err error) {
+	w.Header().Set("Tus-Resumable", tusVersion)
+	writeError(w, err)
+}
+
 func tusErr(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Tus-Resumable", tusVersion)
 	writeError(w, newErr(status, "tus", msg))
@@ -255,6 +260,14 @@ func (h *handler) tusCreate(w http.ResponseWriter, r *http.Request, p *project.P
 		writeError(w, err)
 		return
 	}
+	replBucket, replName := "", ""
+	if upsert {
+		replBucket, replName = bucket, name
+	}
+	if err := h.svc.checkQuota(r.Context(), p, length, replBucket, replName, ""); err != nil {
+		tusQuotaErr(w, err)
+		return
+	}
 	dir, derr := h.svc.tusDir(p.Ref)
 	if derr != nil {
 		writeError(w, derr)
@@ -351,6 +364,15 @@ func (h *handler) tusPatch(w http.ResponseWriter, r *http.Request, p *project.Pr
 		tusErr(w, http.StatusConflict, "Upload-Offset does not match the server: ask with HEAD")
 		return
 	}
+	// Other uploads may have used the space since the create.
+	replBucket, replName := "", ""
+	if st.Upsert {
+		replBucket, replName = st.Bucket, st.Name
+	}
+	if err := h.svc.checkQuota(r.Context(), p, st.Length, replBucket, replName, st.ID); err != nil {
+		tusQuotaErr(w, err)
+		return
+	}
 	end, stop := h.tusAppend(w, r, p, actor, st)
 	if stop {
 		return
@@ -414,7 +436,7 @@ func (h *handler) tusFinish(r *http.Request, p *project.Project, actor *Actor, s
 	}
 	defer f.Close()
 	if _, err := h.svc.Upload(r.Context(), p, actor, st.Bucket, st.Name, f, UploadOptions{
-		Upsert: st.Upsert, ContentType: st.ContentType, CacheControl: st.CacheControl, Size: st.Length,
+		Upsert: st.Upsert, ContentType: st.ContentType, CacheControl: st.CacheControl, Size: st.Length, tusID: st.ID,
 	}); err != nil {
 		return err
 	}

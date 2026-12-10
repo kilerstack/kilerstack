@@ -26,23 +26,32 @@ func teSafeClose(raw, ref string) string {
 	return prefix + "tables"
 }
 
-// runDDL runs one SQL script through the SQL editor route as postgres. It returns the error text or "".
-// The SQL comes from the structured forms of the Table Editor (identifiers are checked), not from typed text,
-// so a table that supabase_admin owns (made by a migration) may be changed: elevate is on. The editor still
-// refuses statements that reach the operating system.
+// runDDL runs one SQL script as postgres in ONE transaction (sql/exec). It returns the error text or "".
+// A form can make several statements (rename and retype a column): when one fails, none stays, so the
+// form can be sent again. The SQL comes from the structured forms of the Table Editor (identifiers are
+// checked), not from typed text, so a table that supabase_admin owns (made by a migration) may be
+// changed: elevate is on. The editor still refuses statements that reach the operating system.
 func (p *Panel) runDDL(c *Ctx, sql string) string {
-	res := c.call(http.MethodPost, c.api("sql/run"), map[string]any{"sql": sql, "role": "postgres", "elevate": true})
+	res := c.call(http.MethodPost, c.api("sql/exec"), map[string]any{"sql": sql, "role": "postgres", "elevate": true})
 	if !res.OK() {
 		return res.Message()
 	}
-	var out dbadmin.RunResult
+	var out dbadmin.ExecResult
 	if err := res.JSON(&out); err != nil {
 		return err.Error()
 	}
+	return ddlError(&out)
+}
+
+// ddlError is the first statement error of a result, or "".
+func ddlError(out *dbadmin.ExecResult) string {
 	for _, s := range out.Statements {
 		if s.Error != nil {
 			return s.Error.Message
 		}
+	}
+	if !out.OK {
+		return "The change was not saved."
 	}
 	return ""
 }

@@ -148,6 +148,32 @@ test('run_sql: write, read, row level security, dry run', async () => {
   assert.match(bad.text, /nope/)
 })
 
+test('run_sql masks secret cells unless --allow-secrets', async () => {
+  const w = await mcp.call('run_sql', { project: ref, sql: `create table public.creds (id int, api_token text, note text, token_count int);
+    insert into public.creds values (1, 'tok-value-${stamp}', 'hello', 2);` })
+  assert.equal(w.isError, false, w.text)
+  const sel = await mcp.call('run_sql', { project: ref, sql: 'select * from public.creds' })
+  assert.equal(sel.isError, false, sel.text)
+  assert.ok(!sel.text.includes(`tok-value-${stamp}`), 'a token column is masked')
+  assert.deepEqual(sel.json.statements[0].rows, [['1', '[masked]', 'hello', '2']])
+  // Known names, a bcrypt hash under an alias, and secret fields inside JSON.
+  const more = await mcp.call('run_sql', { project: ref, sql: `select extensions.crypt('pw', extensions.gen_salt('bf')) as encrypted_password,
+      extensions.crypt('pw', extensions.gen_salt('bf')) as x, row_to_json(c)::text as j from public.creds c` })
+  assert.equal(more.isError, false, more.text)
+  const [pw, x, j] = more.json.statements[0].rows[0]
+  assert.equal(pw, '[masked]')
+  assert.equal(x, '[masked]')
+  assert.ok(!j.includes(`tok-value-${stamp}`) && j.includes('hello'), j)
+
+  const open = await startMCP(['--allow-secrets'])
+  try {
+    const raw = await open.call('run_sql', { project: ref, sql: 'select api_token from public.creds' })
+    assert.equal(raw.json.statements[0].rows[0][0], `tok-value-${stamp}`)
+  } finally {
+    await open.close()
+  }
+})
+
 test('push_migrations: dry run, apply, apply again, list', async () => {
   const files = [
     { name: '20240101000000_create_items.sql', sql: 'create table public.items (id int primary key, name text);' },
@@ -169,6 +195,15 @@ test('push_migrations: dry run, apply, apply again, list', async () => {
   const broken = await mcp.call('push_migrations', { project: ref, files: [{ name: '20240103000000_bad.sql', sql: 'create tabel oops;' }] })
   assert.equal(broken.isError, true)
   assert.match(broken.text, /syntax|oops|failed/i)
+
+  // A file older than the newest applied version needs include_all.
+  const mid = [{ name: '20240101500000_mid.sql', sql: 'create table public.mid_t (i int);' }]
+  const refusedOld = await mcp.call('push_migrations', { project: ref, files: mid })
+  assert.equal(refusedOld.isError, true)
+  assert.match(refusedOld.text, /include_all/)
+  const withAll = await mcp.call('push_migrations', { project: ref, files: mid, include_all: true })
+  assert.equal(withAll.isError, false, withAll.text)
+  assert.deepEqual(withAll.json.remote_only, ['20240101000000', '20240102000000'])
 })
 
 test('deploy_function, set_function_secrets, invoke_function', async () => {

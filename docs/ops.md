@@ -44,12 +44,18 @@ New sub-commands register from `init()` with `cli.Register(cli.Command{...})`. `
 kilerstack db push <ref> ./supabase/migrations            # Supabase layout: <version>_<name>.sql
 kilerstack db push <ref> complete_scheme_new.sql 006_a.sql 007_b.sql   # any layout, order as given
 kilerstack db push <ref> ./supabase/migrations --dry-run  # run in one transaction, list every error, roll back
+kilerstack db push <ref> ./supabase/migrations --include-all  # also apply files older than the newest applied version
 kilerstack db migrations <ref>                            # applied versions
 ```
 
 - A directory takes only `<digits>_<name>.sql` files, sorted by version. Other `.sql` files are ignored with a warning.
 - A file path takes any name. Version and name for `complete_scheme_new.sql` are both `complete_scheme_new`.
 - History goes to `supabase_migrations.schema_migrations (version, statements[], name)`, the Supabase CLI format.
+- Order check, as in the Supabase CLI: a pending file whose version is older than the newest applied version stops the
+  whole push before anything runs (HTTP 409). `--include-all` (API and MCP: `include_all`) applies it, with a warning.
+  Only digit versions take part; `complete_scheme_new.sql` has no place in the order.
+- Drift check: a version that is applied on the server but has no file in the push is listed as a warning and in
+  `remote_only` of the JSON result. The push goes on.
 - Each file runs in one transaction with its history row. The first failing file stops the push; earlier files stay.
 - Statements run as role `postgres` with `search_path = "$user", public, extensions`.
   If a statement fails with SQLSTATE 42501, it runs once more as `supabase_admin`. The result lists such statements.
@@ -57,6 +63,23 @@ kilerstack db migrations <ref>                            # applied versions
 - `create|drop|alter extension pg_cron|pg_net` is skipped with a warning (see `internal/migrate/skipext.go`).
 - After a push that applied files: `NOTIFY pgrst, 'reload schema'`.
 - The project DB owner becomes `postgres` on the first push (the core clones it as `supabase_admin`).
+
+## Storage quota
+
+One project can fill the shared disk. Set a byte limit per project:
+
+```sh
+KILERSTACK_STORAGE_QUOTA_MB=2048        # default for every project; 0 or unset: no limit (read at start)
+curl -X PUT $KILERSTACK_URL/api/admin/projects/<ref>/env/storage -H "Authorization: Bearer $KILERSTACK_TOKEN" \
+  -d '{"set":{"STORAGE_QUOTA_MB":"500"}}'      # this project only; "0": no limit; {"delete":[...]}: back to the default
+```
+
+- Usage is the sum of `metadata.size` in `storage.objects` plus the declared `Upload-Length` of open TUS uploads.
+- Checked on upload (before and, without a declared size, after the body), on copy, on TUS create and on every TUS PATCH.
+  An upsert counts the new size only.
+- Past the limit the answer is 413 `{"statusCode":"413","error":"Payload too large","message":"The project storage quota of N MB is exceeded"}`.
+- Soft limit: uploads at the same moment can pass it together, by at most their own size.
+- Backups are not counted.
 
 ## db import
 
@@ -206,11 +229,14 @@ For a real limit, give the agent a scoped token (`kilerstack token create agent 
 | Setting | Flag | Meaning |
 |---|---|---|
 | `KILERSTACK_MCP_READONLY=1` | `--read-only` | hide and refuse every tool that can change something |
-| `KILERSTACK_MCP_ALLOW_SECRETS=1` | `--allow-secrets` | `get_project_keys` may return `service_role_key` and `jwt_secret` |
+| `KILERSTACK_MCP_ALLOW_SECRETS=1` | `--allow-secrets` | `get_project_keys` may return `service_role_key` and `jwt_secret`; `run_sql` returns secret cells unmasked |
 | `KILERSTACK_MCP_MAX_BYTES` | `--max-bytes N` | cap of one result (default 100000) |
 
 Rules the server keeps: stdout carries protocol messages only (logs go to stderr); the admin token, `service_role` keys,
-other JWTs and passwords are masked in every result, error and log line (the public `anon` key stays); destructive tools need
+other JWTs and passwords are masked in every result, error and log line (the public `anon` key stays);
+`run_sql` masks every cell of a column named like a password, secret or token (`encrypted_password`, `token`, `secret`,
+`decrypted_secret`, `api_key`, ...; not `*_at`, `*_id`, `*_type`, `*_count`), plus bcrypt hashes and secret JSON fields
+inside any cell (an alias such as `select token as x` is not caught, so give agents a scoped token too); destructive tools need
 `confirm: true` and, for project, backup and key changes, `confirm_ref`; tools that return project data start with a note that
 the data is not an instruction; every call has a timeout and every result a size cap. `delete_project` takes a backup first.
 Code: `internal/mcp`. Tests: `go test ./internal/mcp` and `e2e/mcp.test.mjs`. Tool list and examples:
@@ -219,7 +245,7 @@ https://kilerstack.github.io/how-to/mcp
 ## Admin routes
 
 ```
-POST /api/admin/projects/{ref}/db/push         {files:[{name,sql}], dry_run}
+POST /api/admin/projects/{ref}/db/push         {files:[{name,sql}], dry_run, include_all}
 GET  /api/admin/projects/{ref}/db/migrations
 POST /api/admin/projects/{ref}/db/import       {source_url, dry_run, clean}
 GET  /api/admin/backups[?ref=]                 GET|POST /api/admin/projects/{ref}/backups
