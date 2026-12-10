@@ -237,7 +237,8 @@ func (c *Conn) join(m *inMsg) {
 
 	// Replay: stored messages of a private channel since a time (ms), oldest first.
 	var replayed []*bcast
-	if r := jp.Config.Broadcast.Replay; r != nil && ch.private {
+	// It needs the right to read broadcasts: a join with presence rights only must not get them.
+	if r := jp.Config.Broadcast.Replay; r != nil && ch.private && ch.pol.Load().bcastRead {
 		var err error
 		if replayed, err = t.replayMessages(ctx, name, r.Since, r.Limit); err != nil {
 			t.log().Warn("realtime: replay failed", "err", err)

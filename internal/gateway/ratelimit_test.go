@@ -88,7 +88,7 @@ func TestAccountBucket(t *testing.T) {
 		{"POST", "/auth/v1/user", "", ""},
 	}
 	for _, c := range cases {
-		if got, _, _ := accountBucket(c.method, c.path, c.query); got != c.want {
+		if got, _, _, _ := accountBucket(c.method, c.path, c.query); got != c.want {
 			t.Errorf("%s %s?%s: %q, want %q", c.method, c.path, c.query, got, c.want)
 		}
 	}
@@ -131,5 +131,44 @@ func TestLimiterFloodDoesNotUnlock(t *testing.T) {
 	}
 	if ok, _ := l.allow("victim", 10, time.Minute, now); ok {
 		t.Fatal("flooding the table must not unlock a locked account")
+	}
+}
+
+func TestSourceKeyGroupsIPv6By64(t *testing.T) {
+	if sourceKey("203.0.113.7") != "203.0.113.7" {
+		t.Fatal("IPv4 stays one address")
+	}
+	a, b := sourceKey("2001:db8:1:2:aaaa::1"), sourceKey("2001:db8:1:2:bbbb::9")
+	if a != b || a != "2001:db8:1:2::/64" {
+		t.Fatalf("one /64 must be one source: %q %q", a, b)
+	}
+	if sourceKey("2001:db8:1:3::1") == a {
+		t.Fatal("another /64 is another source")
+	}
+}
+
+func TestPeekHitReset(t *testing.T) {
+	l := newLimiter()
+	now := time.Now()
+	for i := 0; i < 3; i++ {
+		if ok, _ := l.peek("k", 3, time.Minute, now); !ok {
+			t.Fatalf("peek %d must not count", i)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		l.hit("k", time.Minute, now)
+	}
+	if ok, retry := l.peek("k", 3, time.Minute, now); ok || retry <= 0 {
+		t.Fatal("three failures reach the limit of three")
+	}
+	l.reset("k")
+	if ok, _ := l.peek("k", 3, time.Minute, now); !ok {
+		t.Fatal("reset clears the key")
+	}
+	if ok, _ := l.peek("k", 3, time.Minute, now.Add(2*time.Minute)); !ok {
+		t.Fatal("an old window does not block")
+	}
+	if !accountFailure(400) || !accountFailure(422) || accountFailure(429) || accountFailure(200) || accountFailure(500) {
+		t.Fatal("accountFailure")
 	}
 }

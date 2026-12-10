@@ -25,7 +25,7 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	sealed, _ := os.ReadFile(enc)
-	if !strings.HasPrefix(string(sealed), encMagic) || strings.Contains(string(sealed), "very-secret") {
+	if !strings.HasPrefix(string(sealed), encMagic2) || strings.Contains(string(sealed), "very-secret") {
 		t.Fatal("encrypted file must start with the magic and not contain the plaintext")
 	}
 	if err := DecryptFile(key, enc, out); err != nil {
@@ -100,5 +100,62 @@ func TestWebhookAlert(t *testing.T) {
 	defer bad.Close()
 	if err := postWebhook(context.Background(), bad.URL, "x"); err == nil {
 		t.Fatal("a 500 answer must be an error")
+	}
+}
+
+func TestStreamEncryptionLargeAndTampered(t *testing.T) {
+	dir := t.TempDir()
+	key := "a-long-random-backup-key-0123456789"
+	for _, size := range []int{0, 1, encChunk - 1, encChunk, encChunk + 1, 3*encChunk + 12345} {
+		src, enc, out := filepath.Join(dir, "s"), filepath.Join(dir, "s.enc"), filepath.Join(dir, "s.out")
+		plain := make([]byte, size)
+		for i := range plain {
+			plain[i] = byte(i * 7)
+		}
+		if err := os.WriteFile(src, plain, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := encryptFile(key, src, enc); err != nil {
+			t.Fatal(size, err)
+		}
+		if err := DecryptFile(key, enc, out); err != nil {
+			t.Fatal(size, err)
+		}
+		got, _ := os.ReadFile(out)
+		if string(got) != string(plain) {
+			t.Fatalf("size %d: round trip differs", size)
+		}
+		if size <= encChunk {
+			continue
+		}
+		// Cut the last chunk off: the file must not decrypt (truncation is detected).
+		sealed, _ := os.ReadFile(enc)
+		last := len(sealed) - (12345 + 16 + 4)
+		if size == 3*encChunk+12345 {
+			_ = os.WriteFile(enc, sealed[:last], 0o600)
+			if err := DecryptFile(key, enc, out+"2"); err == nil {
+				t.Fatal("a file without its last chunk must not decrypt")
+			}
+			if _, err := os.Stat(out + "2"); err == nil {
+				t.Fatal("a failed decryption must leave no output file")
+			}
+		}
+	}
+}
+
+func TestDecryptReadsFirstFormat(t *testing.T) {
+	dir := t.TempDir()
+	key := "a-long-random-backup-key-0123456789"
+	aead, _ := gcmFor(key)
+	nonce := make([]byte, aead.NonceSize())
+	data := append([]byte(encMagic), nonce...)
+	data = aead.Seal(data, nonce, []byte("old meta dump"), []byte(encMagic))
+	src, out := filepath.Join(dir, "old.enc"), filepath.Join(dir, "old")
+	_ = os.WriteFile(src, data, 0o600)
+	if err := DecryptFile(key, src, out); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(out); string(got) != "old meta dump" {
+		t.Fatalf("%q", got)
 	}
 }

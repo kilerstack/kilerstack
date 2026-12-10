@@ -2,7 +2,9 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path"
 	"strconv"
 	"time"
@@ -51,7 +53,18 @@ func (s *Service) remoteKey(c *s3x.Client, ref, rel string) string {
 	return c.Key(s.a.Cfg.Instance + "/" + ref + "/" + path.Base(rel))
 }
 
-// upload copies the files of a backup to the bucket and marks the row.
+// objectKey is the bucket key of one backup file; an encrypted copy ends in .enc.
+func (s *Service) objectKey(c *s3x.Client, b *Backup, rel string, enc bool) string {
+	k := s.remoteKey(c, b.Ref, rel)
+	if enc {
+		k += ".enc"
+	}
+	return k
+}
+
+// upload copies the files of a backup to the bucket and marks the row. With
+// KILERSTACK_BACKUP_ENCRYPTION_KEY the copies are encrypted (crypt.go): the
+// dumps hold user data and auth tables, so the bucket should not see them.
 func (s *Service) upload(ctx context.Context, b *Backup) error {
 	c, err := remoteClient()
 	if err != nil {
@@ -60,6 +73,8 @@ func (s *Service) upload(ctx context.Context, b *Backup) error {
 	if c == nil {
 		return nil
 	}
+	key := encryptionKey()
+	enc := key != ""
 	for _, rel := range []string{b.Path, b.StoragePath} {
 		if rel == "" {
 			continue
@@ -68,17 +83,27 @@ func (s *Service) upload(ctx context.Context, b *Backup) error {
 		if err != nil {
 			return err
 		}
+		src := p
+		if enc {
+			src = p + ".enc.part"
+			if err := encryptFile(key, p, src); err != nil {
+				return fmt.Errorf("encrypt %s: %w", path.Base(rel), err)
+			}
+		}
 		uctx, cancel := context.WithTimeout(ctx, uploadTimeout())
-		err = c.Put(uctx, s.remoteKey(c, b.Ref, rel), p)
+		err = c.Put(uctx, s.objectKey(c, b, rel, enc), src)
 		cancel()
+		if enc {
+			os.Remove(src)
+		}
 		if err != nil {
 			return err
 		}
 	}
-	_, err = s.a.Manager.Meta.Exec(ctx, `update backups set remote_at = now() where id = $1`, b.ID)
+	_, err = s.a.Manager.Meta.Exec(ctx, `update backups set remote_at = now(), remote_encrypted = $2 where id = $1`, b.ID, enc)
 	if err == nil {
-		b.Remote = true
-		s.a.Log.Info("backup uploaded", "ref", b.Ref, "id", b.ID)
+		b.Remote, b.RemoteEnc = true, enc
+		s.a.Log.Info("backup uploaded", "ref", b.Ref, "id", b.ID, "encrypted", enc)
 	}
 	return err
 }
@@ -126,7 +151,7 @@ func (s *Service) removeRemote(ctx context.Context, b *Backup) error {
 		if rel == "" {
 			continue
 		}
-		if err := c.Delete(ctx, s.remoteKey(c, b.Ref, rel)); err != nil {
+		if err := c.Delete(ctx, s.objectKey(c, b, rel, b.RemoteEnc)); err != nil {
 			return err
 		}
 	}
@@ -154,11 +179,26 @@ func (s *Service) ensureLocal(ctx context.Context, b *Backup) error {
 		if c == nil || !b.Remote {
 			return fmt.Errorf("backup file %s is missing and has no off-server copy", path.Base(rel))
 		}
+		dest := p
+		if b.RemoteEnc {
+			dest = p + ".enc.part"
+		}
 		fctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
-		err = c.Get(fctx, s.remoteKey(c, b.Ref, rel), p)
+		err = c.Get(fctx, s.objectKey(c, b, rel, b.RemoteEnc), dest)
 		cancel()
 		if err != nil {
 			return fmt.Errorf("fetch %s from the bucket: %w", path.Base(rel), err)
+		}
+		if b.RemoteEnc {
+			key := encryptionKey()
+			err := errors.New("the bucket copy is encrypted: set KILERSTACK_BACKUP_ENCRYPTION_KEY")
+			if key != "" {
+				err = DecryptFile(key, dest, p)
+			}
+			os.Remove(dest)
+			if err != nil {
+				return fmt.Errorf("decrypt %s: %w", path.Base(rel), err)
+			}
 		}
 	}
 	return nil

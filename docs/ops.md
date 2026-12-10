@@ -177,6 +177,9 @@ Restart kilerstack, then run `kilerstack backup check`: it writes, reads and del
   and the panel shows the same in Database > Backups.
 - If the upload fails, the local backup stays valid. The next nightly run uploads it again, including older backups
   that have no copy yet (so setting a bucket later also copies the existing backups, 20 per run).
+- With `KILERSTACK_BACKUP_ENCRYPTION_KEY` set, every bucket copy is encrypted (AES-256-GCM, 1 MiB chunks; objects end in
+  `.enc`): the dumps hold user data and auth tables. `backup download` and `backup restore` decrypt on the way back,
+  and `kilerstack backup decrypt` opens a file fetched by hand. Backups uploaded before the key was set stay plain.
 - Retention and `backup delete` remove the bucket copy too.
 - If the local files are gone (a lost disk), `backup download` and `backup restore` fetch them from the bucket first.
   On a new server, set the same bucket and the same instance name, and the index rows are needed: restore the meta database,
