@@ -65,6 +65,19 @@ export KILERSTACK_URL=http://127.0.0.1:8000 KILERSTACK_TOKEN=gbt_...
 ./bin/kilerstack functions deploy <ref> ./supabase/functions
 ```
 
+### Run with Docker Compose
+
+One command starts the server, Postgres and everything else. It needs a Linux Docker engine (OrbStack works too).
+
+```sh
+cp .env.example .env      # set KILERSTACK_DATA_DIR to an absolute path on the host
+docker compose up -d      # the first start takes a few minutes
+docker compose exec kilerstack kilerstack project create myapp
+```
+
+The panel listens on `http://127.0.0.1:8000`. Add `--profile tls` for HTTPS with Caddy.
+Details and limits (the Docker socket gives root on the host): [docs/deploy.md](docs/deploy.md).
+
 A new project has no SMTP: password reset and invite mails are not sent until you set SMTP in the panel (Auth > SMTP).
 A mobile deep link (`myapp://callback`) works only after you list it as a redirect URL (`--redirect-url` or Auth > Settings).
 
@@ -85,6 +98,27 @@ Backups, `db push`, `db import`: [`docs/ops.md`](docs/ops.md).
 Running it on a server: [`docs/deploy.md`](docs/deploy.md).
 Developer guide, instance and port rules: [`docs/dev.md`](docs/dev.md).
 Running on data from the old name (growbase): `KILERSTACK_LEGACY_NAMES=growbase`, see [`docs/dev.md`](docs/dev.md#legacy-names-kilerstack_legacy_namesgrowbase).
+
+## MCP server for AI agents
+
+`kilerstack mcp` runs a Model Context Protocol server on stdio. An agent (Claude Code, Claude Desktop, Cursor, ...) can then
+create projects, run SQL, push migrations, deploy functions, manage users and Storage, and take backups, through 69 tools.
+
+```sh
+kilerstack token create agent
+claude mcp add kilerstack --env KILERSTACK_URL=https://base.example.com --env KILERSTACK_TOKEN=gbt_... -- kilerstack mcp
+```
+
+`--read-only` offers only tools that change nothing (`run_sql` then accepts `SELECT` only). Destructive tools need
+`confirm: true` and `confirm_ref`. Secrets are masked in every result. Details and the tool list:
+[how-to: MCP server](https://kilerstack.github.io/how-to/mcp) and [`docs/ops.md`](docs/ops.md#mcp-server).
+
+## Client libraries
+
+Supabase client libraries work with kilerstack. The repository also has small clients without Supabase code
+(auth, REST, storage, functions, realtime): [TypeScript](clients/typescript), [Python](clients/python), [Go](clients/go),
+[Dart](clients/dart), [Swift](clients/swift) and [Kotlin](clients/kotlin). None is published to a registry yet.
+Guides: <https://kilerstack.github.io/clients/>.
 
 ## Contributing
 
