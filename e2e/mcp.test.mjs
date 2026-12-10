@@ -169,6 +169,15 @@ test('push_migrations: dry run, apply, apply again, list', async () => {
   const broken = await mcp.call('push_migrations', { project: ref, files: [{ name: '20240103000000_bad.sql', sql: 'create tabel oops;' }] })
   assert.equal(broken.isError, true)
   assert.match(broken.text, /syntax|oops|failed/i)
+
+  // A file older than the newest applied version needs include_all.
+  const mid = [{ name: '20240101500000_mid.sql', sql: 'create table public.mid_t (i int);' }]
+  const refusedOld = await mcp.call('push_migrations', { project: ref, files: mid })
+  assert.equal(refusedOld.isError, true)
+  assert.match(refusedOld.text, /include_all/)
+  const withAll = await mcp.call('push_migrations', { project: ref, files: mid, include_all: true })
+  assert.equal(withAll.isError, false, withAll.text)
+  assert.deepEqual(withAll.json.remote_only, ['20240101000000', '20240102000000'])
 })
 
 test('deploy_function, set_function_secrets, invoke_function', async () => {

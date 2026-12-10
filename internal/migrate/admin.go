@@ -13,7 +13,7 @@ import (
 
 // Admin routes (the CLI and the panel use them):
 //
-//	POST /api/admin/projects/{ref}/db/push        {files:[{name,sql}], dry_run}
+//	POST /api/admin/projects/{ref}/db/push        {files:[{name,sql}], dry_run, include_all}
 //	GET  /api/admin/projects/{ref}/db/migrations  applied versions
 //	POST /api/admin/projects/{ref}/db/import      {source_url, dry_run, clean}
 func init() {
@@ -46,8 +46,9 @@ func (h pushHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Files  []File `json:"files"`
-		DryRun bool   `json:"dry_run"`
+		Files      []File `json:"files"`
+		DryRun     bool   `json:"dry_run"`
+		IncludeAll bool   `json:"include_all"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxPushBody)
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -65,10 +66,14 @@ func (h pushHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close(ctxBackground(r))
-	res, err := Push(ctx, conn, p.DBName, body.Files, PushOptions{DryRun: body.DryRun})
+	res, err := Push(ctx, conn, p.DBName, body.Files, PushOptions{DryRun: body.DryRun, IncludeAll: body.IncludeAll})
 	if err != nil {
 		status := http.StatusInternalServerError
-		if res == nil {
+		var ooe *OutOfOrderError
+		switch {
+		case errors.As(err, &ooe):
+			status = http.StatusConflict
+		case res == nil:
 			status = http.StatusBadRequest
 		}
 		admin.WriteError(w, status, err.Error())

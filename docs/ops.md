@@ -44,12 +44,18 @@ New sub-commands register from `init()` with `cli.Register(cli.Command{...})`. `
 kilerstack db push <ref> ./supabase/migrations            # Supabase layout: <version>_<name>.sql
 kilerstack db push <ref> complete_scheme_new.sql 006_a.sql 007_b.sql   # any layout, order as given
 kilerstack db push <ref> ./supabase/migrations --dry-run  # run in one transaction, list every error, roll back
+kilerstack db push <ref> ./supabase/migrations --include-all  # also apply files older than the newest applied version
 kilerstack db migrations <ref>                            # applied versions
 ```
 
 - A directory takes only `<digits>_<name>.sql` files, sorted by version. Other `.sql` files are ignored with a warning.
 - A file path takes any name. Version and name for `complete_scheme_new.sql` are both `complete_scheme_new`.
 - History goes to `supabase_migrations.schema_migrations (version, statements[], name)`, the Supabase CLI format.
+- Order check, as in the Supabase CLI: a pending file whose version is older than the newest applied version stops the
+  whole push before anything runs (HTTP 409). `--include-all` (API and MCP: `include_all`) applies it, with a warning.
+  Only digit versions take part; `complete_scheme_new.sql` has no place in the order.
+- Drift check: a version that is applied on the server but has no file in the push is listed as a warning and in
+  `remote_only` of the JSON result. The push goes on.
 - Each file runs in one transaction with its history row. The first failing file stops the push; earlier files stay.
 - Statements run as role `postgres` with `search_path = "$user", public, extensions`.
   If a statement fails with SQLSTATE 42501, it runs once more as `supabase_admin`. The result lists such statements.
@@ -236,7 +242,7 @@ https://kilerstack.github.io/how-to/mcp
 ## Admin routes
 
 ```
-POST /api/admin/projects/{ref}/db/push         {files:[{name,sql}], dry_run}
+POST /api/admin/projects/{ref}/db/push         {files:[{name,sql}], dry_run, include_all}
 GET  /api/admin/projects/{ref}/db/migrations
 POST /api/admin/projects/{ref}/db/import       {source_url, dry_run, clean}
 GET  /api/admin/backups[?ref=]                 GET|POST /api/admin/projects/{ref}/backups

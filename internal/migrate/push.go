@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -47,6 +48,9 @@ type PushResult struct {
 	AlreadyApplied int          `json:"already_applied"`
 	Failed         int          `json:"failed"`
 	Warnings       []string     `json:"warnings,omitempty"`
+	// RemoteOnly lists versions that are applied on the server but have no
+	// file in this push (drift: the local history is missing them).
+	RemoteOnly []string `json:"remote_only,omitempty"`
 }
 
 // PushOptions tunes Push.
@@ -54,6 +58,71 @@ type PushOptions struct {
 	// DryRun runs every pending file in one transaction, collects all
 	// statement errors (a savepoint guards each statement) and rolls back.
 	DryRun bool
+	// IncludeAll applies pending files whose version is older than the
+	// newest applied version. Without it Push refuses them, as the
+	// Supabase CLI does.
+	IncludeAll bool
+}
+
+// OutOfOrderError means pending files are older than the newest applied
+// version. Nothing was applied.
+type OutOfOrderError struct {
+	Files  []string // file names
+	Newest string   // newest applied version
+}
+
+func (e *OutOfOrderError) Error() string {
+	return fmt.Sprintf("found local migration files to be inserted before the last migration on the server (%s): %s. "+
+		"Rerun with --include-all (include_all) to apply them", e.Newest, strings.Join(e.Files, ", "))
+}
+
+var digitsRe = regexp.MustCompile(`^[0-9]+$`)
+
+// cmpVersion compares two digit-only versions by number.
+func cmpVersion(a, b string) int {
+	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+	if len(a) != len(b) {
+		return len(a) - len(b)
+	}
+	return strings.Compare(a, b)
+}
+
+// checkOrder returns the pending versions older than the newest applied
+// one, the newest applied version, and the applied versions that are not
+// in versions. Only digit versions take part in the order check; a file
+// named complete_scheme.sql has no place in the timeline.
+func checkOrder(applied map[string]bool, versions []string) (older []string, newest string, remoteOnly []string) {
+	local := map[string]bool{}
+	for _, v := range versions {
+		local[v] = true
+	}
+	for v := range applied {
+		if digitsRe.MatchString(v) && (newest == "" || cmpVersion(v, newest) > 0) {
+			newest = v
+		}
+		if !local[v] {
+			remoteOnly = append(remoteOnly, v)
+		}
+	}
+	sort.Slice(remoteOnly, func(i, j int) bool {
+		di, dj := digitsRe.MatchString(remoteOnly[i]), digitsRe.MatchString(remoteOnly[j])
+		if di && dj {
+			return cmpVersion(remoteOnly[i], remoteOnly[j]) < 0
+		}
+		if di != dj {
+			return di
+		}
+		return remoteOnly[i] < remoteOnly[j]
+	})
+	if newest == "" {
+		return nil, "", remoteOnly
+	}
+	for _, v := range versions {
+		if !applied[v] && digitsRe.MatchString(v) && cmpVersion(v, newest) < 0 {
+			older = append(older, v)
+		}
+	}
+	return older, newest, remoteOnly
 }
 
 // Push applies the files that schema_migrations does not list yet, in the
@@ -97,6 +166,27 @@ func Push(ctx context.Context, conn *pgx.Conn, dbName string, files []File, opt 
 	applied, err := appliedVersions(ctx, conn)
 	if err != nil {
 		return nil, err
+	}
+	versions := make([]string, len(items))
+	nameOf := map[string]string{}
+	for i, it := range items {
+		versions[i] = it.version
+		nameOf[it.version] = it.f.Name
+	}
+	older, newest, remoteOnly := checkOrder(applied, versions)
+	if len(older) > 0 && !opt.IncludeAll {
+		e := &OutOfOrderError{Newest: newest}
+		for _, v := range older {
+			e.Files = append(e.Files, nameOf[v])
+		}
+		return nil, e
+	}
+	res.RemoteOnly = remoteOnly
+	for _, v := range remoteOnly {
+		res.Warnings = append(res.Warnings, "version "+v+" is applied on the server but has no local file")
+	}
+	for _, v := range older {
+		res.Warnings = append(res.Warnings, nameOf[v]+": older than the newest applied version "+newest+", applied because of --include-all")
 	}
 
 	var dry pgx.Tx // one transaction for the whole dry run
