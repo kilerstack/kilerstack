@@ -45,6 +45,9 @@ func databaseTools() []*Tool {
 				if err := e.admin(ctx, "POST", "/projects/"+esc(ref)+"/sql/exec", body, &out); err != nil {
 					return nil, err
 				}
+				if !e.AllowSecrets {
+					maskSQLResult(out)
+				}
 				ok, _ := out["ok"].(bool)
 				return &Output{Value: out, IsError: !ok}, nil
 			},

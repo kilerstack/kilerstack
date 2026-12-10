@@ -53,7 +53,8 @@ type Options struct {
 	Version string
 	// ReadOnly hides and refuses every tool that can change something.
 	ReadOnly bool
-	// AllowSecrets lets get_project_keys return service_role_key and jwt_secret.
+	// AllowSecrets lets get_project_keys return service_role_key and jwt_secret,
+	// and run_sql return secret cells unmasked.
 	AllowSecrets bool
 	// MaxBytes caps the text of one result; zero means DefaultMaxBytes.
 	MaxBytes int
