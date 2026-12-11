@@ -59,6 +59,18 @@
     "size": 13012
   },
   {
+    "id": "invite-codes",
+    "name": "Invite codes",
+    "version": "1.0.0",
+    "summary": "Invite and referral codes with use limits, expiry, atomic redeem per user and a redemption chart.",
+    "permissions": [
+      "read:auth.users(email,id)",
+      "cron"
+    ],
+    "sha256": "5ad66e8ba6817d2b3da8a9c6848ff97e1582a19b1fbb078f33092460c1a16c15",
+    "size": 15378
+  },
+  {
     "id": "jobs",
     "name": "Jobs",
     "version": "1.0.0",
