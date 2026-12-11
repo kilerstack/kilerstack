@@ -36,6 +36,18 @@
     "size": 20246
   },
   {
+    "id": "notification-inbox",
+    "name": "Notification inbox",
+    "version": "1.0.0",
+    "summary": "An in-app inbox per user with read state; send to one user or a segment, optionally also as a push through fcm-push.",
+    "permissions": [
+      "read:auth.users(email,id)",
+      "cron"
+    ],
+    "sha256": "4ff363ed3c9505cba3c3470c865f4e61dac373005d5f2d2ca1b0c99ac1d448bf",
+    "size": 15596
+  },
+  {
     "id": "revenuecat-sync",
     "name": "RevenueCat sync",
     "version": "1.1.0",
