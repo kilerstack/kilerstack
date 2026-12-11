@@ -1,5 +1,18 @@
 [
   {
+    "id": "account-deletion",
+    "name": "Account deletion",
+    "version": "1.0.0",
+    "summary": "Store-required in-app account deletion with a grace period, optional approval and an anonymous audit log.",
+    "permissions": [
+      "read:auth.users(id)",
+      "write:auth.users",
+      "cron"
+    ],
+    "sha256": "ed2417fa80692b2e07f68e3d56af51a77789d22b26fc16161bb02b5bc65ff975",
+    "size": 7252
+  },
+  {
     "id": "app-config",
     "name": "App config",
     "version": "1.0.0",

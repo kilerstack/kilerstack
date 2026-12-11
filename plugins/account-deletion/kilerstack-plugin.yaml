@@ -1,0 +1,42 @@
+# In-app account deletion, as the App Store and Google Play require: the user
+# asks in the app, a grace period runs, then the plugin deletes the user.
+schema: 1
+id: account-deletion
+name: Account deletion
+version: 1.0.0
+summary: Store-required in-app account deletion with a grace period, optional approval and an anonymous audit log.
+
+permissions:
+  - read:auth.users(id)
+  - write:auth.users
+  - cron
+
+settings:
+  - { key: grace_days, label: Grace period (days), type: number, default: 7, min: 0, max: 90, help: "Days between the request and the deletion. The user can cancel in this time. 0: at once." }
+  - { key: mode, label: Mode, type: select, options: [auto, manual], default: auto, help: "auto: delete when the grace period ends. manual: also wait for an operator's approval." }
+  - { key: anonymize_audit, label: Anonymize after deletion, type: boolean, default: true, help: "Clear the user id and reason of a completed request. The audit row keeps only a SHA-256 of the user id." }
+
+functions:
+  - { slug: request, verify_jwt: true }
+  - { slug: cancel, verify_jwt: true }
+  - { slug: status, verify_jwt: true }
+  - { slug: admin, verify_jwt: true }
+
+cron:
+  - { name: process-due, schedule: "*/10 * * * *", sql: "call plugin_account_deletion.process_due()" }
+
+ui:
+  pages:
+    - id: overview
+      title: Overview
+      blocks:
+        - type: stats
+          items:
+            - { label: Open, sql: "select count(*) from plugin_account_deletion.requests where status in ('requested', 'approved')" }
+            - { label: Due in 24 h, sql: "select count(*) from plugin_account_deletion.requests where status in ('requested', 'approved') and due_at < now() + interval '1 day'" }
+            - { label: Completed (30 days), sql: "select count(*) from plugin_account_deletion.audit where completed_at > now() - interval '30 days'" }
+            - { label: Failed, sql: "select count(*) from plugin_account_deletion.requests where status = 'failed'" }
+        - { type: markdown, text: "Approve, reject or delete at once with the `account-deletion-admin` function (see the README). Failed requests wait for an operator." }
+        - { type: table, source: plugin_account_deletion.requests_recent, columns: [id, status, user_id, requested_at, due_at, approved_at, completed_at, error], page_size: 25 }
+
+health: test/health.sql
