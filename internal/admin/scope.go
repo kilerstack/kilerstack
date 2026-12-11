@@ -12,11 +12,13 @@ import (
 //
 //   - read_only: GET and HEAD only, minus the routes that hand out secrets
 //     (keys, env, function and plugin secrets, vault, auth env, backup files,
-//     tokens). Two POST routes are allowed: .../sql/exec, which then runs in
+//     tokens). These POST routes are allowed: .../sql/exec, which then runs in
 //     a read-only transaction as a non-superuser login (dbadmin,
 //     execReadOnly), and .../plugins/<id>/health, which runs the plugin's
-//     check read-only as the plugin login, and .../plugins/<id>/pages/<page>,
-//     which runs the SQL of a declarative page the same way. Plugin install
+//     check read-only as the plugin login, .../plugins/<id>/pages/<page>,
+//     which runs the SQL of a declarative page the same way, and
+//     .../plugins/<id>/ui/<page> without an action (viewing a server-driven
+//     page; the handler refuses an action for a read-only token). Plugin install
 //     (file or catalog), update, settings, secrets, disable, enable and
 //     uninstall are writes.
 //   - projects: only /api/admin/projects/<ref>/... of the listed refs, and the
@@ -39,7 +41,7 @@ var (
 	// GET routes whose answer is a secret, or a file that holds secrets.
 	secretGetRe = regexp.MustCompile(`^/api/admin/(?:tokens(?:/.*)?|backups/[^/]+/download|projects/[^/]+/(?:keys|auth-env|env/[^/]+|functions/secrets|db/vault|plugins/[^/]+/secrets))$`)
 	// POST routes a read-only token may call: they change nothing.
-	readOnlyPostRe = regexp.MustCompile(`^/api/admin/projects/[^/]+/(?:sql/exec|plugins/[^/]+/(?:health|pages/[^/]+))$`)
+	readOnlyPostRe = regexp.MustCompile(`^/api/admin/projects/[^/]+/(?:sql/exec|plugins/[^/]+/(?:health|pages/[^/]+|ui/[^/]+))$`)
 	// Routes open to every authenticated caller.
 	alwaysOpen = map[string]bool{"GET /api/admin/session": true, "POST /api/admin/logout": true, "GET /api/admin/info": true}
 )

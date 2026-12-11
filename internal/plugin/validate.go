@@ -18,7 +18,11 @@ var (
 	secretKeyRe  = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,39}$`)
 	cronNameRe   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 	pageIDRe     = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	linkHostRe   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
 )
+
+// maxAllowLinks caps ui.allow_links.
+const maxAllowLinks = 20
 
 const (
 	maxCronSQL  = 8 << 10
@@ -289,8 +293,30 @@ func (m *Manifest) validateExports(add addFunc) {
 }
 
 func (m *Manifest) validateUI(add addFunc) {
+	// A ui function answers the panel only; a page must name it.
+	for i, f := range m.Functions {
+		if !f.UI {
+			continue
+		}
+		named := m.UI != nil && slices.ContainsFunc(m.UI.Pages, func(p Page) bool { return p.Function == f.Slug })
+		if !named {
+			add(fmt.Sprintf("functions[%d].ui", i), "the ui function %s needs a page in ui.pages that names it (function: %s)", f.Slug, f.Slug)
+		}
+	}
 	if m.UI == nil {
 		return
+	}
+	if len(m.UI.AllowLinks) > maxAllowLinks {
+		add("ui.allow_links", "at most %d hosts", maxAllowLinks)
+	}
+	for i, h := range m.UI.AllowLinks {
+		key := fmt.Sprintf("ui.allow_links[%d]", i)
+		switch {
+		case !linkHostRe.MatchString(h) || len(h) > 253:
+			add(key, "%q must be a lower case host name such as docs.example.com (no scheme, port or path)", h)
+		case slices.Index(m.UI.AllowLinks, h) != i:
+			add(key, "%s is listed twice", h)
+		}
 	}
 	seen := map[string]bool{}
 	for i, p := range m.UI.Pages {
@@ -308,8 +334,12 @@ func (m *Manifest) validateUI(add addFunc) {
 		case p.Function == "" && len(p.Blocks) == 0:
 			add(key, "a page needs function or blocks")
 		case p.Function != "":
-			if !slices.ContainsFunc(m.Functions, func(f Function) bool { return f.Slug == p.Function }) {
+			i := slices.IndexFunc(m.Functions, func(f Function) bool { return f.Slug == p.Function })
+			switch {
+			case i < 0:
 				add(key+".function", "%q is not in functions", p.Function)
+			case !m.Functions[i].UI:
+				add(key+".function", "%q is not a ui function: mark it ui: true in functions", p.Function)
 			}
 		}
 		for j, b := range p.Blocks {

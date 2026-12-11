@@ -132,6 +132,19 @@ func (h *handler) ServeProject(w http.ResponseWriter, r *http.Request, p *projec
 		writeErr(w, http.StatusNotFound, "NOT_FOUND", "Requested function was not found")
 		return
 	}
+	// A UI function of a plugin answers only the plugin UI route (CallOwned), never a client.
+	if fn.Owner != "" {
+		env, err := h.s.functionEnv(ctx, p, fn)
+		if err != nil {
+			h.s.m.Log.Error("functions: env", "ref", p.Ref, "err", err)
+			writeErr(w, http.StatusInternalServerError, "INTERNAL", "Internal error")
+			return
+		}
+		if env.uiOnly {
+			writeErr(w, http.StatusNotFound, "NOT_FOUND", "Requested function was not found")
+			return
+		}
+	}
 	// Count the call for the Overview charts (metrics_counter.go).
 	began := time.Now()
 	rec := gateway.NewStatusRecorder(w)
@@ -159,41 +172,56 @@ func (h *handler) ServeProject(w http.ResponseWriter, r *http.Request, p *projec
 			return
 		}
 	}
-
-	env, err := h.s.functionEnv(ctx, p, fn)
-	if err != nil {
-		h.s.m.Log.Error("functions: env", "ref", p.Ref, "err", err)
-		writeErr(w, http.StatusInternalServerError, "INTERNAL", "Internal error")
+	up, gerr := h.s.upstreamFor(ctx, p, fn, tail)
+	if gerr != nil {
+		writeErr(w, gerr.status, gerr.code, gerr.msg)
 		return
+	}
+	h.rp.ServeHTTP(w, r.WithContext(context.WithValue(ctx, ctxKey{}, up)))
+}
+
+// gwError is a refusal of the gateway: status, code and message.
+type gwError struct {
+	status int
+	code   string
+	msg    string
+}
+
+func (e *gwError) Error() string { return e.msg }
+
+// upstreamFor builds what the runtime needs for one call of fn: the env, the
+// network list and the version token. tail is the path after the slug.
+func (s *Service) upstreamFor(ctx context.Context, p *project.Project, fn *Function, tail string) (*upstream, *gwError) {
+	env, err := s.functionEnv(ctx, p, fn)
+	if err != nil {
+		s.m.Log.Error("functions: env", "ref", p.Ref, "err", err)
+		return nil, &gwError{http.StatusInternalServerError, "INTERNAL", "Internal error"}
 	}
 	// Only the builtin runtime can hold a function to its network list. The
 	// container runtime does not run a function that has one (fail closed).
-	if fn.NetAllow != nil && !h.s.builtin {
-		writeErr(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE",
-			"This function has a network list, which needs KILERSTACK_FUNCTIONS=builtin")
-		return
+	if fn.NetAllow != nil && !s.builtin {
+		return nil, &gwError{http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE",
+			"This function has a network list, which needs KILERSTACK_FUNCTIONS=builtin"}
 	}
 	var netHdr string
-	if h.s.builtin {
+	if s.builtin {
 		allow := fn.NetAllow
 		if len(env.net) > 0 { // an owned function also reaches what its owner adds (the database)
 			allow = append(append([]string{}, fn.NetAllow...), env.net...)
 		}
-		netHdr = netHeader(allow, h.s.internalProjectURL(ctx, p.Ref), fn.Isolated)
+		netHdr = netHeader(allow, s.internalProjectURL(ctx, p.Ref), fn.Isolated)
 	}
-	if err := h.s.EnsureRuntime(ctx); err != nil {
-		h.s.m.Log.Error("functions: runtime", "err", err)
-		writeErr(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Function runtime is unavailable")
-		return
+	if err := s.EnsureRuntime(ctx); err != nil {
+		s.m.Log.Error("functions: runtime", "err", err)
+		return nil, &gwError{http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Function runtime is unavailable"}
 	}
-
-	up := &upstream{port: int(h.s.port.Load()), token: versionToken(fn, env, netHdr), env: env.header, net: netHdr, fn: p.Ref + "/" + slug}
-	esc = "/" + p.Ref + "/" + slug + tail
+	up := &upstream{port: int(s.port.Load()), token: versionToken(fn, env, netHdr), env: env.header, net: netHdr, fn: p.Ref + "/" + fn.Slug}
+	esc := "/" + p.Ref + "/" + fn.Slug + tail
 	up.path = unescape(esc)
 	if esc != up.path {
 		up.rawPath = esc
 	}
-	h.rp.ServeHTTP(w, r.WithContext(context.WithValue(ctx, ctxKey{}, up)))
+	return up, nil
 }
 
 // checkJWT validates "Bearer <jwt>" against the project secret: HS256

@@ -38,6 +38,9 @@ type OwnerEnv struct {
 	// SecretPrefix: only secrets whose name starts with it (and whose list
 	// names the function) reach the function.
 	SecretPrefix string
+	// UIOnly lists functions (by name) that only the owner calls (CallOwned):
+	// the gateway answers 404 for them.
+	UIOnly []string
 }
 
 // OwnerEnvFunc returns the OwnerEnv of an owner in a project.
@@ -242,6 +245,7 @@ func (s *Service) ownedEnv(ctx context.Context, p *project.Project, f *Function)
 		return envState{}, err
 	}
 	st.net = oe.Net
+	st.uiOnly = contains(oe.UIOnly, f.Slug)
 	s.cacheMu.Lock()
 	if len(e.built) < 4096 {
 		e.built[key] = st
