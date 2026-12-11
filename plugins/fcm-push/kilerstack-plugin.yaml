@@ -3,10 +3,11 @@
 schema: 1
 id: fcm-push
 name: Firebase push
-version: 1.0.0
+version: 1.1.0
 summary: Register device tokens and send push notifications through Firebase Cloud Messaging (HTTP v1).
 
 permissions:
+  - read:auth.users(id,email)
   - net:fcm.googleapis.com
   - net:oauth2.googleapis.com
   - cron
@@ -23,6 +24,7 @@ secrets:
 functions:
   - { slug: register, verify_jwt: true }
   - { slug: send, verify_jwt: true }
+  - { slug: ui, verify_jwt: false, ui: true }
 
 cron:
   - { name: prune, schedule: "30 4 * * *", sql: "select plugin_fcm_push.prune()" }
@@ -44,5 +46,7 @@ ui:
             - { label: Sent (24 h), sql: "select count(*) from plugin_fcm_push.log where status = 'sent' and sent_at > now() - interval '1 day'" }
             - { label: Failed (24 h), sql: "select count(*) from plugin_fcm_push.log where status <> 'sent' and sent_at > now() - interval '1 day'" }
         - { type: table, source: plugin_fcm_push.recent_log, columns: [sent_at, status, user_id, topic, title, error], page_size: 20 }
+    - { id: send, title: Send test, function: ui }
+    - { id: devices, title: Devices, function: ui }
 
 health: test/health.sql

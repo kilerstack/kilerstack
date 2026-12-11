@@ -112,10 +112,13 @@ func TestSDKCopiesMatch(t *testing.T) {
 			}
 		}
 	}
-	// revenuecat-sync shares its refresh code the same way.
-	a, _ := os.ReadFile("../../plugins/revenuecat-sync/functions/refresh/sync.ts")
-	b, _ := os.ReadFile("../../plugins/revenuecat-sync/functions/ui/sync.ts")
-	if len(a) == 0 || string(a) != string(b) {
-		t.Error("plugins/revenuecat-sync/functions/{refresh,ui}/sync.ts differ: copy refresh/sync.ts to ui/")
+	// revenuecat-sync and fcm-push share code with their ui function the same way.
+	for _, pair := range [][2]string{{"revenuecat-sync/functions/refresh/sync.ts", "revenuecat-sync/functions/ui/sync.ts"},
+		{"fcm-push/functions/send/push.ts", "fcm-push/functions/ui/push.ts"}} {
+		a, _ := os.ReadFile("../../plugins/" + pair[0])
+		b, _ := os.ReadFile("../../plugins/" + pair[1])
+		if len(a) == 0 || string(a) != string(b) {
+			t.Errorf("plugins/%s and plugins/%s differ: copy the first to the second", pair[0], pair[1])
+		}
 	}
 }
