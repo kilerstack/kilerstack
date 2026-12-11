@@ -12,9 +12,12 @@
 //   x-gb-version   token that changes on every deploy or secret change; a new token forces a new user worker
 //   x-gb-env       base64 of a JSON object: SUPABASE_* variables and the project secrets
 //   x-gb-fn        "<ref>/<slug>": the function the gateway checked verify_jwt for
-//   x-gb-sig       hex HMAC-SHA256 of x-gb-fn, x-gb-version and x-gb-env under
-//                  GB_FN_SIGNING_KEY (see internal/functions/runner/sign.go).
-//                  A function can reach this port, so unsigned requests are refused.
+//   x-gb-net       network list of the function (builtin runtime only). This
+//                  runtime cannot enforce it, so a request that has one is refused.
+//   x-gb-sig       hex HMAC-SHA256 of x-gb-fn, x-gb-version, x-gb-env and, when
+//                  present, x-gb-net under GB_FN_SIGNING_KEY (see
+//                  internal/functions/runner/sign.go). A function can reach
+//                  this port, so unsigned requests are refused.
 //
 // Limits come from the container env: GB_FN_MEMORY_MB, GB_FN_TIMEOUT_MS,
 // GB_FN_CPU_SOFT_MS, GB_FN_CPU_HARD_MS.
@@ -41,7 +44,9 @@ const hmacKey = SIGNING_KEY
 async function signedByGateway(req: Request): Promise<boolean> {
   const sig = req.headers.get('x-gb-sig') ?? ''
   if (!hmacKey || sig.length !== 64) return false
-  const msg = `${req.headers.get('x-gb-fn') ?? ''}\n${req.headers.get('x-gb-version') ?? ''}\n${req.headers.get('x-gb-env') ?? ''}`
+  let msg = `${req.headers.get('x-gb-fn') ?? ''}\n${req.headers.get('x-gb-version') ?? ''}\n${req.headers.get('x-gb-env') ?? ''}`
+  const net = req.headers.get('x-gb-net') ?? ''
+  if (net !== '') msg += `\n${net}`
   const mac = new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey, new TextEncoder().encode(msg)))
   const want = Array.from(mac, (b) => b.toString(16).padStart(2, '0')).join('')
   let diff = 0
@@ -115,6 +120,10 @@ Deno.serve(async (req: Request) => {
   }
   if (!(await signedByGateway(req))) {
     return json(403, { code: 'FORBIDDEN', message: 'request was not signed by the kilerstack gateway' })
+  }
+  // A network list needs the builtin runtime; never run such a function unrestricted.
+  if ((req.headers.get('x-gb-net') ?? '') !== '') {
+    return json(503, { code: 'SERVICE_UNAVAILABLE', message: 'This function has a network list, which needs KILERSTACK_FUNCTIONS=builtin' })
   }
   const servicePath = `${FUNCTIONS_DIR}/${ref}/${slug}`
   // A deploy replaces the directory; allow a moment for the swap to finish.

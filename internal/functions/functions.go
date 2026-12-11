@@ -7,10 +7,12 @@
 //	             ->  edge-runtime /<ref>/<slug>     ->  user worker
 //
 // Files live in $KILERSTACK_DATA_DIR/functions/<ref>/ in the supabase/functions
-// layout (<slug>/index.ts, _shared/, deno.json, import_map.json). The
-// project's SUPABASE_* variables and secrets travel with every request in the
-// internal header X-Gb-Env (base64 JSON); the main worker injects them into
-// the user worker and removes the header. No secret is written to disk.
+// layout (<slug>/index.ts, _shared/, deno.json, import_map.json). The env of
+// the function (SUPABASE_* variables and the secrets it may see) travels with
+// every request in the internal header X-Gb-Env (base64 JSON); the main worker
+// injects it into the user worker and removes the header. No secret is
+// written to disk. An isolated function gets only the public SUPABASE_* values
+// and its own secrets; the builtin runtime can also limit its network (X-Gb-Net).
 //
 // The admin API deploys a tar.gz, lists, deletes functions and sets secrets.
 // See README.md in this directory.
@@ -25,6 +27,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -36,14 +39,19 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kilerstack/kilerstack/internal/dbschema"
+	"github.com/kilerstack/kilerstack/internal/functions/runner"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
 
 //go:embed sql/0300_functions_meta.sql
 var metaSQL string
 
+//go:embed sql/0370_functions_settings.sql
+var settingsSQL string
+
 func init() {
 	dbschema.Register(dbschema.Migration{ID: "0300_functions_meta", Target: dbschema.Meta, SQL: metaSQL})
+	dbschema.Register(dbschema.Migration{ID: "0370_functions_settings", Target: dbschema.Meta, SQL: settingsSQL})
 	project.OnProjectStart(func(ctx context.Context, m *project.Manager, p *project.Project) error {
 		return shared(m).onStart(ctx, p)
 	})
@@ -59,6 +67,30 @@ type Function struct {
 	VerifyJWT  bool      `json:"verify_jwt"`
 	Version    int       `json:"version"`
 	DeployedAt time.Time `json:"deployed_at"`
+	// Isolated: the env holds SUPABASE_URL, SUPABASE_ANON_KEY and the secrets
+	// that name this function, nothing else (function_settings).
+	Isolated bool `json:"isolated"`
+	// NetAllow lists the hosts the function may connect to (builtin runtime).
+	// nil: any host; empty: no network.
+	NetAllow []string `json:"net_allow"`
+}
+
+// fnCols reads a Function from functions f left join function_settings fs.
+const fnCols = `f.slug, f.verify_jwt, f.version, f.deployed_at, coalesce(fs.isolated, false), fs.net_allow, fs.net_allow is null`
+
+const fnFrom = `functions f left join function_settings fs on fs.ref = f.ref and fs.slug = f.slug`
+
+func (f *Function) scan(row pgx.Row) error {
+	var noList bool
+	if err := row.Scan(&f.Slug, &f.VerifyJWT, &f.Version, &f.DeployedAt, &f.Isolated, &f.NetAllow, &noList); err != nil {
+		return err
+	}
+	if noList {
+		f.NetAllow = nil
+	} else if f.NetAllow == nil {
+		f.NetAllow = []string{}
+	}
+	return nil
 }
 
 // token changes on every deploy. The main worker opens a fresh user worker
@@ -85,7 +117,7 @@ type Service struct {
 	deploy  sync.Mutex   // one deploy at a time
 	cacheMu sync.Mutex
 	fns     map[string]fnEntry
-	envs    map[string]envEntry
+	envs    map[string]*envEntry
 	gen     map[string]uint64 // per ref: bumped by dropCache, so a slow projectEnv cannot cache stale data
 	metrics *fnMetrics        // invocation counters (metrics_counter.go)
 
@@ -102,15 +134,31 @@ type fnEntry struct {
 	expires time.Time
 }
 
-// envState is the env of a project's functions, ready to send.
+// envState is the env of one function, ready to send.
 type envState struct {
 	hash   string // changes when any variable changes
 	header string // base64 of the JSON object, the X-Gb-Env value
 }
 
+// envEntry is what a project's functions share: the SUPABASE_* values and the
+// secrets. The env of each function is built from it once and kept in built.
 type envEntry struct {
-	envState
+	base    baseEnv
+	secrets []secret
+	built   map[string]envState // by function slug and isolation; guarded by cacheMu
 	expires time.Time
+}
+
+// baseEnv holds the SUPABASE_* values of a project.
+type baseEnv struct {
+	url, anonKey, serviceKey, dbURL string
+}
+
+// secret is one function secret. functions nil: every function that is not
+// isolated sees it; a list: only the functions it names.
+type secret struct {
+	name, value string
+	functions   []string
 }
 
 var (
@@ -127,7 +175,7 @@ func shared(m *project.Manager) *Service {
 			limits:  loadLimits(),
 			builtin: builtinMode(m),
 			fns:     map[string]fnEntry{},
-			envs:    map[string]envEntry{},
+			envs:    map[string]*envEntry{},
 			gen:     map[string]uint64{},
 			metrics: newMetrics(),
 			sigKey:  []byte(deriveSecret(m.Cfg.DBPassword, "kilerstack/functions-gateway-signing/v1")),
@@ -155,9 +203,7 @@ func (s *Service) lookup(ctx context.Context, ref, slug string) (*Function, erro
 		return e.f, nil
 	}
 	f := &Function{Ref: ref}
-	err := s.m.Meta.QueryRow(ctx,
-		`select slug, verify_jwt, version, deployed_at from functions where ref=$1 and slug=$2`, ref, slug).
-		Scan(&f.Slug, &f.VerifyJWT, &f.Version, &f.DeployedAt)
+	err := f.scan(s.m.Meta.QueryRow(ctx, `select `+fnCols+` from `+fnFrom+` where f.ref=$1 and f.slug=$2`, ref, slug))
 	if errors.Is(err, pgx.ErrNoRows) {
 		f, err = nil, nil
 	}
@@ -176,8 +222,7 @@ func (s *Service) lookup(ctx context.Context, ref, slug string) (*Function, erro
 }
 
 func (s *Service) list(ctx context.Context, ref string) ([]Function, error) {
-	rows, err := s.m.Meta.Query(ctx,
-		`select slug, verify_jwt, version, deployed_at from functions where ref=$1 order by slug`, ref)
+	rows, err := s.m.Meta.Query(ctx, `select `+fnCols+` from `+fnFrom+` where f.ref=$1 order by f.slug`, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +230,7 @@ func (s *Service) list(ctx context.Context, ref string) ([]Function, error) {
 	out := []Function{}
 	for rows.Next() {
 		f := Function{Ref: ref}
-		if err := rows.Scan(&f.Slug, &f.VerifyJWT, &f.Version, &f.DeployedAt); err != nil {
+		if err := f.scan(rows); err != nil {
 			return nil, err
 		}
 		out = append(out, f)
@@ -205,18 +250,50 @@ func (s *Service) dropCache(ref string) {
 	s.gen[ref]++
 }
 
-// ---- project env file ----
+// ---- function env ----
 
-// projectEnv builds the env of a project's functions: SUPABASE_* variables and
-// the secrets (project_env, scope functions). It reads the meta DB at most once
-// per cacheTTL. A user worker keeps the env it was created with, so the hash
-// goes into the version token and a change opens a new worker.
-func (s *Service) projectEnv(ctx context.Context, p *project.Project) (envState, error) {
+// functionEnv returns the env of one function. The project part (SUPABASE_*
+// values and secrets) is read from the meta DB at most once per cacheTTL; the
+// env of each function is built from it once. A worker keeps the env it was
+// created with, so the hash goes into the version token and a change opens a
+// new worker.
+func (s *Service) functionEnv(ctx context.Context, p *project.Project, f *Function) (envState, error) {
+	if !f.Isolated {
+		// The DB login of this project only, never the cluster-wide postgres role (dbrole.go).
+		if err := s.ensureDBRole(ctx, p); err != nil {
+			return envState{}, fmt.Errorf("functions DB login: %w", err)
+		}
+	}
+	e, err := s.projectEnv(ctx, p)
+	if err != nil {
+		return envState{}, err
+	}
+	key := f.Slug + "\x00" + strconv.FormatBool(f.Isolated)
+	s.cacheMu.Lock()
+	st, ok := e.built[key]
+	s.cacheMu.Unlock()
+	if ok {
+		return st, nil
+	}
+	st, err = encodeEnv(buildEnv(e.base, e.secrets, f.Slug, f.Isolated))
+	if err != nil {
+		return envState{}, err
+	}
+	s.cacheMu.Lock()
+	if len(e.built) < 4096 {
+		e.built[key] = st
+	}
+	s.cacheMu.Unlock()
+	return st, nil
+}
+
+// projectEnv returns the cached project part of the env.
+func (s *Service) projectEnv(ctx context.Context, p *project.Project) (*envEntry, error) {
 	s.cacheMu.Lock()
 	e, ok := s.envs[p.Ref]
 	s.cacheMu.Unlock()
 	if ok && time.Now().Before(e.expires) {
-		return e.envState, nil
+		return e, nil
 	}
 	s.envMu.Lock()
 	defer s.envMu.Unlock()
@@ -225,38 +302,119 @@ func (s *Service) projectEnv(ctx context.Context, p *project.Project) (envState,
 	gen := s.gen[p.Ref]
 	s.cacheMu.Unlock()
 	if ok && time.Now().Before(e.expires) {
-		return e.envState, nil // another request refreshed it while we waited
+		return e, nil // another request refreshed it while we waited
 	}
-	secrets, err := s.m.ProjectEnv(ctx, p.Ref, project.ScopeFunctions)
+	secrets, err := s.loadSecrets(ctx, p.Ref)
 	if err != nil {
-		return envState{}, err
+		return nil, err
 	}
+	e = &envEntry{
+		base: baseEnv{
+			url:        s.internalProjectURL(ctx, p.Ref),
+			anonKey:    p.AnonKey,
+			serviceKey: p.ServiceKey,
+			dbURL:      s.dbURL(p),
+		},
+		secrets: secrets,
+		built:   map[string]envState{},
+		expires: time.Now().Add(cacheTTL),
+	}
+	s.cacheMu.Lock()
+	if s.gen[p.Ref] == gen { // no secret or deploy change since we read the DB
+		s.envs[p.Ref] = e
+	}
+	s.cacheMu.Unlock()
+	return e, nil
+}
+
+// loadSecrets reads the function secrets of a project with their target functions.
+func (s *Service) loadSecrets(ctx context.Context, ref string) ([]secret, error) {
+	rows, err := s.m.Meta.Query(ctx,
+		`select key, value, functions from project_env where ref=$1 and scope=$2 order by key`, ref, project.ScopeFunctions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []secret
+	for rows.Next() {
+		var sc secret
+		if err := rows.Scan(&sc.name, &sc.value, &sc.functions); err != nil {
+			return nil, err
+		}
+		out = append(out, sc)
+	}
+	return out, rows.Err()
+}
+
+// secretVisible reports whether a function sees a secret. A secret with a list
+// is seen only by the functions it names (isolated or not), so a list never
+// leaks to the other functions. A secret without a list is seen by every
+// function that is not isolated (the behaviour before function lists).
+func secretVisible(sc secret, slug string, isolated bool) bool {
+	if sc.functions != nil {
+		return contains(sc.functions, slug)
+	}
+	return !isolated
+}
+
+// buildEnv is the env of one function. An isolated function gets the public
+// SUPABASE_* values and its own secrets only.
+func buildEnv(b baseEnv, secrets []secret, slug string, isolated bool) map[string]string {
 	env := map[string]string{}
-	for k, v := range secrets {
-		if !reservedSecret(k) {
-			env[k] = v
+	for _, sc := range secrets {
+		if !reservedSecret(sc.name) && secretVisible(sc, slug, isolated) {
+			env[sc.name] = sc.value
 		}
 	}
-	// The DB login of this project only, never the cluster-wide postgres role (dbrole.go).
-	if err := s.ensureDBRole(ctx, p); err != nil {
-		return envState{}, fmt.Errorf("functions DB login: %w", err)
+	env["SUPABASE_URL"] = b.url
+	env["SUPABASE_ANON_KEY"] = b.anonKey
+	if !isolated {
+		env["SUPABASE_SERVICE_ROLE_KEY"] = b.serviceKey
+		env["SUPABASE_DB_URL"] = b.dbURL
 	}
-	env["SUPABASE_URL"] = s.internalProjectURL(ctx, p.Ref)
-	env["SUPABASE_ANON_KEY"] = p.AnonKey
-	env["SUPABASE_SERVICE_ROLE_KEY"] = p.ServiceKey
-	env["SUPABASE_DB_URL"] = s.dbURL(p)
+	return env
+}
+
+// encodeEnv makes the X-Gb-Env value and its hash.
+func encodeEnv(env map[string]string) (envState, error) {
 	body, err := json.Marshal(env) // map keys are sorted: stable bytes
 	if err != nil {
 		return envState{}, err
 	}
 	sum := sha256.Sum256(body)
-	st := envState{hash: hex.EncodeToString(sum[:]), header: base64.StdEncoding.EncodeToString(body)}
-	s.cacheMu.Lock()
-	if s.gen[p.Ref] == gen { // no secret or deploy change since we read the DB
-		s.envs[p.Ref] = envEntry{envState: st, expires: time.Now().Add(cacheTTL)}
+	return envState{hash: hex.EncodeToString(sum[:]), header: base64.StdEncoding.EncodeToString(body)}, nil
+}
+
+// netHeader is the X-Gb-Net value of a function in builtin mode ("" for any
+// host). An isolated function always has a list (none set: no network), and
+// its list gets the host of SUPABASE_URL, so supabase-js inside it works.
+func netHeader(allow []string, selfURL string, isolated bool) string {
+	if isolated && allow == nil {
+		allow = []string{}
 	}
-	s.cacheMu.Unlock()
-	return st, nil
+	if allow == nil {
+		return ""
+	}
+	hosts := append(make([]string, 0, len(allow)+1), allow...)
+	if isolated {
+		if u, err := url.Parse(selfURL); err == nil && u.Host != "" {
+			if h, err := runner.NormalizeHost(u.Host); err == nil && !contains(hosts, h) {
+				hosts = append(hosts, h)
+			}
+		}
+	}
+	return runner.EncodeNet(hosts)
+}
+
+// versionToken names what a worker was started with: the deploy, the env and
+// the network list. A new token replaces the worker.
+func versionToken(f *Function, env envState, net string) string {
+	t := f.token() + "." + env.hash[:8]
+	if net != "" {
+		sum := sha256.Sum256([]byte(net))
+		t += "." + hex.EncodeToString(sum[:4])
+	}
+	return t
 }
 
 // reservedSecret reports names a user cannot set: SUPABASE_* is owned by kilerstack.

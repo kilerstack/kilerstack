@@ -63,23 +63,33 @@ after(async () => {
 })
 
 test('a backup is copied to the bucket and marked off-site', async () => {
+  // Function files make the backup hold a third part, the functions archive.
+  const fnFile = path.join(DATA_DIR, 'functions', proj.ref, 'hello', 'index.ts')
+  fs.mkdirSync(path.dirname(fnFile), { recursive: true })
+  fs.writeFileSync(fnFile, 'Deno.serve(() => new Response("hi"))')
   const r = await srv.admin.request('POST', `/projects/${proj.ref}/backups`, {})
   assert.ok([200, 201].includes(r.status), r.text)
   assert.equal(r.json.remote, true, 'the backup must be marked as copied')
+  assert.ok(r.json.functions_size > 0, 'a functions archive')
   const list = await srv.admin.request('GET', `/backups?ref=${proj.ref}`)
   assert.equal(list.json.backups[0].remote, true)
-  assert.ok(inBucket(`e2e/${INSTANCE}/${proj.ref}`) >= 1, 'an object must exist in the bucket')
+  assert.ok(inBucket(`e2e/${INSTANCE}/${proj.ref}`) >= 2, 'the dump and the functions archive must be in the bucket')
+  assert.equal(inBucket(`e2e/${INSTANCE}/${proj.ref}/${path.basename(r.json.functions_path)}.enc`), 1, 'the functions archive is encrypted')
 })
 
 test('local files lost: download and restore fetch them from the bucket', async () => {
   const list = await srv.admin.request('GET', `/backups?ref=${proj.ref}`)
   const b = list.json.backups[0]
   fs.rmSync(path.join(DATA_DIR, b.path))
+  fs.rmSync(path.join(DATA_DIR, b.functions_path))
   assert.ok(!fs.existsSync(path.join(DATA_DIR, b.path)))
   const rr = await srv.admin.request('POST', `/backups/${b.id}/restore`, { name: `e2e-offsite-restored-${Date.now()}` })
   assert.ok([200, 201, 202].includes(rr.status), rr.text)
   assert.ok(fs.existsSync(path.join(DATA_DIR, b.path)), 'the dump must be fetched back from the bucket')
-  await deleteProject(srv, rr.json.ref || rr.json.project?.ref)
+  assert.ok(fs.existsSync(path.join(DATA_DIR, b.functions_path)), 'the functions archive must be fetched back and decrypted')
+  const ref = rr.json.ref || rr.json.project?.ref
+  assert.equal(fs.readFileSync(path.join(DATA_DIR, 'functions', ref, 'hello', 'index.ts'), 'utf8'), 'Deno.serve(() => new Response("hi"))')
+  await deleteProject(srv, ref)
 })
 
 test('deleting a backup removes the object from the bucket', async () => {

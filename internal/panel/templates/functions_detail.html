@@ -2,7 +2,7 @@
 {{define "main"}}<link rel="stylesheet" href="/static/storage.css?v={{.Ver}}"><link rel="stylesheet" href="/static/functions.css?v={{.Ver}}">{{with .Data}}
 {{template "banner" $.Banner}}
 {{if .Fn}}{{$ref := .Ref}}
-<div class="fn-top"><nav class="fn-crumb" aria-label="Breadcrumb"><a href="/projects/{{$ref}}/functions">Edge Functions</a><span aria-hidden="true">/</span><b>{{.Fn.Slug}}</b></nav>
+<div class="fn-top"><nav class="fn-crumb" aria-label="Breadcrumb"><a href="/projects/{{$ref}}/functions">Edge Functions</a><span aria-hidden="true">/</span><b>{{.Fn.Slug}}</b>{{if .Fn.Isolated}} <span class="badge">isolated</span>{{end}}</nav>
 <div class="actions">
 <details class="menu"><summary class="btn btn-plain" aria-label="Download source">{{icon "download"}}Download {{icon "chevron-down"}}</summary><div class="pop">
 <a href="{{.Base}}/_download?format=tar.gz" hx-boost="false" download>{{icon "file"}}Download as .tar.gz</a><a href="{{.Base}}/_download?format=zip" hx-boost="false" download>{{icon "file"}}Download as .zip</a></div></details>
@@ -87,6 +87,9 @@
 {{/* ---- Settings ---- */}}
 {{define "fn-settings"}}{{$s := .S}}{{$f := .F}}
 {{template "fn-config-card" $s}}
+{{with $f}}<section class="scard fn-wide" id="fn-isolation"><div class="scard-body"><div class="scard-head"><h3>Isolation and network</h3><p>Set with <code>kilerstack functions config</code> or the admin API.</p></div>
+<dl class="fn-iso"><dt>Environment</dt><dd>{{if .Isolated}}<span class="badge">isolated</span> SUPABASE_URL, SUPABASE_ANON_KEY and the secrets that name this function. No service key, no SUPABASE_DB_URL.{{else}}All project secrets without a function list, the service key and SUPABASE_DB_URL.{{end}}</dd>
+<dt>Network</dt><dd>{{if .AnyHost}}Any host{{else if not .NetAllow}}No network{{else}}{{range $i, $h := .NetAllow}}{{if $i}}, {{end}}<code>{{$h}}</code>{{end}}{{end}}</dd></dl></div></section>{{end}}
 <section class="scard fn-wide" id="fn-invoke-card"><div class="scard-body"><div class="scard-head"><h3>Invoke function</h3><p>Call this function from your app or a shell.</p></div>{{template "fn-invoke" $s}}</div></section>
 <section class="scard fn-wide"><div class="scard-body"><div class="scard-head"><h3>Develop locally</h3><p>Commands for your machine.</p></div>
 {{range $i, $cmd := $s.Local}}<div class="copyrow"><div class="val" id="loc-{{$i}}">{{$cmd}}</div>{{template "copy-text" $cmd}}</div>{{end}}</div></section>

@@ -30,7 +30,7 @@
 {{define "frag-fn-table"}}{{template "fn-table" .}}{{end}}
 {{define "fn-table"}}{{with .Data}}<div id="fn-table">
 {{if .Fns}}<div class="tbl-wrap visible"><table class="fn-tbl"><thead><tr><th scope="col">Name</th><th scope="col">URL</th><th scope="col">verify_jwt</th><th scope="col" class="num">Version</th><th scope="col">Updated</th></tr></thead><tbody>
-{{range .Fns}}<tr><td><a href="/projects/{{$.Data.Ref}}/functions/{{path .Slug}}">{{.Slug}}</a></td>
+{{range .Fns}}<tr><td><a href="/projects/{{$.Data.Ref}}/functions/{{path .Slug}}">{{.Slug}}</a>{{if .Isolated}} <span class="badge" title="Gets only SUPABASE_URL, the anon key and the secrets that name it">isolated</span>{{end}}</td>
 <td><div class="fn-url"><span class="mono" title="{{.URL}}">{{.URL}}</span>{{template "copy-text" .URL}}</div></td>
 <td>{{template "fn-jwt-switch" (dict "Ref" $.Data.Ref "Slug" .Slug "On" .VerifyJWT "Err" "")}}</td>
 <td class="num">{{.Version}}</td><td title="{{.UpdatedFull}}">{{.Updated}}</td></tr>{{end}}

@@ -75,10 +75,7 @@ func (s *Service) upload(ctx context.Context, b *Backup) error {
 	}
 	key := encryptionKey()
 	enc := key != ""
-	for _, rel := range []string{b.Path, b.StoragePath} {
-		if rel == "" {
-			continue
-		}
+	for _, rel := range b.files() {
 		p, err := s.abs(rel)
 		if err != nil {
 			return err
@@ -147,10 +144,7 @@ func (s *Service) removeRemote(ctx context.Context, b *Backup) error {
 	if err != nil || c == nil || !b.Remote {
 		return err
 	}
-	for _, rel := range []string{b.Path, b.StoragePath} {
-		if rel == "" {
-			continue
-		}
+	for _, rel := range b.files() {
 		if err := c.Delete(ctx, s.objectKey(c, b, rel, b.RemoteEnc)); err != nil {
 			return err
 		}
@@ -165,10 +159,7 @@ func (s *Service) ensureLocal(ctx context.Context, b *Backup) error {
 	if err != nil {
 		return err
 	}
-	for _, rel := range []string{b.Path, b.StoragePath} {
-		if rel == "" {
-			continue
-		}
+	for _, rel := range b.files() {
 		p, err := s.abs(rel)
 		if err != nil {
 			return err

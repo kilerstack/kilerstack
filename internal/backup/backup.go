@@ -2,10 +2,15 @@
 //
 // A backup is a pg_dump -Fc file of the whole project database (taken inside
 // the Postgres container, streamed to the data dir) plus a tar.gz of the
-// project's storage directory when it exists:
+// project's storage directory and one of its Edge Functions, when they exist:
 //
 //	<data dir>/backups/<ref>/<UTC timestamp>.dump
 //	<data dir>/backups/<ref>/<UTC timestamp>.storage.tar.gz
+//	<data dir>/backups/<ref>/<UTC timestamp>.functions.tar.gz
+//
+// The functions archive holds the files of functions/<ref>/ and a snapshot of
+// the function rows and settings (functions.SnapshotFile). Secret values are
+// never in a backup.
 //
 // The rows live in the meta DB table "backups". A project that is deleted
 // keeps its backups, so it can still be restored into a new project.
@@ -24,6 +29,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/kilerstack/kilerstack/internal/app"
 	"github.com/kilerstack/kilerstack/internal/dbschema"
 	"github.com/kilerstack/kilerstack/internal/names"
@@ -39,10 +46,14 @@ var backupsRemoteSQL string
 //go:embed sql/0520_backups_remote_encrypted.sql
 var backupsRemoteEncSQL string
 
+//go:embed sql/0530_backups_functions.sql
+var backupsFunctionsSQL string
+
 func init() {
 	dbschema.Register(dbschema.Migration{ID: "0500_backups", Target: dbschema.Meta, SQL: backupsSQL})
 	dbschema.Register(dbschema.Migration{ID: "0510_backups_remote", Target: dbschema.Meta, SQL: backupsRemoteSQL})
 	dbschema.Register(dbschema.Migration{ID: "0520_backups_remote_encrypted", Target: dbschema.Meta, SQL: backupsRemoteEncSQL})
+	dbschema.Register(dbschema.Migration{ID: "0530_backups_functions", Target: dbschema.Meta, SQL: backupsFunctionsSQL})
 }
 
 // Backup kinds.
@@ -57,20 +68,40 @@ var ErrNotFound = errors.New("backup not found")
 
 // Backup is one row of the backups table.
 type Backup struct {
-	ID          int64     `json:"id"`
-	Ref         string    `json:"ref"`
-	ProjectName string    `json:"project_name"`
-	Path        string    `json:"path"` // relative to the data dir
-	Size        int64     `json:"size"`
-	StoragePath string    `json:"storage_path,omitempty"`
-	StorageSize int64     `json:"storage_size"`
-	Kind        string    `json:"kind"`
-	CreatedAt   time.Time `json:"created_at"`
-	Remote      bool      `json:"remote"`           // a copy is in the off-server bucket
-	RemoteEnc   bool      `json:"remote_encrypted"` // that copy is encrypted (objects end in .enc)
+	ID          int64  `json:"id"`
+	Ref         string `json:"ref"`
+	ProjectName string `json:"project_name"`
+	Path        string `json:"path"` // relative to the data dir
+	Size        int64  `json:"size"`
+	StoragePath string `json:"storage_path,omitempty"`
+	StorageSize int64  `json:"storage_size"`
+	// FunctionsPath is the Edge Functions archive (files, rows and settings).
+	FunctionsPath string    `json:"functions_path,omitempty"`
+	FunctionsSize int64     `json:"functions_size"`
+	Kind          string    `json:"kind"`
+	CreatedAt     time.Time `json:"created_at"`
+	Remote        bool      `json:"remote"`           // a copy is in the off-server bucket
+	RemoteEnc     bool      `json:"remote_encrypted"` // that copy is encrypted (objects end in .enc)
 }
 
-const cols = `id, ref, project_name, path, size, coalesce(storage_path, ''), storage_size, kind, created_at, remote_at is not null, remote_encrypted`
+const cols = `id, ref, project_name, path, size, coalesce(storage_path, ''), storage_size, coalesce(functions_path, ''), functions_size,
+	kind, created_at, remote_at is not null, remote_encrypted`
+
+func (b *Backup) scan(row pgx.Row) error {
+	return row.Scan(&b.ID, &b.Ref, &b.ProjectName, &b.Path, &b.Size, &b.StoragePath, &b.StorageSize, &b.FunctionsPath, &b.FunctionsSize,
+		&b.Kind, &b.CreatedAt, &b.Remote, &b.RemoteEnc)
+}
+
+// files lists the files of a backup (relative to the data dir).
+func (b *Backup) files() []string {
+	out := []string{b.Path}
+	for _, rel := range []string{b.StoragePath, b.FunctionsPath} {
+		if rel != "" {
+			out = append(out, rel)
+		}
+	}
+	return out
+}
 
 // Service runs backup operations for one app.
 type Service struct {
@@ -161,18 +192,35 @@ func (s *Service) Run(ctx context.Context, ref, kind string) (*Backup, error) {
 		}
 		b.StorageSize = n
 	}
-	err = s.a.Manager.Meta.QueryRow(ctx, `insert into backups (ref, project_name, path, size, storage_path, storage_size, kind)
-		values ($1, $2, $3, $4, nullif($5, ''), $6, $7) returning id, created_at`,
-		b.Ref, b.ProjectName, b.Path, b.Size, b.StoragePath, b.StorageSize, b.Kind).Scan(&b.ID, &b.CreatedAt)
-	if err != nil {
-		os.Remove(dumpPath)
-		if b.StoragePath != "" {
-			p, _ := s.abs(b.StoragePath)
-			os.Remove(p)
+	removeAll := func() {
+		for _, rel := range b.files() {
+			if p, err := s.abs(rel); err == nil {
+				os.Remove(p)
+			}
 		}
+	}
+	fnDir := filepath.Join(s.a.Cfg.DataDir, "functions", ref)
+	if info, err := os.Stat(fnDir); err == nil && info.IsDir() {
+		b.FunctionsPath = relDir + "/" + ts + ".functions.tar.gz"
+		tarPath, _ := s.abs(b.FunctionsPath)
+		n, err := s.functionsArchive(dctx, ref, fnDir, tarPath)
+		if err != nil {
+			removeAll()
+			os.Remove(tarPath)
+			return nil, fmt.Errorf("functions archive: %w", err)
+		}
+		b.FunctionsSize = n
+	}
+	err = s.a.Manager.Meta.QueryRow(ctx, `insert into backups (ref, project_name, path, size, storage_path, storage_size,
+		functions_path, functions_size, kind)
+		values ($1, $2, $3, $4, nullif($5, ''), $6, nullif($7, ''), $8, $9) returning id, created_at`,
+		b.Ref, b.ProjectName, b.Path, b.Size, b.StoragePath, b.StorageSize, b.FunctionsPath, b.FunctionsSize, b.Kind).Scan(&b.ID, &b.CreatedAt)
+	if err != nil {
+		removeAll()
 		return nil, err
 	}
-	s.a.Log.Info("backup done", "ref", ref, "id", b.ID, "size", b.Size, "storage_size", b.StorageSize, "kind", kind)
+	s.a.Log.Info("backup done", "ref", ref, "id", b.ID, "size", b.Size, "storage_size", b.StorageSize,
+		"functions_size", b.FunctionsSize, "kind", kind)
 	if err := s.upload(ctx, b); err != nil {
 		// The local backup is good. The next run uploads it again.
 		s.a.Log.Error("backup upload failed", "ref", ref, "id", b.ID, "err", err)
@@ -214,7 +262,7 @@ func (s *Service) List(ctx context.Context, ref string) ([]Backup, error) {
 	out := []Backup{}
 	for rows.Next() {
 		var b Backup
-		if err := rows.Scan(&b.ID, &b.Ref, &b.ProjectName, &b.Path, &b.Size, &b.StoragePath, &b.StorageSize, &b.Kind, &b.CreatedAt, &b.Remote, &b.RemoteEnc); err != nil {
+		if err := b.scan(rows); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -225,8 +273,7 @@ func (s *Service) List(ctx context.Context, ref string) ([]Backup, error) {
 // Get returns one backup.
 func (s *Service) Get(ctx context.Context, id int64) (*Backup, error) {
 	var b Backup
-	err := s.a.Manager.Meta.QueryRow(ctx, `select `+cols+` from backups where id = $1`, id).
-		Scan(&b.ID, &b.Ref, &b.ProjectName, &b.Path, &b.Size, &b.StoragePath, &b.StorageSize, &b.Kind, &b.CreatedAt, &b.Remote, &b.RemoteEnc)
+	err := b.scan(s.a.Manager.Meta.QueryRow(ctx, `select `+cols+` from backups where id = $1`, id))
 	if err != nil {
 		if strings.Contains(err.Error(), "no rows") {
 			return nil, ErrNotFound
@@ -242,10 +289,7 @@ func (s *Service) Delete(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	for _, rel := range []string{b.Path, b.StoragePath} {
-		if rel == "" {
-			continue
-		}
+	for _, rel := range b.files() {
 		p, err := s.abs(rel)
 		if err != nil {
 			return err

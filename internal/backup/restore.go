@@ -24,10 +24,12 @@ type RestoreOptions struct {
 
 // Restore creates a new project and loads a backup into it. The new
 // project's database is replaced by the dump (pg_restore --clean), the storage
-// archive is unpacked, and the containers start again.
+// and functions archives are unpacked, the function rows and settings are
+// recorded, and the containers start again.
 //
 // The meta settings of the original project (project_env: SMTP, OAuth,
-// function secrets) are not part of the dump and are not copied.
+// function secrets) are not part of the dump and are not copied. A function
+// that needs a secret works again once the secret is set.
 //
 // If the dump fails to load, the new project stays so that the error can be
 // inspected; the error message names it.
@@ -53,6 +55,15 @@ func (s *Service) Restore(ctx context.Context, id int64, o RestoreOptions) (*pro
 		}
 		if _, err := os.Stat(tarPath); err != nil {
 			return nil, fmt.Errorf("storage archive is missing: %w", err)
+		}
+	}
+	var fnPath string
+	if b.FunctionsPath != "" {
+		if fnPath, err = s.abs(b.FunctionsPath); err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(fnPath); err != nil {
+			return nil, fmt.Errorf("functions archive is missing: %w", err)
 		}
 	}
 	name := strings.TrimSpace(o.Name)
@@ -98,6 +109,15 @@ func (s *Service) Restore(ctx context.Context, id int64, o RestoreOptions) (*pro
 	if tarPath != "" {
 		if err := untarGz(tarPath, filepath.Join(s.a.Cfg.DataDir, "storage", p.Ref)); err != nil {
 			return fail(fmt.Errorf("storage archive: %w", err))
+		}
+	}
+	if fnPath != "" {
+		secrets, err := s.restoreFunctions(ctx, fnPath, p.Ref)
+		if err != nil {
+			return fail(fmt.Errorf("functions archive: %w", err))
+		}
+		if len(secrets) > 0 {
+			s.a.Log.Warn("restored functions need their secrets set again", "ref", p.Ref, "secrets", strings.Join(secrets, ","))
 		}
 	}
 	if err := m.Start(ctx, p.Ref); err != nil {

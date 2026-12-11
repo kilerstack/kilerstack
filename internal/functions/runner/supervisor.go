@@ -175,8 +175,9 @@ func (s *Supervisor) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		writeErr(rw, http.StatusNotFound, "NOT_FOUND", "Requested function was not found")
 		return
 	}
-	// Only the kilerstack gateway may name a function and its env (sign.go).
-	if !validSig(s.cfg.SigningKey, r.Header.Get("X-Gb-Fn"), r.Header.Get("X-Gb-Version"), r.Header.Get("X-Gb-Env"), r.Header.Get(SigHeader)) {
+	// Only the kilerstack gateway may name a function, its env and its network list (sign.go).
+	netHdr := r.Header.Get(NetHeader)
+	if !validSig(s.cfg.SigningKey, r.Header.Get("X-Gb-Fn"), r.Header.Get("X-Gb-Version"), r.Header.Get("X-Gb-Env"), netHdr, r.Header.Get(SigHeader)) {
 		writeErr(rw, http.StatusForbidden, "FORBIDDEN", "request was not signed by the kilerstack gateway")
 		return
 	}
@@ -185,10 +186,15 @@ func (s *Supervisor) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		writeErr(rw, http.StatusBadRequest, "BAD_REQUEST", "invalid environment header")
 		return
 	}
+	netList, err := ParseNet(netHdr)
+	if err != nil {
+		writeErr(rw, http.StatusBadRequest, "BAD_REQUEST", "invalid network list header")
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(s.cfg.TimeoutMS)*time.Millisecond)
 	defer cancel()
-	w, serr := s.acquire(ctx, ref, slug, r.Header.Get("X-Gb-Version"), env, funcDir, entry)
+	w, serr := s.acquire(ctx, ref, slug, r.Header.Get("X-Gb-Version"), netList, env, funcDir, entry)
 	if serr != nil {
 		if r.Context().Err() != nil {
 			return // client went away
@@ -325,7 +331,7 @@ func isDone(p *proc) bool {
 
 // ---- worker table ----
 
-func (s *Supervisor) acquire(ctx context.Context, ref, slug, token string, env map[string]string, dir, entry string) (*worker, *startError) {
+func (s *Supervisor) acquire(ctx context.Context, ref, slug, token string, netList []string, env map[string]string, dir, entry string) (*worker, *startError) {
 	key := ref + "/" + slug
 	s.mu.Lock()
 	if s.closing {
@@ -333,7 +339,7 @@ func (s *Supervisor) acquire(ctx context.Context, ref, slug, token string, env m
 		return nil, &startError{503, "SERVICE_UNAVAILABLE", "Function runtime is shutting down"}
 	}
 	w := s.workers[key]
-	if w != nil && w.token == token && !s.deadLocked(w) {
+	if w != nil && w.token == token && sameNet(w.net, netList) && !s.deadLocked(w) {
 		w.inflight++
 		w.noteBusy()
 		s.mu.Unlock()
@@ -362,7 +368,7 @@ func (s *Supervisor) acquire(ctx context.Context, ref, slug, token string, env m
 		s.mu.Unlock()
 		return nil, &startError{503, "SERVICE_UNAVAILABLE", "Too many functions are running; try again in a moment"}
 	}
-	nw := newWorker(s, ref, slug, token)
+	nw := newWorker(s, ref, slug, token, netList)
 	nw.inflight, nw.peak, nw.lastUsed = 1, 1, now
 	s.workers[key] = nw
 	s.live[nw] = struct{}{}

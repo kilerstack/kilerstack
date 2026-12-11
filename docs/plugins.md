@@ -120,7 +120,8 @@ functions. A plugin that needs one of these waits for a new permission in the st
 What a plugin function gets in its environment:
 
 - `SUPABASE_URL`, `SUPABASE_ANON_KEY`: the public ones.
-- `SUPABASE_DB_URL`: the plugin login. It sees only what the permissions grant.
+- `SUPABASE_DB_URL`: the plugin login. It sees only what the permissions grant. (Phase 1. An isolated function of
+  Phase 0 gets no `SUPABASE_DB_URL` at all.)
 - `PLUGIN_<ID>_*`: its own secrets and settings.
 - **Not** `SUPABASE_SERVICE_ROLE_KEY`, and none of the project's other function secrets.
 
@@ -146,12 +147,18 @@ These are what makes the permission list true:
 1. **SQL runs as the plugin login**, never as a superuser. The login owns its schema only.
 2. **Grants come from the manifest.** kilerstack runs the `GRANT`s itself as superuser after the migrations.
    The plugin cannot grant itself more.
-3. **Functions get a per-function environment.** No project-wide secrets, no service key.
-4. **Network list per function.** The builtin runtime starts the worker with `--allow-net=<hosts>`. The container
-   runtime cannot do this, so plugins require `KILERSTACK_FUNCTIONS=builtin`.
+3. **Functions get a per-function environment.** No project-wide secrets, no service key. Phase 0 built this as the
+   `isolated` setting and secrets with a function list (`internal/functions/README.md`). An isolated function gets
+   `SUPABASE_URL`, `SUPABASE_ANON_KEY` and the secrets that name it.
+4. **Network list per function.** The builtin runtime starts the worker with `--allow-net=<hosts>` (`[]`: no network).
+   The host of `SUPABASE_URL` is added for an isolated function. The gateway signs the list, so a function cannot widen
+   it through the runtime port. With a list, `https:` imports are limited to Deno's default import hosts and the list.
+   The container runtime cannot do this (the API refuses a list there), so plugins require `KILERSTACK_FUNCTIONS=builtin`.
 5. **Triggers are created by kilerstack**, on tables the manifest names, and they call a function in the plugin schema.
 6. **Backups include plugins:** the plugin schema (it is in the project database), the deployed function files and
-   the install records. A restore brings the plugin back working.
+   the install records. A restore brings the plugin back working. Phase 0 added the function files, rows and settings
+   (`<ts>.functions.tar.gz`). Secret values are never in a backup: a restored plugin is "installed, not ready" until its
+   required secrets are set again. Phase 1 adds the install records to the same archive.
 
 ## UI
 
@@ -242,8 +249,8 @@ use it; plugin management is a write, so a read-only token cannot.
 
 | Phase | What | State |
 |---|---|---|
-| **0. Core prerequisites** | Per-function environment (secrets, withheld service key), per-function network list, functions and install records in backups | next |
-| **1. Plugin core** | Manifest, `plugin lint`, install/update/disable/uninstall, plugin login and grants, settings and secrets, triggers, cron, declarative pages, file and catalog install, panel "Plugins" screen | |
+| **0. Core prerequisites** | Per-function environment (secrets, withheld service key), per-function network list, functions in backups (install records come with Phase 1) | done |
+| **1. Plugin core** | Manifest, `plugin lint`, install/update/disable/uninstall, plugin login and grants, settings and secrets, triggers, cron, declarative pages, file and catalog install, install records in backups, panel "Plugins" screen | next |
 | **2. Server-driven UI** | `ui` function protocol, component catalog, SDK, `plugin dev` | |
 | **3. Third parties** | Signatures, permission approval flow for updates from outside catalogs, review process | only if needed |
 

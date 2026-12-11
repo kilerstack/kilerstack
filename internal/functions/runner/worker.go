@@ -76,6 +76,7 @@ type worker struct {
 	ref   string
 	slug  string
 	token string
+	net   []string // hosts it may connect to; nil: any host, empty: none
 	sock  string
 	proxy *httputil.ReverseProxy
 	tr    *http.Transport
@@ -156,9 +157,9 @@ func (w *worker) ping() bool {
 	return resp.StatusCode == http.StatusOK
 }
 
-func newWorker(s *Supervisor, ref, slug, token string) *worker {
+func newWorker(s *Supervisor, ref, slug, token string, netList []string) *worker {
 	w := &worker{
-		s: s, key: ref + "/" + slug, ref: ref, slug: slug, token: token,
+		s: s, key: ref + "/" + slug, ref: ref, slug: slug, token: token, net: netList,
 		sock:  filepath.Join(s.cfg.RunDir, fmt.Sprintf("w%d.sock", s.seq.Add(1))),
 		ready: make(chan struct{}),
 	}
@@ -266,7 +267,7 @@ func (w *worker) spawn(env map[string]string, dir, entry string, deadline time.T
 		return &startError{500, "WORKER_ERROR", "cannot start the function process"}, false
 	}
 	w.p.Store(p)
-	s.logf("start %s pid=%d version=%s env_keys=%d", w.key, p.pid(), w.token, len(env))
+	s.logf("start %s pid=%d version=%s env_keys=%d net=%s", w.key, p.pid(), w.token, len(env), netLog(w.net))
 
 	var pipes sync.WaitGroup
 	pipes.Add(2)
@@ -355,7 +356,8 @@ func (w *worker) pump(r io.Reader, p *proc) {
 
 // denoArgs builds the command line. The permissions are the sandbox of a function:
 //
-//	network     the project gateway and the internet (a function calls APIs)
+//	network     any host, or only the hosts of the function's network list (X-Gb-Net);
+//	            with a list, https imports only from Deno's default hosts and the list
 //	read        its project directory (code, _shared, import map), the module cache and its socket
 //	write       its own unix socket path, nothing else
 //	env, sys    the process env holds only what the function gets
@@ -365,9 +367,12 @@ func (s *Supervisor) denoArgs(w *worker, dir string) []string {
 	args := []string{
 		"run", "--quiet", "--no-prompt", "--no-lock", "--no-config",
 		"--v8-flags=--max-old-space-size=" + strconv.Itoa(s.cfg.MemoryMB),
-		"--allow-net", "--allow-env", "--allow-sys", "--allow-import",
+		"--allow-env", "--allow-sys", importArgs(w.net),
 		"--allow-read=" + strings.Join([]string{proj, s.cfg.DenoDir, w.sock, filepath.Join(s.cfg.RunDir, stdShimName)}, ","),
 		"--allow-write=" + w.sock,
+	}
+	if n := netArgs(w.net); n != "" {
+		args = append(args, n)
 	}
 	shim := filepath.Join(s.cfg.RunDir, stdShimName)
 	im := importMapFor(s.cfg.FunctionsDir, w.ref, w.slug)

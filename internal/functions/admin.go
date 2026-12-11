@@ -2,6 +2,7 @@ package functions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,8 +12,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/kilerstack/kilerstack/internal/admin"
 	"github.com/kilerstack/kilerstack/internal/app"
+	"github.com/kilerstack/kilerstack/internal/functions/runner"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
 
@@ -247,6 +251,10 @@ func (s *Service) record(ctx context.Context, ref string, selected, noJWT []stri
 			  version = functions.version + 1, deployed_at = now()`, ref, slug, !contains(noJWT, slug)); err != nil {
 			return err
 		}
+		// Default settings for a new function; a redeploy keeps the old ones.
+		if _, err := tx.Exec(ctx, `insert into function_settings(ref, slug) values($1,$2) on conflict do nothing`, ref, slug); err != nil {
+			return err
+		}
 	}
 	if prune {
 		if _, err := tx.Exec(ctx, `delete from functions where ref=$1 and not (slug = any($2))`, ref, inArchive); err != nil {
@@ -256,34 +264,94 @@ func (s *Service) record(ctx context.Context, ref string, selected, noJWT []stri
 	return tx.Commit(ctx)
 }
 
-// PATCH /api/admin/projects/{ref}/functions/{slug}   {"verify_jwt": false}
+// PATCH /api/admin/projects/{ref}/functions/{slug}
+//
+//	{"verify_jwt": false, "isolated": true, "net_allow": ["api.example.com"]}
+//
+// Every field is optional; at least one is needed. net_allow: a list of hosts
+// (host or host:port; [] for no network) or null for any host. It needs the
+// builtin runtime. There an isolated function always has a list: isolating a
+// function without one gives it [].
 func (s *Service) apiPatch(w http.ResponseWriter, r *http.Request) {
 	p := s.project(w, r)
 	if p == nil {
 		return
 	}
 	var b struct {
-		VerifyJWT *bool `json:"verify_jwt"`
+		VerifyJWT *bool           `json:"verify_jwt"`
+		Isolated  *bool           `json:"isolated"`
+		NetAllow  json.RawMessage `json:"net_allow"`
 	}
 	if !admin.ReadJSON(w, r, &b) {
 		return
 	}
-	if b.VerifyJWT == nil {
-		admin.WriteError(w, http.StatusBadRequest, "verify_jwt (true or false) is required")
+	if b.VerifyJWT == nil && b.Isolated == nil && len(b.NetAllow) == 0 {
+		admin.WriteError(w, http.StatusBadRequest, "nothing to change: send verify_jwt, isolated or net_allow")
 		return
 	}
-	tag, err := s.m.Meta.Exec(r.Context(), `update functions set verify_jwt=$3 where ref=$1 and slug=$2`,
-		p.Ref, r.PathValue("slug"), *b.VerifyJWT)
+	netSet := len(b.NetAllow) > 0
+	netAllow, err := parseNetAllow(b.NetAllow)
+	if err != nil {
+		admin.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if netAllow != nil && !s.builtin {
+		admin.WriteError(w, http.StatusBadRequest, "net_allow needs the builtin runtime (KILERSTACK_FUNCTIONS=builtin): "+
+			"the container runtime cannot limit the network of one function")
+		return
+	}
+	slug := r.PathValue("slug")
+	ctx := r.Context()
+	tx, err := s.m.Meta.Begin(ctx)
 	if err != nil {
 		admin.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if tag.RowsAffected() == 0 {
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	cur := &Function{Ref: p.Ref}
+	err = cur.scan(tx.QueryRow(ctx, `select `+fnCols+` from `+fnFrom+` where f.ref=$1 and f.slug=$2 for update of f`, p.Ref, slug))
+	if errors.Is(err, pgx.ErrNoRows) {
 		admin.WriteError(w, http.StatusNotFound, "function not found")
 		return
 	}
+	if err != nil {
+		admin.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if b.VerifyJWT != nil {
+		if _, err := tx.Exec(ctx, `update functions set verify_jwt=$3 where ref=$1 and slug=$2`, p.Ref, slug, *b.VerifyJWT); err != nil {
+			admin.WriteError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	isolated, net := cur.Isolated, cur.NetAllow
+	if b.Isolated != nil {
+		isolated = *b.Isolated
+	}
+	if netSet {
+		net = netAllow
+	}
+	if s.builtin && isolated && net == nil {
+		if netSet {
+			admin.WriteError(w, http.StatusBadRequest, "an isolated function needs a network list: send [] for no network")
+			return
+		}
+		net = []string{} // isolating a function without a list: no network
+	}
+	if b.Isolated != nil || netSet || !sameList(net, cur.NetAllow) {
+		if _, err := tx.Exec(ctx, `insert into function_settings(ref, slug, isolated, net_allow) values($1,$2,$3,$4)
+			on conflict (ref, slug) do update set isolated = excluded.isolated, net_allow = excluded.net_allow`,
+			p.Ref, slug, isolated, net); err != nil {
+			admin.WriteError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		admin.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	s.dropCache(p.Ref)
-	f, err := s.lookup(r.Context(), p.Ref, r.PathValue("slug"))
+	f, err := s.lookup(ctx, p.Ref, slug)
 	if err != nil || f == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -327,33 +395,54 @@ func (s *Service) apiGetSecrets(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		return
 	}
-	env, err := s.m.ProjectEnv(r.Context(), p.Ref, project.ScopeFunctions)
+	secrets, err := s.loadSecrets(r.Context(), p.Ref)
 	if err != nil {
 		admin.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	names := make([]string, 0, len(env))
-	for k := range env {
-		names = append(names, k)
+	names := make([]string, 0, len(secrets))
+	scoped := map[string][]string{}
+	for _, sc := range secrets {
+		names = append(names, sc.name)
+		if sc.functions != nil {
+			scoped[sc.name] = sc.functions
+		}
 	}
 	sort.Strings(names)
 	admin.WriteJSON(w, http.StatusOK, map[string]any{
 		"secrets":  names,
+		"scoped":   scoped, // name -> the functions that see it; other secrets reach every non-isolated function
 		"reserved": []string{"SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_DB_URL"},
 	})
 }
 
-// PUT /api/admin/projects/{ref}/functions/secrets   {"set": {"NAME": "value"}, "delete": ["NAME"]}
+// PUT /api/admin/projects/{ref}/functions/secrets
+//
+//	{"set": {"NAME": "value"}, "delete": ["NAME"], "functions": ["a", "b"]}
+//
+// "functions" applies to the names in "set": a list limits them to those
+// functions, null makes them visible to every function that is not isolated.
+// Without the field a new secret has no list and an existing one keeps its list.
 func (s *Service) apiPutSecrets(w http.ResponseWriter, r *http.Request) {
 	p := s.project(w, r)
 	if p == nil {
 		return
 	}
 	var b struct {
-		Set    map[string]string `json:"set"`
-		Delete []string          `json:"delete"`
+		Set       map[string]string `json:"set"`
+		Delete    []string          `json:"delete"`
+		Functions json.RawMessage   `json:"functions"`
 	}
 	if !admin.ReadJSON(w, r, &b) {
+		return
+	}
+	targets, err := parseTargets(b.Functions)
+	if err != nil {
+		admin.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if targets != nil && len(b.Set) == 0 {
+		admin.WriteError(w, http.StatusBadRequest, "functions applies to the secrets in set; set is empty")
 		return
 	}
 	kv := map[string]string{}
@@ -394,7 +483,7 @@ func (s *Service) apiPutSecrets(w http.ResponseWriter, r *http.Request) {
 		admin.WriteError(w, http.StatusBadRequest, fmt.Sprintf("secrets are larger than %d KB in total", MaxSecretsBytes>>10))
 		return
 	}
-	if err := s.m.SetEnvs(context.WithoutCancel(r.Context()), p.Ref, project.ScopeFunctions, kv); err != nil {
+	if err := s.m.SetEnvsFor(context.WithoutCancel(r.Context()), p.Ref, project.ScopeFunctions, kv, targets); err != nil {
 		admin.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -422,6 +511,79 @@ func (s *Service) apiLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admin.WriteJSON(w, http.StatusOK, map[string]any{"service": "functions", "shared": true, "logs": out})
+}
+
+// parseNetAllow reads the net_allow field of a PATCH: absent or null (nil
+// result) or a list of hosts ([]: no network). Hosts are checked and made
+// lower case; duplicates go.
+func parseNetAllow(raw json.RawMessage) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, errors.New("net_allow must be a list of hosts or null")
+	}
+	if list == nil {
+		return nil, nil
+	}
+	if len(list) > runner.MaxNetHosts {
+		return nil, fmt.Errorf("net_allow: at most %d hosts", runner.MaxNetHosts)
+	}
+	out := []string{}
+	for _, h := range list {
+		n, err := runner.NormalizeHost(h)
+		if err != nil {
+			return nil, fmt.Errorf("net_allow: %q: %v (use host or host:port)", h, err)
+		}
+		if !contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+func sameList(a, b []string) bool {
+	if (a == nil) != (b == nil) || len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// parseTargets reads the "functions" field of a secrets request: absent (nil
+// result), null (every non-isolated function) or a list of function slugs.
+func parseTargets(raw json.RawMessage) (*project.EnvTargets, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, errors.New("functions must be a list of function names or null")
+	}
+	if list == nil {
+		return &project.EnvTargets{}, nil
+	}
+	if len(list) == 0 {
+		return nil, errors.New("functions: name at least one function, or send null for every function")
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(list))
+	for _, f := range list {
+		if !slugRe.MatchString(f) {
+			return nil, fmt.Errorf("functions: %q is not a function name", f)
+		}
+		if !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	sort.Strings(out)
+	return &project.EnvTargets{Functions: out}, nil
 }
 
 func splitList(s string) []string {

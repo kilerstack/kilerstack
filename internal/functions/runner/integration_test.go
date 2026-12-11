@@ -64,6 +64,16 @@ var fixtures = map[string]string{
   return response
 })`,
 	"dflt": `export default { fetch: () => new Response('default export') }`,
+	"dynimport": `Deno.serve(async (req) => {
+  const target = new URL(req.url).searchParams.get('url') ?? ''
+  try { const m = await import(target); return Response.json({ value: m.value }) }
+  catch (e) { return Response.json({ error: e.name, message: String(e.message).slice(0, 200) }) }
+})`,
+	"fetch": `Deno.serve(async (req) => {
+  const target = new URL(req.url).searchParams.get('url') ?? ''
+  try { const r = await fetch(target); return Response.json({ status: r.status, body: await r.text() }) }
+  catch (e) { return Response.json({ error: e.name }) }
+})`,
 }
 
 func newTestSupervisor(t *testing.T, mutate func(*Config)) (*Supervisor, *httptest.Server) {
@@ -114,7 +124,7 @@ var testKey = []byte("test-signing-key")
 
 // signReq adds the gateway signature of the request's internal headers.
 func signReq(req *http.Request) {
-	req.Header.Set(SigHeader, Sign(testKey, req.Header.Get("X-Gb-Fn"), req.Header.Get("X-Gb-Version"), req.Header.Get("X-Gb-Env")))
+	req.Header.Set(SigHeader, Sign(testKey, req.Header.Get("X-Gb-Fn"), req.Header.Get("X-Gb-Version"), req.Header.Get("X-Gb-Env"), req.Header.Get(NetHeader)))
 }
 
 func call(t *testing.T, srv *httptest.Server, slug, version string, env map[string]string, method, path, body string) (*http.Response, string) {
@@ -175,8 +185,8 @@ func TestRequestContract(t *testing.T) {
 	// key, or a signature for other headers (another env)
 	for name, sig := range map[string]string{
 		"none":      "",
-		"wrong key": Sign([]byte("other"), testRef+"/echo", "v1", ""),
-		"other env": Sign(testKey, testRef+"/echo", "v1", "e30="),
+		"wrong key": Sign([]byte("other"), testRef+"/echo", "v1", "", ""),
+		"other env": Sign(testKey, testRef+"/echo", "v1", "e30=", ""),
 	} {
 		req, _ = http.NewRequest("GET", srv.URL+"/"+testRef+"/echo", nil)
 		req.Header.Set("X-Gb-Fn", testRef+"/echo")
@@ -225,6 +235,121 @@ func TestPermissions(t *testing.T) {
 		if !strings.HasPrefix(got[k], v) {
 			t.Errorf("%s = %q, want %q (all: %v)", k, got[k], v, got)
 		}
+	}
+}
+
+// fetchWithNet calls the fetch fixture with a network list (X-Gb-Net) and
+// returns what the function saw.
+func fetchWithNet(t *testing.T, srv *httptest.Server, version, netHdr, target string) map[string]any {
+	t.Helper()
+	req, _ := http.NewRequest("GET", srv.URL+"/"+testRef+"/fetch?url="+target, nil)
+	req.Header.Set("X-Gb-Fn", testRef+"/fetch")
+	req.Header.Set("X-Gb-Version", version)
+	if netHdr != "" {
+		req.Header.Set(NetHeader, netHdr)
+	}
+	signReq(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	b, _ := io.ReadAll(resp.Body)
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatalf("status %d: %s", resp.StatusCode, b)
+	}
+	return out
+}
+
+func importWithNet(t *testing.T, srv *httptest.Server, netHdr, target string) map[string]any {
+	t.Helper()
+	req, _ := http.NewRequest("GET", srv.URL+"/"+testRef+"/dynimport?url="+target, nil)
+	req.Header.Set("X-Gb-Fn", testRef+"/dynimport")
+	req.Header.Set("X-Gb-Version", "v-"+netHdr)
+	if netHdr != "" {
+		req.Header.Set(NetHeader, netHdr)
+	}
+	signReq(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	b, _ := io.ReadAll(resp.Body)
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatalf("status %d: %s", resp.StatusCode, b)
+	}
+	return out
+}
+
+func TestNetworkList(t *testing.T) {
+	s, srv := newTestSupervisor(t, nil)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("hi")) }))
+	defer target.Close()
+	host := strings.TrimPrefix(target.URL, "http://") // 127.0.0.1:<port>
+	_, port, _ := net.SplitHostPort(host)
+	other := "http://localhost:" + port // same listener, another host name: not on the list
+
+	if got := fetchWithNet(t, srv, "v1", "", target.URL); got["body"] != "hi" {
+		t.Fatalf("no list: %v", got)
+	}
+	if got := fetchWithNet(t, srv, "v1", host, target.URL); got["body"] != "hi" {
+		t.Fatalf("listed host: %v", got)
+	}
+	if s.Workers() != 1 {
+		t.Fatalf("a new list must replace the worker, have %d", s.Workers())
+	}
+	if got := fetchWithNet(t, srv, "v1", host, other); got["error"] != "NotCapable" {
+		t.Fatalf("host not on the list: %v", got)
+	}
+	if got := fetchWithNet(t, srv, "v1", NoNet, target.URL); got["error"] != "NotCapable" {
+		t.Fatalf("no network: %v", got)
+	}
+	// With a list, import() reaches only Deno's default hosts and the list.
+	modSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript")
+		_, _ = w.Write([]byte("export const value = 42"))
+	}))
+	defer modSrv.Close()
+	modHost := strings.TrimPrefix(modSrv.URL, "http://")
+	_, modPort, _ := net.SplitHostPort(modHost)
+	if got := importWithNet(t, srv, "", modSrv.URL+"/a.js"); got["value"] != float64(42) {
+		t.Fatalf("import without a list: %v", got)
+	}
+	if got := importWithNet(t, srv, modHost, modSrv.URL+"/b.js"); got["value"] != float64(42) {
+		t.Fatalf("import from a listed host: %v", got)
+	}
+	if got := importWithNet(t, srv, NoNet, "http://localhost:"+modPort+"/c.js"); got["value"] != nil || !strings.Contains(fmt.Sprint(got["message"]), "import access") {
+		t.Fatalf("import from a host not on the list: %v", got)
+	}
+	// A widened list without the gateway's signature is refused.
+	req, _ := http.NewRequest("GET", srv.URL+"/"+testRef+"/fetch?url="+other, nil)
+	req.Header.Set("X-Gb-Fn", testRef+"/fetch")
+	req.Header.Set("X-Gb-Version", "v1")
+	req.Header.Set(SigHeader, Sign(testKey, testRef+"/fetch", "v1", "", NoNet)) // valid for "no network"
+	req.Header.Set(NetHeader, host+",localhost:"+port)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatalf("widened list: status %d", resp.StatusCode)
+	}
+	// A bad list that is signed is still refused.
+	req, _ = http.NewRequest("GET", srv.URL+"/"+testRef+"/fetch", nil)
+	req.Header.Set("X-Gb-Fn", testRef+"/fetch")
+	req.Header.Set(NetHeader, "*.example.com")
+	signReq(req)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 400 {
+		t.Fatalf("bad list: status %d", resp.StatusCode)
 	}
 }
 
@@ -328,7 +453,7 @@ func TestWebSocketUpgrade(t *testing.T) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(15 * time.Second))
 	fmt.Fprintf(conn, "GET /%s/ws HTTP/1.1\r\nHost: x\r\nX-Gb-Fn: %s/ws\r\nX-Gb-Version: v1\r\nX-Gb-Sig: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"+
-		"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n", testRef, testRef, Sign(testKey, testRef+"/ws", "v1", ""))
+		"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n", testRef, testRef, Sign(testKey, testRef+"/ws", "v1", "", ""))
 	br := bufio.NewReader(conn)
 	status, _ := br.ReadString('\n')
 	if !strings.Contains(status, "101") {

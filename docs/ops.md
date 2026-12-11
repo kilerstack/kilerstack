@@ -114,21 +114,29 @@ Order of work:
 kilerstack backup run <ref>            # now (kind manual, kept until deleted)
 kilerstack backup run --all            # like the nightly run: every project, then prune
 kilerstack backup list [<ref>]
-kilerstack backup download <id> out.dump [--storage]
+kilerstack backup download <id> out.dump [--storage|--functions]
 kilerstack backup restore <id> --name NAME [--ref REF] [--jwt-secret S]    # into a NEW project
 kilerstack backup delete <id>
 kilerstack backup status                    # are the backups current? exit 1 when not
 kilerstack backup decrypt <in.enc> <out>    # open an encrypted meta backup (offline)
 ```
 
-- Files: `<data dir>/backups/<ref>/<UTC timestamp>.dump` (`pg_dump -Fc` of the whole project DB) and
-  `.storage.tar.gz` (when `<data dir>/storage/<ref>` exists). Index table `backups` in the meta DB.
+- Files: `<data dir>/backups/<ref>/<UTC timestamp>.dump` (`pg_dump -Fc` of the whole project DB),
+  `.storage.tar.gz` (when `<data dir>/storage/<ref>` exists) and `.functions.tar.gz` (when `<data dir>/functions/<ref>`
+  exists). Index table `backups` in the meta DB. `backup list` shows the size of each part.
+- The functions archive holds the function files and a snapshot of the function rows and settings (`verify_jwt`,
+  `isolated`, `net_allow`), which live in the meta DB and are not in the project dump. It holds the secret names
+  only, never their values. Download it with `backup download <id> out.tar.gz --functions`.
 - `kilerstack serve` runs the nightly backup at 03:00 local time (`KILERSTACK_BACKUP_HOUR`, `KILERSTACK_BACKUP=off` to disable).
 - Retention (nightly backups only): newest of each of the last 7 days, newest of each of the last 4 ISO weeks (UTC),
   and always the single newest. Manual backups are never pruned.
 - Backups of a deleted project stay and can be restored.
-- Restore creates a project, stops it, runs `pg_restore --clean --if-exists` as `supabase_admin`, unpacks the storage archive
-  and starts it. Settings in `project_env` (SMTP, OAuth, function secrets) are not part of a backup.
+- Restore creates a project, stops it, runs `pg_restore --clean --if-exists` as `supabase_admin`, unpacks the storage archive,
+  unpacks the functions archive under the new ref, records the functions with their settings, and starts it. The old
+  project does not need to exist. Settings in `project_env` (SMTP, OAuth, function secrets) are not part of a backup.
+- After a restore, set the function secrets again (`kilerstack functions secrets set <ref> NAME=value [--functions a,b]`).
+  The restore log lists the names. Until then a function runs without them: an isolated function that needs its
+  secret is "not ready" (it starts, but the secret is absent).
 - Time limits: one dump (and its storage archive) may take `KILERSTACK_BACKUP_TIMEOUT_MIN` minutes (default 120),
   one upload `KILERSTACK_BACKUP_UPLOAD_TIMEOUT_MIN` (default 60). A stuck `pg_dump` then fails instead of blocking every later night.
 - A missed run (the server was down at the backup hour) is caught up 10 minutes after the next start.

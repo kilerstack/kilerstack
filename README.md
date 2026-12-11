@@ -41,12 +41,14 @@ Four of them have replacements that live in this repository. Each is off by defa
 |---|---|---|
 | `KILERSTACK_AUTH=builtin` | one GoTrue container per project | GoTrue (a fork in `third_party/auth`) runs inside the kilerstack process, about 3 MB per project |
 | `KILERSTACK_REALTIME=builtin` | the Elixir Realtime container | a Go server: lower memory and latency, no rows lost after `SUBSCRIBED` |
-| `KILERSTACK_FUNCTIONS=builtin` | the edge-runtime container | a Go supervisor with one Deno process per function, with memory, time and permission limits |
+| `KILERSTACK_FUNCTIONS=builtin` | the edge-runtime container | a Go supervisor with one Deno process per function, with memory, time and permission limits, and a network list per function |
 | `KILERSTACK_POSTGRES_IMAGE` | `supabase/postgres` | `ghcr.io/kilerstack/postgres`, built from the official Postgres image (new instances only) |
 
 Details: [docs/dev.md](docs/dev.md), [docs/auth-builtin.md](docs/auth-builtin.md), `internal/realtime/README.md`, `internal/functions/README.md`.
 Edge Functions can run on plain Deno instead of `supabase/edge-runtime`: set `KILERSTACK_FUNCTIONS=builtin`
-(see [`internal/functions/README.md`](internal/functions/README.md)).
+(see [`internal/functions/README.md`](internal/functions/README.md)). In both runtimes a function can be **isolated**: it
+gets only `SUPABASE_URL`, the anon key and the secrets that name it (`kilerstack functions config <ref> <slug> --isolated`).
+Project backups include the deployed functions.
 
 ```sh
 export KILERSTACK_INSTANCE=dev KILERSTACK_PORT_RANGE=8000-8999

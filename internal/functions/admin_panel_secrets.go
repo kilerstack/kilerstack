@@ -11,7 +11,6 @@ import (
 
 	"github.com/kilerstack/kilerstack/internal/admin"
 	"github.com/kilerstack/kilerstack/internal/dbschema"
-	"github.com/kilerstack/kilerstack/internal/project"
 )
 
 //go:embed sql/0350_functions_secret_times.sql
@@ -43,6 +42,8 @@ type SecretMeta struct {
 	Name      string     `json:"name"`
 	Digest    string     `json:"digest"` // first 12 hex digits of SHA-256(value)
 	UpdatedAt *time.Time `json:"updated_at"`
+	// Functions lists the functions that see the secret; empty: every function that is not isolated.
+	Functions []string `json:"functions,omitempty"`
 }
 
 // DefaultSecret is a variable every function gets from kilerstack.
@@ -56,8 +57,8 @@ func DefaultSecrets() []DefaultSecret {
 	return []DefaultSecret{
 		{"SUPABASE_URL", "API URL of this project, reachable from inside the functions runtime."},
 		{"SUPABASE_ANON_KEY", "The anon key of this project."},
-		{"SUPABASE_SERVICE_ROLE_KEY", "The service_role key. It bypasses RLS: keep it on the server."},
-		{"SUPABASE_DB_URL", "Postgres connection string of this project."},
+		{"SUPABASE_SERVICE_ROLE_KEY", "The service_role key. It bypasses RLS: keep it on the server. Not given to isolated functions."},
+		{"SUPABASE_DB_URL", "Postgres connection string of this project. Not given to isolated functions."},
 	}
 }
 
@@ -67,7 +68,7 @@ func (s *Service) apiSecretsMeta(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		return
 	}
-	env, err := s.m.ProjectEnv(r.Context(), p.Ref, project.ScopeFunctions)
+	secrets, err := s.loadSecrets(r.Context(), p.Ref)
 	if err != nil {
 		admin.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -83,10 +84,11 @@ func (s *Service) apiSecretsMeta(w http.ResponseWriter, r *http.Request) {
 		}
 		rows.Close()
 	}
-	out := make([]SecretMeta, 0, len(env))
-	for k, v := range env {
-		sum := sha256.Sum256([]byte(v))
-		m := SecretMeta{Name: k, Digest: hex.EncodeToString(sum[:])[:12]}
+	out := make([]SecretMeta, 0, len(secrets))
+	for _, sc := range secrets {
+		k := sc.name
+		sum := sha256.Sum256([]byte(sc.value))
+		m := SecretMeta{Name: k, Digest: hex.EncodeToString(sum[:])[:12], Functions: sc.functions}
 		if t, ok := times[k]; ok {
 			t := t
 			m.UpdatedAt = &t

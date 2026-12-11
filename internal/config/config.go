@@ -25,7 +25,7 @@ const (
 	ImageEdgeRuntime = "public.ecr.aws/supabase/edge-runtime:v1.77.9"
 	// ImageFunctions is the builtin Edge Functions runtime (Deno + supervisor),
 	// built from images/functions. Used when KILERSTACK_FUNCTIONS=builtin.
-	ImageFunctions = "ghcr.io/kilerstack/functions:0.2.0"
+	ImageFunctions = "ghcr.io/kilerstack/functions:0.3.0"
 )
 
 // Connection budget per project.
