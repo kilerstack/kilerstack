@@ -3,7 +3,7 @@
 schema: 1
 id: app-config
 name: App config
-version: 1.0.0
+version: 1.1.0
 summary: Force update, maintenance mode, feature flags and remote config values for mobile apps.
 
 permissions: []
@@ -23,6 +23,7 @@ settings:
 functions:
   - { slug: get, verify_jwt: false }
   - { slug: admin, verify_jwt: true }
+  - { slug: ui, verify_jwt: false, ui: true }
 
 ui:
   pages:
@@ -35,8 +36,10 @@ ui:
             - { label: Flags, sql: "select count(*) from plugin_app_config.flags" }
             - { label: iOS minimum, sql: "select coalesce(nullif(plugin_app_config.setting('ios_min_version'), ''), '-')" }
             - { label: Android minimum, sql: "select coalesce(nullif(plugin_app_config.setting('android_min_version'), ''), '-')" }
-        - { type: markdown, text: "Change settings in the **Settings** tab. Change flags and config values with the `app-config-admin` function (see the README)." }
+        - { type: markdown, text: "Change settings in the **Settings** tab, flags on the page **Flags** and config values on the page **Config**. CI can use the `app-config-admin` function (see the README)." }
         - { type: table, source: plugin_app_config.flags, columns: [name, enabled, rollout_percent, description, updated_at], page_size: 50 }
         - { type: table, source: plugin_app_config.config, columns: [key, value, description, updated_at], page_size: 50 }
+    - { id: flags, title: Flags, function: ui }
+    - { id: config, title: Config, function: ui }
 
 health: test/health.sql

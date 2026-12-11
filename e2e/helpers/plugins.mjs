@@ -6,6 +6,8 @@
 //   await ctx.installCatalog('app-config')         // from the embedded catalog
 //   const u = await ctx.signUp()                   // { id, jwt, email }
 //   const r = await ctx.fn('app-config-get', { jwt: u.jwt, query: '?platform=ios' })
+//   const a = await ctx.ui('app-config', 'flags', { action: 'add_flag', values: { name: 'x' } })   // a ui function page
+//   const t = findBlock(a.blocks, (b) => b.type === 'table')
 //   await ctx.close()
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -69,6 +71,24 @@ export async function mockServer(handler) {
   await new Promise((r) => server.listen(0, '0.0.0.0', r))
   const host = `${hostForContainers()}:${server.address().port}`
   return { server, requests, host, url: `http://${host}`, close: () => new Promise((r) => server.close(r)) }
+}
+
+// findBlock walks a block tree (children in blocks, actions, tabs[].blocks) and returns the first match.
+export function findBlock(blocks, pred) {
+  for (const b of blocks ?? []) {
+    if (pred(b)) return b
+    const kids = [...(b.blocks ?? []), ...(b.actions ?? []), ...(b.tabs ?? []).flatMap((t) => t.blocks ?? [])]
+    const hit = findBlock(kids, pred)
+    if (hit) return hit
+  }
+  return null
+}
+
+// allBlocks lists every block of a tree.
+export function allBlocks(blocks) {
+  const out = []
+  findBlock(blocks, (b) => { out.push(b); return false })
+  return out
 }
 
 export async function pluginContext(srv, proj) {
@@ -138,6 +158,18 @@ export async function pluginContext(srv, proj) {
     async health(id) {
       const r = await api('POST', `/${id}/health`)
       assert.equal(r.status, 200, r.text)
+      return r.json
+    },
+    // ui calls the page of a ui function; state is the token the last answer gave. Returns the parsed answer.
+    // It waits when the rate limit of the route (8 calls per second per plugin) answers 429.
+    async ui(id, page, body = {}, { status = 200 } = {}) {
+      let r
+      for (let i = 0; i < 30; i++) {
+        r = await api('POST', `/${id}/ui/${page}`, body)
+        if (r.status !== 429 || status === 429) break
+        await sleep(250)
+      }
+      assert.equal(r.status, status, r.text)
       return r.json
     },
     async page(id, page) {

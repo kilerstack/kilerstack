@@ -1,6 +1,7 @@
 // The app-config catalog plugin (plugins/app-config) in a real project:
 // install from the embedded catalog, the public get function with real user
-// JWTs, the service_role admin function, the Overview page and uninstall.
+// JWTs, the service_role admin function, the Overview page, the panel pages
+// Flags and Config (a ui function) and uninstall.
 //
 //   KILERSTACK_FUNCTIONS=builtin KILERSTACK_FUNCTIONS_IMAGE=<local image> node --test plugin-app-config.test.mjs
 import { test, before, after } from 'node:test'
@@ -8,7 +9,8 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { startServer, createProject, deleteProject } from './helpers/server.mjs'
 import { BIN, ORIGIN } from './helpers/env.mjs'
-import { BUILTIN, pluginContext, sqlAs, pluginLogin } from './helpers/plugins.mjs'
+import { BUILTIN, pluginContext, sqlAs, pluginLogin, findBlock } from './helpers/plugins.mjs'
+import { panelSession, text } from './helpers/panel.mjs'
 
 const ID = 'app-config'
 const stamp = Date.now()
@@ -34,12 +36,12 @@ test('installs from the embedded catalog with no permissions and is ready', b, a
   const dry = await ctx.api('POST', '/install-from-catalog?dry_run=true', { id: ID })
   assert.equal(dry.status, 200, dry.text)
   assert.deepEqual(dry.json.permissions, [])
-  assert.deepEqual(dry.json.functions.sort(), [`${ID}-admin`, `${ID}-get`])
+  assert.deepEqual(dry.json.functions.sort(), [`${ID}-admin`, `${ID}-get`, `${ID}-ui`])
   // The CLI installs by catalog id when the argument is neither a directory nor a file.
   const cli = spawnSync(BIN, ['plugin', 'install', ID, '--project', proj.ref, '--dry-run'],
     { env: { ...process.env, KILERSTACK_URL: ORIGIN, KILERSTACK_TOKEN: ctx.token }, encoding: 'utf8' })
   assert.equal(cli.status, 0, cli.stdout + cli.stderr)
-  assert.match(cli.stdout, /dry run: app-config 1\.0\.0 can be installed/)
+  assert.match(cli.stdout, /dry run: app-config 1\.1\.0 can be installed/)
   const r = await ctx.installCatalog(ID)
   assert.equal(r.status, 'installed')
   assert.equal((await ctx.health(ID)).healthy, true)
@@ -184,6 +186,75 @@ test('Overview page shows maintenance, flag count, minimum versions and both tab
   assert.equal(tables.length, 2)
   assert.equal(tables[0].rows.length, 3)
   assert.ok(tables.every((t) => !t.error), JSON.stringify(tables.map((t) => t.error)))
+})
+
+test('ui page Flags: editable table, add with validation errors, toggle, rollout, delete', b, async () => {
+  let a = await ctx.ui(ID, 'flags')
+  let t = findBlock(a.blocks, (x) => x.type === 'table')
+  assert.equal(t.edit_action, 'edit_flag')
+  assert.deepEqual(t.columns.filter((c) => c.editable).map((c) => c.key), ['enabled', 'rollout_percent'])
+  assert.equal(t.rows.length, 3)
+  // Validation errors come back per field and the add dialog opens again.
+  a = await ctx.ui(ID, 'flags', { action: 'add_flag', target: 'flag', values: { name: 'bad name', rollout_percent: 101 } })
+  assert.match(a.errors.name, /letters, digits/)
+  assert.match(a.errors.rollout_percent, /0 to 100/)
+  assert.equal(findBlock(a.blocks, (x) => x.type === 'modal').open, true)
+  a = await ctx.ui(ID, 'flags', { action: 'add_flag', target: 'flag', values: { name: 'ui_flag', enabled: true, rollout_percent: 100 } })
+  assert.equal(a.toast.text, 'Added flag ui_flag')
+  assert.equal((await ctx.ui(ID, 'flags', { action: 'add_flag', values: { name: 'ui_flag' } })).errors.name, 'A flag of this name exists.')
+  assert.equal((await get('?platform=ios')).json.flags.ui_flag, true)
+  // Inline edits: the toggle and the rollout percent.
+  a = await ctx.ui(ID, 'flags', { action: 'edit_flag', values: { id: 'ui_flag', column: 'rollout_percent', value: 0 } })
+  assert.equal(a.toast.text, 'ui_flag rolls out to 0%')
+  assert.equal((await get('?platform=ios&device_id=d1')).json.flags.ui_flag, false)
+  a = await ctx.ui(ID, 'flags', { action: 'edit_flag', values: { id: 'ui_flag', column: 'rollout_percent', value: 1000 } })
+  assert.equal(a.toast.tone, 'danger')
+  await ctx.ui(ID, 'flags', { action: 'edit_flag', values: { id: 'ui_flag', column: 'enabled', value: false } })
+  assert.equal(sqlAs(proj.ref, "select enabled::text || rollout_percent from plugin_app_config.flags where name = 'ui_flag'"), 'false0')
+  t = findBlock((await ctx.ui(ID, 'flags')).blocks, (x) => x.type === 'table')
+  assert.equal(t.rows.find((r) => r.id === 'ui_flag').enabled, false)
+  // Delete (the panel asks first: the row action carries a confirm text).
+  assert.match(t.row_actions[0].confirm, /Delete this flag/)
+  a = await ctx.ui(ID, 'flags', { action: 'delete_flag', values: { id: 'ui_flag' } })
+  assert.equal(a.toast.text, 'Deleted flag ui_flag')
+  assert.equal(sqlAs(proj.ref, "select count(*) from plugin_app_config.flags where name = 'ui_flag'"), '0')
+})
+
+test('ui page Config: add and edit a JSON value, errors next to the field, delete', b, async () => {
+  let a = await ctx.ui(ID, 'config', { action: 'save_config', target: 'config-add', values: { key: 'ui key', value: null } })
+  assert.match(a.errors.key, /letters, digits/)
+  assert.match(a.errors.value, /Enter a JSON value/)
+  a = await ctx.ui(ID, 'config', { action: 'save_config', target: 'config-add', values: { key: 'ui_limits', value: { max: 5 }, description: 'Limits' } })
+  assert.equal(a.toast.text, 'Saved ui_limits')
+  assert.equal(a.close, true)
+  assert.deepEqual((await get('?platform=ios')).json.config.ui_limits, { max: 5 })
+  assert.match((await ctx.ui(ID, 'config', { action: 'save_config', target: 'config-add', values: { key: 'ui_limits', value: 1 } })).errors.key, /exists/)
+  // Edit opens a dialog with the stored value; saving it keeps the key.
+  a = await ctx.ui(ID, 'config', { action: 'edit_config', values: { id: 'ui_limits' } })
+  const m = findBlock(a.blocks, (x) => x.type === 'modal' && x.id === 'edit-config')
+  assert.equal(m.open, true)
+  assert.deepEqual(findBlock(m.blocks, (x) => x.type === 'form').fields[0].default, { max: 5 })
+  await ctx.ui(ID, 'config', { action: 'save_config', target: 'config-edit', values: { key: 'ui_limits', value: { max: 6 }, description: 'Limits' } })
+  assert.deepEqual((await get('?platform=ios')).json.config.ui_limits, { max: 6 })
+  await ctx.ui(ID, 'config', { action: 'delete_config', values: { id: 'ui_limits' } })
+  assert.equal('ui_limits' in (await get('?platform=ios')).json.config, false)
+})
+
+test('ui pages in the panel; the ui function is not reachable at /functions/v1', b, async () => {
+  const r = await ctx.fn(`${ID}-ui`, { jwt: proj.serviceKey, body: { ui: 1, page: 'flags', action: 'delete_flag', values: { id: 'dark_mode' } } })
+  assert.equal(r.status, 404)
+  const p = await panelSession(srv)
+  const page = await p.html(`/projects/${proj.ref}/plugins/${ID}/pages/flags`)
+  assert.equal(page.status, 200)
+  assert.match(page.text, /href="\/projects\/[^/]+\/plugins\/app-config\/pages\/config"/, 'the sidebar lists the ui pages')
+  assert.match(page.text, /class="ui-cell-edit"/)
+  const st = page.text.match(/name="_state" value="([^"]*)"/)[1]
+  const r2 = await p.hx(`/projects/${proj.ref}/plugins/${ID}/pages/flags/_ui`, 'POST',
+    { _state: st, _action: 'add_flag', _target: 'flag', 's:name': 'x y', 'n:rollout_percent': '5', 'b:enabled': 'false' })
+  assert.equal(r2.status, 200)
+  assert.match(text(r2.text), /Use 1 to 64 letters/)
+  assert.match(r2.text, /aria-invalid="true"/)
+  assert.match(r2.text, /name="s:name"[^>]*value="x y"/, 'the input stays')
 })
 
 test('the client tables are not reachable through the REST API', b, async () => {

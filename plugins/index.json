@@ -15,11 +15,11 @@
   {
     "id": "app-config",
     "name": "App config",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "summary": "Force update, maintenance mode, feature flags and remote config values for mobile apps.",
     "permissions": [],
-    "sha256": "2d2843963c9917b788d868bb14a7fc7e33767e952a32919b1746c8581af3f737",
-    "size": 6880
+    "sha256": "d2a9e268fbc105416e8c01b80c732077ccae74906755efaccf4d7106eb942b58",
+    "size": 14513
   },
   {
     "id": "fcm-push",
