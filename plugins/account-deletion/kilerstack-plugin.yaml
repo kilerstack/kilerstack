@@ -3,7 +3,7 @@
 schema: 1
 id: account-deletion
 name: Account deletion
-version: 1.0.0
+version: 1.1.0
 summary: Store-required in-app account deletion with a grace period, optional approval and an anonymous audit log.
 
 permissions:
@@ -21,6 +21,7 @@ functions:
   - { slug: cancel, verify_jwt: true }
   - { slug: status, verify_jwt: true }
   - { slug: admin, verify_jwt: true }
+  - { slug: ui, verify_jwt: false, ui: true }
 
 cron:
   - { name: process-due, schedule: "*/10 * * * *", sql: "call plugin_account_deletion.process_due()" }
@@ -36,7 +37,8 @@ ui:
             - { label: Due in 24 h, sql: "select count(*) from plugin_account_deletion.requests where status in ('requested', 'approved') and due_at < now() + interval '1 day'" }
             - { label: Completed (30 days), sql: "select count(*) from plugin_account_deletion.audit where completed_at > now() - interval '30 days'" }
             - { label: Failed, sql: "select count(*) from plugin_account_deletion.requests where status = 'failed'" }
-        - { type: markdown, text: "Approve, reject or delete at once with the `account-deletion-admin` function (see the README). Failed requests wait for an operator." }
+        - { type: markdown, text: "Approve, reject or delete at once on the page **Requests** (CI can use the `account-deletion-admin` function, see the README). Failed requests wait for an operator." }
         - { type: table, source: plugin_account_deletion.requests_recent, columns: [id, status, user_id, requested_at, due_at, approved_at, completed_at, error], page_size: 25 }
+    - { id: requests, title: Requests, function: ui }
 
 health: test/health.sql

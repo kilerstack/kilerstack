@@ -87,6 +87,14 @@ curl -s $URL -H "Authorization: Bearer $KEY" -H 'content-type: application/json'
 
 `delete-now` deletes at once, whatever the grace period and mode; it also retries a `failed` request.
 
+## Panel
+
+Besides the Overview page, the page **Requests** comes from the ui function `account-deletion-ui` (only the panel
+can call it: `/functions/v1/account-deletion-ui` answers 404). It shows the counts on top, tabs by status (open,
+requested, approved, failed, completed, cancelled, all), and a paged table with the actions **Approve**, **Reject**
+and **Delete now** (both ask first) and **Details** (a dialog with the whole request). The panel keeps the chosen tab.
+A rejection from the panel names the panel user in the note ("rejected by admin in the panel").
+
 ## How it works
 
 - `plugin_account_deletion.requests` holds one row per request. A user has at most one open request (`requested`,
