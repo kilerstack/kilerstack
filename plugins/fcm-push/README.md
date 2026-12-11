@@ -10,7 +10,8 @@ device token for the signed-in user; your server (or an Edge Function of yours) 
 | `read:auth.users(id,email)` | The panel: the user picker of **Send test** and the e-mails on **Devices** (version 1.1.0). The functions read no other user data. |
 | `net:fcm.googleapis.com` | Send messages (`/v1/projects/<project>/messages:send`). |
 | `net:oauth2.googleapis.com` | Exchange the service account's signed JWT for an access token. |
-| `cron` | The job `prune` runs daily (04:30 UTC): it deletes devices not seen for 60 days and log rows older than 30 days. |
+| `cron` | The job `prune` runs daily (04:30 UTC): it deletes devices not seen for 60 days, log rows older than 30 days and outbox rows done for 7 days. The job `deliver` (every 10 seconds) calls `fcm-push-deliver`, which sends what `queue_push` queued. |
+| export `queue_push(uuid[], text, text, jsonb)` | SQL of the app and other plugins (`requires: [{id: fcm-push}]`) queue a push without the service_role key. It runs with the plugin's rights for any caller and checks every input. |
 | trigger on `auth.users` (delete) | When a user is deleted, `plugin_fcm_push.on_user_delete()` deletes the user's devices. kilerstack creates the trigger; the function is `SECURITY DEFINER` and owned by the plugin, so it needs no right on `auth.users`. |
 
 ## Settings and secrets
@@ -81,6 +82,20 @@ Answer:
 Errors answer `{"error": "..."}` with status 400 (input), 403, 405, 500, 502 (OAuth or FCM unreachable) or 503 (the
 service account is missing or broken).
 
+### `plugin_fcm_push.queue_push(user_ids uuid[], title text, body text, data jsonb)` (SQL, since 1.2.0)
+
+Queues one notification to every device of up to 500 users and returns the outbox id. The cron job `deliver` sends
+the queue within about 10 seconds (20 notifications per run), with the same code and log as `send`. A failed send is
+tried three times; a bad input fails at once. `data` is a JSON object of strings or `null`.
+
+```sql
+select plugin_fcm_push.queue_push(array['<user uuid>']::uuid[], 'New message', 'Ada wrote to you', '{"screen": "inbox"}');
+```
+
+Call it from SQL of your app (a trigger, a function) or from a plugin that lists fcm-push in `requires`
+(notification-inbox does, as optional). Like every export, `anon` and `authenticated` may call it too: do not put it
+behind a public API of your own without a check.
+
 ## Panel
 
 Besides the Overview page, the ui function `fcm-push-ui` draws two pages (only the panel can call it:
@@ -103,6 +118,8 @@ Besides the Overview page, the ui function `fcm-push-ui` draws two pages (only t
   log `unregistered`. An `INVALID_ARGUMENT` about the payload does not delete devices.
 - `plugin_fcm_push.log` has one row per recipient: user id, device id, topic, title, status, error. Never a token.
 - The page **Overview** shows devices per platform, sends and failures in 24 hours, and the last 20 log rows.
+
+- `plugin_fcm_push.outbox` holds the queued notifications (`queued`, `sent`, `failed` with the error).
 
 ## Limits
 

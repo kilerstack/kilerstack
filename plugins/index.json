@@ -24,7 +24,7 @@
   {
     "id": "fcm-push",
     "name": "Firebase push",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "summary": "Register device tokens and send push notifications through Firebase Cloud Messaging (HTTP v1).",
     "permissions": [
       "read:auth.users(email,id)",
@@ -32,8 +32,8 @@
       "net:oauth2.googleapis.com",
       "cron"
     ],
-    "sha256": "ee2107d31dc4a90a4f8cd268d8901c1673bc373af94ea9314511cd0fb16b3fcf",
-    "size": 17822
+    "sha256": "4c2cce4ac97020214aebf5fed04838c32976d2eca838982abbc8d6476dbc4112",
+    "size": 20246
   },
   {
     "id": "revenuecat-sync",
