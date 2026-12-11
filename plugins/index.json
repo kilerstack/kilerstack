@@ -22,6 +22,18 @@
     "size": 14513
   },
   {
+    "id": "audit-log",
+    "name": "Audit log",
+    "version": "1.0.0",
+    "summary": "An append-only audit log with a hash chain, a write API, an optional row trigger for chosen tables, search and CSV.",
+    "permissions": [
+      "read:auth.users(email,id)",
+      "cron"
+    ],
+    "sha256": "5a507aad473daade5eeda6170d8ad65be0bc5b6122037de98882469e493a7d74",
+    "size": 15369
+  },
+  {
     "id": "fcm-push",
     "name": "Firebase push",
     "version": "1.2.0",
