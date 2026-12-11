@@ -6,6 +6,7 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/supabase/auth v0.0.0
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 // GoTrue (supabase/auth v2.199.0, MIT), forked into third_party/auth.

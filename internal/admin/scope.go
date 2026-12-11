@@ -11,9 +11,12 @@ import (
 // of the panel and the panel's in-process calls always have full rights):
 //
 //   - read_only: GET and HEAD only, minus the routes that hand out secrets
-//     (keys, env, function secrets, vault, auth env, backup files, tokens).
-//     The one write route allowed is POST .../sql/exec, which then runs in a
-//     read-only transaction as a non-superuser login (dbadmin, execReadOnly).
+//     (keys, env, function and plugin secrets, vault, auth env, backup files,
+//     tokens). Two POST routes are allowed: .../sql/exec, which then runs in
+//     a read-only transaction as a non-superuser login (dbadmin,
+//     execReadOnly), and .../plugins/<id>/health, which runs the plugin's
+//     check read-only as the plugin login. Plugin install, update, settings,
+//     secrets, disable, enable and uninstall are writes.
 //   - projects: only /api/admin/projects/<ref>/... of the listed refs, and the
 //     project list (filtered). Global routes (create project, backups by id,
 //     tokens, instance logs) are refused.
@@ -31,7 +34,9 @@ func (p *Principal) CanSeeProject(ref string) bool {
 var (
 	projectPathRe = regexp.MustCompile(`^/api/admin/projects/([^/]+)(/.*)?$`)
 	// GET routes whose answer is a secret, or a file that holds secrets.
-	secretGetRe = regexp.MustCompile(`^/api/admin/(?:tokens(?:/.*)?|backups/[^/]+/download|projects/[^/]+/(?:keys|auth-env|env/[^/]+|functions/secrets|db/vault))$`)
+	secretGetRe = regexp.MustCompile(`^/api/admin/(?:tokens(?:/.*)?|backups/[^/]+/download|projects/[^/]+/(?:keys|auth-env|env/[^/]+|functions/secrets|db/vault|plugins/[^/]+/secrets))$`)
+	// POST routes a read-only token may call: they change nothing.
+	readOnlyPostRe = regexp.MustCompile(`^/api/admin/projects/[^/]+/(?:sql/exec|plugins/[^/]+/health)$`)
 	// Routes open to every authenticated caller.
 	alwaysOpen = map[string]bool{"GET /api/admin/session": true, "POST /api/admin/logout": true, "GET /api/admin/info": true}
 )
@@ -48,7 +53,7 @@ func allowedByScope(p *Principal, r *http.Request) (bool, string) {
 	}
 	if p.ReadOnly {
 		switch {
-		case r.Method == http.MethodPost && strings.HasSuffix(path, "/sql/exec") && projectPathRe.MatchString(path):
+		case r.Method == http.MethodPost && readOnlyPostRe.MatchString(path):
 			// runs read-only on the server
 		case r.Method != http.MethodGet && r.Method != http.MethodHead:
 			return false, "this token is read-only"

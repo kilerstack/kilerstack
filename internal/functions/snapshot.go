@@ -33,6 +33,9 @@ type SnapshotFunction struct {
 	VerifyJWT bool     `json:"verify_jwt"`
 	Isolated  bool     `json:"isolated"`
 	NetAllow  []string `json:"net_allow"`
+	// Owner is the plugin of the function (its install record is in the plugin part of the archive).
+	Owner    string `json:"owner,omitempty"`
+	Disabled bool   `json:"disabled,omitempty"`
 }
 
 // TakeSnapshot reads the function rows, settings and secret names of a project.
@@ -48,7 +51,8 @@ func TakeSnapshot(ctx context.Context, m *project.Manager, ref string) (*Snapsho
 	}
 	snap := &Snapshot{Functions: []SnapshotFunction{}, Secrets: map[string][]string{}}
 	for _, f := range fns {
-		snap.Functions = append(snap.Functions, SnapshotFunction{Slug: f.Slug, VerifyJWT: f.VerifyJWT, Isolated: f.Isolated, NetAllow: f.NetAllow})
+		snap.Functions = append(snap.Functions, SnapshotFunction{Slug: f.Slug, VerifyJWT: f.VerifyJWT, Isolated: f.Isolated,
+			NetAllow: f.NetAllow, Owner: f.Owner, Disabled: f.Disabled})
 	}
 	for _, sc := range secrets {
 		snap.Secrets[sc.name] = sc.functions
@@ -88,9 +92,11 @@ func RestoreSnapshot(ctx context.Context, m *project.Manager, ref string, snap *
 			  version = functions.version + 1, deployed_at = now()`, ref, f.Slug, f.VerifyJWT); err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `insert into function_settings(ref, slug, isolated, net_allow) values($1,$2,$3,$4)
-			on conflict (ref, slug) do update set isolated = excluded.isolated, net_allow = excluded.net_allow`,
-			ref, f.Slug, f.Isolated, net); err != nil {
+		if _, err := tx.Exec(ctx, `insert into function_settings(ref, slug, isolated, net_allow, owner, disabled)
+			values($1,$2,$3,$4,nullif($5,''),$6)
+			on conflict (ref, slug) do update set isolated = excluded.isolated, net_allow = excluded.net_allow,
+			  owner = excluded.owner, disabled = excluded.disabled`,
+			ref, f.Slug, f.Isolated || f.Owner != "", net, f.Owner, f.Disabled); err != nil {
 			return nil, err
 		}
 	}

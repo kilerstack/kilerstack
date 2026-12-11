@@ -44,7 +44,7 @@ func tarGzExtra(ctx context.Context, dir, dest string, extra map[string][]byte) 
 			break
 		}
 	}
-	if walkErr == nil {
+	if walkErr == nil && dir != "" {
 		walkErr = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err

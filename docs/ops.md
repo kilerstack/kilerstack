@@ -26,11 +26,12 @@ kilerstack token list                                     # shows the scope
 ```
 
 - **Read-only:** GET routes only, without the ones that hand out secrets (`keys`, `env/*`, `auth-env`,
-  `functions/secrets`, `db/vault`, backup downloads, tokens). `POST .../sql/exec` works: the server runs it as the
+  `functions/secrets`, `plugins/<id>/secrets`, `db/vault`, backup downloads, tokens). `POST .../sql/exec` works: the server runs it as the
   non-superuser login `supabase_read_only_user` in a `READ ONLY` transaction that always rolls back, one statement
   per call (extended protocol), with a 30 s statement timeout. Writes, `COMMIT`, `SET ROLE`,
   `set_config('session_authorization', ...)` and `COPY ... TO PROGRAM` fail. It reads every row (RLS does not apply) and
-  ignores the role picked in the request.
+  ignores the role picked in the request. `POST .../plugins/<id>/health` works too (read-only, as the plugin login).
+  Plugin install, update, settings, secrets, disable, enable and uninstall are writes.
 - **Projects:** only `/api/admin/projects/<ref>/...` of the listed refs. `GET /api/admin/projects` lists only them.
   Instance-wide routes (create a project, backups by id, `run-all`, logs, tokens) answer 403.
 - A scoped token can never list, create or revoke tokens.
@@ -123,7 +124,7 @@ kilerstack backup decrypt <in.enc> <out>    # open an encrypted meta backup (off
 
 - Files: `<data dir>/backups/<ref>/<UTC timestamp>.dump` (`pg_dump -Fc` of the whole project DB),
   `.storage.tar.gz` (when `<data dir>/storage/<ref>` exists) and `.functions.tar.gz` (when `<data dir>/functions/<ref>`
-  exists). Index table `backups` in the meta DB. `backup list` shows the size of each part.
+  exists or the project has plugins, see "Plugins"). Index table `backups` in the meta DB. `backup list` shows the size of each part.
 - The functions archive holds the function files and a snapshot of the function rows and settings (`verify_jwt`,
   `isolated`, `net_allow`), which live in the meta DB and are not in the project dump. It holds the secret names
   only, never their values. Download it with `backup download <id> out.tar.gz --functions`.
@@ -131,7 +132,8 @@ kilerstack backup decrypt <in.enc> <out>    # open an encrypted meta backup (off
 - Retention (nightly backups only): newest of each of the last 7 days, newest of each of the last 4 ISO weeks (UTC),
   and always the single newest. Manual backups are never pruned.
 - Backups of a deleted project stay and can be restored.
-- Restore creates a project, stops it, runs `pg_restore --clean --if-exists` as `supabase_admin`, unpacks the storage archive,
+- Restore creates a project, stops it, runs `pg_restore --clean --if-exists` as `supabase_admin` (plugin schemas: as the
+  plugin login, see "Plugins"), unpacks the storage archive,
   unpacks the functions archive under the new ref, records the functions with their settings, and starts it. The old
   project does not need to exist. Settings in `project_env` (SMTP, OAuth, function secrets) are not part of a backup.
 - After a restore, set the function secrets again (`kilerstack functions secrets set <ref> NAME=value [--functions a,b]`).
@@ -219,6 +221,64 @@ Restart kilerstack, then run `kilerstack backup check`: it writes, reads and del
 - Use a key that can write and delete in this bucket only, and turn on bucket versioning or object lock if you want
   protection against a deleted or encrypted server.
 
+## Plugins
+
+A plugin is a package (a directory or a `.tar.gz`) with `kilerstack-plugin.yaml`, SQL migrations and Edge Functions.
+It installs into one project. The standard and the manifest are in [plugins.md](plugins.md).
+
+```sh
+kilerstack plugin lint ./notes                                    # offline: manifest, layout, permissions
+kilerstack plugin install ./notes --project <ref> [--dry-run]     # dry run: check and report, change nothing
+kilerstack plugin list --project <ref>
+kilerstack plugin info notes --project <ref>                      # permissions, functions, settings, secrets (set or not), migrations
+kilerstack plugin config notes --project <ref> --set ttl=60 --reset greeting
+kilerstack plugin secret notes --project <ref> API_KEY=value      # or: API_KEY --from-env VAR | API_KEY --stdin; --unset API_KEY
+kilerstack plugin update ./notes --project <ref> [--approve] [--dry-run]
+kilerstack plugin disable|enable|health notes --project <ref>
+kilerstack plugin uninstall notes --project <ref> [--keep-data]
+```
+
+- Plugin functions need `KILERSTACK_FUNCTIONS=builtin`: only that runtime holds a function to the `net:` hosts of
+  the manifest. Install refuses a plugin with functions in container mode.
+- Install is all or nothing: a failed migration, a permission on a table that does not exist, a trigger function that
+  is not `SECURITY DEFINER` removes the schema, login, grants, triggers, cron jobs, functions, secrets, records and
+  package again. Create the tables a plugin names before you install it.
+- Status: `installed`, `needs-setup` (a required secret is missing; the functions still run), `disabled`, `error`,
+  `orphaned` (uninstalled with `--keep-data`).
+- Update runs only migration files with a new name, all in one transaction. A changed applied file is refused. More
+  permissions (or triggers) than the installed version need `--approve` (`approve_permissions=true`). A failed
+  migration changes nothing. A failure after the migrations puts the old version back; the new migrations stay applied.
+- Disable removes the cron jobs and triggers; the functions answer 503; the data stays. Enable puts them back.
+- Uninstall takes a backup first (kind `pre-uninstall`, kept like a manual backup). Without `--keep-data` it runs
+  `sql/uninstall.sql` as the plugin login, then drops the schema and the login. A foreign key or a view outside the
+  plugin that depends on plugin data stops it before anything changes; the message names the object. With
+  `--keep-data` the schema stays, owned by a NOLOGIN role; a later install of the same plugin continues from it.
+- Secrets are write-only: no route returns a value. They are stored as function secrets `PLUGIN_<ID>_<KEY>` that only
+  the plugin's functions see. The functions API refuses `PLUGIN_*` names and refuses to change or delete plugin functions.
+- Two plugins whose ids share an env prefix (`notes` and `notes-demo`) cannot be in the same project.
+
+Admin API (`/api/admin/projects/{ref}/plugins`):
+
+| Route | What |
+|---|---|
+| `GET /plugins` | list with status and missing secrets |
+| `POST /plugins[?dry_run=true]` | install. Body: the `.tar.gz` (`application/gzip`), or multipart with the file field `package` |
+| `GET /plugins/{id}` | manifest, permissions, status, last health, settings with values, secrets with `is_set`, migrations |
+| `PUT /plugins/{id}/settings` | `{"key": value, "other": null}`; null resets to the default |
+| `PUT /plugins/{id}/secrets` | `{"set": {"KEY": "value"}, "delete": ["KEY"]}` |
+| `POST /plugins/{id}/update[?approve_permissions=true&dry_run=true]` | body as install; 409 with `new_permissions` when approval is needed |
+| `POST /plugins/{id}/disable`, `/enable` | |
+| `DELETE /plugins/{id}[?keep_data=true]` | 409 with `dependents` when outside objects depend on plugin data |
+| `POST /plugins/{id}/health` | runs the health SQL read-only as the plugin login |
+
+Plugin management is a write. A read-only token can list, read the detail and run the health check; a project token
+manages the plugins of its projects only.
+
+Backups: the plugin schema is in the dump. The functions archive also holds `.kilerstack-plugins.json` (records,
+applied migrations, settings; no secret values) and `.kilerstack-plugins/<id>/` (the package). A restore loads the
+plugin schemas as the new plugin login, never as the superuser, makes the grants, triggers and cron jobs again and
+records the plugin under the new ref. A plugin with a required secret is `needs-setup` until you set it again.
+
 ## MCP server
 
 `kilerstack mcp` is a Model Context Protocol server on stdio. It calls the admin API with `KILERSTACK_URL` and
@@ -259,6 +319,7 @@ POST /api/admin/projects/{ref}/db/import       {source_url, dry_run, clean}
 GET  /api/admin/backups[?ref=]                 GET|POST /api/admin/projects/{ref}/backups
 POST /api/admin/backups/run-all                GET /api/admin/backups/{id}/download[?part=storage]
 DELETE /api/admin/backups/{id}                 POST /api/admin/backups/{id}/restore  {name, ref?, jwt_secret?}
+GET|POST /api/admin/projects/{ref}/plugins     and /plugins/{id}/...   (see "Plugins")
 ```
 
 ## Tests

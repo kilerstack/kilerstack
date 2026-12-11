@@ -1,6 +1,7 @@
 # kilerstack plugins: the standard
 
-Status: design. Version 1 of the standard. Phases and what exists today: [Roadmap](#roadmap).
+Status: version 1 of the standard. Phase 1a (the plugin core: manifest, lint, install lifecycle, admin API, CLI) is
+implemented in `internal/plugin`; operator guide in [ops.md](ops.md#plugins). Phases: [Roadmap](#roadmap).
 
 A plugin adds one feature to a project (push notifications, remote config, account deletion). The user installs it
 from the panel. It does not add Go code to kilerstack: it is a **bundle of things kilerstack already runs**.
@@ -29,14 +30,15 @@ fcm-push/
   sql/001_init.sql            migrations, applied in file name order
   sql/002_tokens_index.sql
   sql/uninstall.sql           optional: extra cleanup (see Uninstall)
-  functions/send/index.ts     one directory per Edge Function (supabase/functions layout)
+  functions/send/index.ts     one directory per Edge Function, self-contained (no functions/_shared in version 1)
   functions/ui/index.ts       optional: the UI function (see UI)
   README.md                   what it does, the client API (required)
   CHANGELOG.md
   test/health.sql             optional: health check, one `select` that returns true
 ```
 
-Limits: package at most 5 MB, at most 200 files.
+Limits: package at most 5 MB, at most 200 files. Links, absolute paths and `..` are refused; dotfiles are skipped.
+Migration names are `[0-9A-Za-z][0-9A-Za-z_.-]*.sql`; they run in file name order.
 
 ## Manifest
 
@@ -83,9 +85,20 @@ health: test/health.sql
 
 Rules:
 
-- Unknown keys are an error (`kilerstack plugin lint` fails). A typo must not silently drop a permission.
-- Setting and secret types: `text`, `number`, `boolean`, `select` (with `options`), `json`, `url`.
-- `id`, `version` and every `slug` follow the formats above. `kilerstack` is a semver range.
+- Unknown keys are an error (`kilerstack plugin lint` fails). A typo must not silently drop a permission. Every
+  error names the file, the key and, for YAML problems, the line.
+- Setting and secret types: `text`, `number`, `boolean`, `select` (with `options`), `json`, `url`. A field has `key`,
+  `label`, `type` and may have `help`, `default`, `min`/`max` (numbers), `options` (select), `required`. Setting keys
+  are `[a-z][a-z0-9_]{0,39}`, secret keys `[A-Z][A-Z0-9_]{0,39}` (not `SETTING_*`). A secret has no default; a
+  required setting needs one.
+- `id`: 2-24 characters of `[a-z0-9-]`, starts with a letter, no double or trailing `-`. A function `slug`: the same
+  rule, at most 32 characters. `version` is semver. `kilerstack` and `requires[].version` are ranges: comparators
+  (`>=`, `>`, `<=`, `<`, `=`, `^`, `~`) joined by spaces or commas, or `*`.
+- A cron job needs the `cron` permission. Cron `name` is `[a-z][a-z0-9-]{0,39}`; `schedule` is 5 cron fields or
+  `N seconds` (1-59), UTC.
+- `ui.pages`: each page has `id`, `title` and either `function` (a function of the manifest) or `blocks`. Block types
+  of version 1: `stats` (`items: [{label, sql}]`), `table` (`source`, `columns`, `page_size`), `markdown` (`text`),
+  `alert` (`text`, `level`). Phase 1a validates and stores them; the panel draws them from Phase 1b.
 
 ## Names a plugin owns
 
@@ -100,7 +113,12 @@ Everything a plugin creates lives under its id (`<id>`; `_id` is the id with `-`
 | Cron job | `plugin:<id>:<name>` |
 | Setting | read through `plugin_<_id>.setting('key')` and the function env `PLUGIN_<ID>_SETTING_<KEY>` |
 
-A plugin cannot create, alter or drop anything outside its schema. Install checks this (see Install).
+A plugin cannot create, alter or drop anything outside its schema: its login has no CREATE right outside it (no
+`CREATE SCHEMA`, no `CREATE EXTENSION`, not even trusted ones) and cannot change any role attribute. The e2e test
+checks this from inside a plugin function.
+
+Two plugins whose env prefixes overlap (`notes` and `notes-demo`: `PLUGIN_NOTES_` is a prefix of
+`PLUGIN_NOTES_DEMO_`) cannot be installed in the same project.
 
 ## Permissions
 
@@ -109,19 +127,30 @@ A permission is a string. Version 1 knows these:
 | Permission | Effect (enforced by) |
 |---|---|
 | *(implicit)* own schema | Full rights in `plugin_<_id>` for the plugin login (database grants) |
-| `read:<schema.table>[(<columns>)]` | `SELECT` on the table, or only on the listed columns (database grant) |
-| `write:<schema.table>[(<columns>)]` | `INSERT`, `UPDATE`, `DELETE` (columns: `INSERT`/`UPDATE` on them only) |
+| `read:<schema.table>[(<columns>)]` | `SELECT` on the table, or only on the listed columns (database grant), and a row policy for the plugin login |
+| `write:<schema.table>[(<columns>)]` | `INSERT`, `UPDATE`, `DELETE` (columns: `INSERT`/`UPDATE` on them only, no `DELETE`), `USAGE` on the sequences the table owns, and row policies |
 | `net:<host>` | The plugin's functions may connect to this host and no other (Deno `--allow-net`) |
 | `cron` | The plugin may register the cron jobs it lists in the manifest |
 
 Not in version 1: storage access, `service_role`, any other schema, creating triggers, running another plugin's
 functions. A plugin that needs one of these waits for a new permission in the standard.
 
+Details of the table permissions:
+
+- The table (and listed columns) must exist when the plugin is installed. Names are lower case and unquoted.
+- `auth` and `public` are allowed; so is any other schema of the project, except system schemas (`pg_*`,
+  `information_schema`, `storage`, `vault`, `cron`, `net`, `realtime`, `supabase_functions`, `_realtime`,
+  `extensions`, `graphql*`, `pgbouncer`, `pgsodium*`, `supabase_migrations`) and every `plugin_*` schema.
+- Row level security: kilerstack adds a policy for the plugin login per command (`plugin_<_id>_select`, `_insert`,
+  `_update`, `_delete`, `USING (true)`). Without it a table with RLS on and no policy (such as `auth.users`) would
+  give the plugin no rows, and the permission would be decoration.
+- `UPDATE ... WHERE` and `DELETE ... WHERE` read columns: list the table under `read:` too.
+
 What a plugin function gets in its environment:
 
 - `SUPABASE_URL`, `SUPABASE_ANON_KEY`: the public ones.
-- `SUPABASE_DB_URL`: the plugin login. It sees only what the permissions grant. (Phase 1. An isolated function of
-  Phase 0 gets no `SUPABASE_DB_URL` at all.)
+- `SUPABASE_DB_URL`: the plugin login. It sees only what the permissions grant. (An isolated function that is not a
+  plugin's gets no `SUPABASE_DB_URL` at all.) The database host is on the function's network list.
 - `PLUGIN_<ID>_*`: its own secrets and settings.
 - **Not** `SUPABASE_SERVICE_ROLE_KEY`, and none of the project's other function secrets.
 
@@ -131,12 +160,12 @@ The user sees the full permission list before the install and can read it again 
 
 | Step | What happens |
 |---|---|
-| **Install** | One transaction. (1) Validate manifest and permissions. (2) Check `kilerstack` and `requires`. (3) Create the login and schema. (4) Run the migrations as the plugin login. (5) Apply the permission grants. (6) Create the triggers. (7) Deploy the functions. (8) Register cron jobs. (9) Record the install. Any failure rolls back everything and leaves no schema, login or function behind. |
+| **Install** | One transaction in effect. (1) Validate manifest and permissions. (2) Check `kilerstack`, `requires`, the functions runtime, function names and the tables. (3) Create the login and schema. (4) Run the migrations as the plugin login, each file in one transaction. (5) Apply the permission grants. (6) Create the triggers. (7) Deploy the functions. (8) Register cron jobs. (9) Record the install. Any failure rolls back everything and leaves no schema, login, grant, trigger, cron job, function, secret, record or package behind. `dry_run` does (1) and (2) only. |
 | **Configure** | The settings and secrets forms. A required secret that is missing keeps the plugin "installed, not ready". |
 | **Health check** | Runs `health` and shows green or red on the plugin page. |
-| **Update** | Only migrations with a new file name run. Functions are redeployed. Permission changes are shown to the user and need approval. A failed update rolls back to the old version. |
+| **Update** | Only migrations with a new file name run, all in one transaction; a recorded file with another checksum is refused. Functions are redeployed. More permissions or triggers than installed need approval (`approve_permissions`). A failed migration changes nothing; a failure after the migrations puts the old package, grants, triggers, cron jobs and functions back (the new migrations stay applied and recorded). A permission the new manifest drops is revoked. A lower version is refused. |
 | **Disable** | Cron jobs and triggers are removed, functions answer 503. Data stays. |
-| **Uninstall** | A backup is taken first. The user picks "keep data" (schema stays, marked orphaned) or "remove data" (`uninstall.sql`, then `drop schema ... cascade`, then the login). A plugin table that a user table references blocks "remove data" until the user removes the reference. |
+| **Uninstall** | A backup is taken first. The user picks "keep data" (schema stays, marked orphaned, owned by the login turned into a NOLOGIN role) or "remove data" (`uninstall.sql` as the plugin login, then everything the login owns, the schema and the login). An object outside the plugin that depends on plugin data (a foreign key, a view) blocks "remove data" before anything changes; the error names it. A new install of an orphaned plugin continues from its recorded migrations. |
 
 Migrations are idempotent. A recorded migration never runs again; change history with a new file.
 
@@ -144,21 +173,45 @@ Migrations are idempotent. A recorded migration never runs again; change history
 
 These are what makes the permission list true:
 
-1. **SQL runs as the plugin login**, never as a superuser. The login owns its schema only.
+1. **SQL runs as the plugin login**, never as a superuser. The login owns its schema only. This covers migrations,
+   `uninstall.sql`, the health check, cron jobs, the settings table, and the plugin schema in a restore.
 2. **Grants come from the manifest.** kilerstack runs the `GRANT`s itself as superuser after the migrations.
    The plugin cannot grant itself more.
 3. **Functions get a per-function environment.** No project-wide secrets, no service key. Phase 0 built this as the
    `isolated` setting and secrets with a function list (`internal/functions/README.md`). An isolated function gets
-   `SUPABASE_URL`, `SUPABASE_ANON_KEY` and the secrets that name it.
+   `SUPABASE_URL`, `SUPABASE_ANON_KEY` and the secrets that name it. A plugin function is always isolated; it also gets
+   `SUPABASE_DB_URL` (the plugin login) and its settings, and only its own `PLUGIN_<ID>_*` secrets.
 4. **Network list per function.** The builtin runtime starts the worker with `--allow-net=<hosts>` (`[]`: no network).
-   The host of `SUPABASE_URL` is added for an isolated function. The gateway signs the list, so a function cannot widen
+   The host of `SUPABASE_URL` is added for an isolated function, and the database host for a plugin function. The gateway signs the list, so a function cannot widen
    it through the runtime port. With a list, `https:` imports are limited to Deno's default import hosts and the list.
    The container runtime cannot do this (the API refuses a list there), so plugins require `KILERSTACK_FUNCTIONS=builtin`.
 5. **Triggers are created by kilerstack**, on tables the manifest names, and they call a function in the plugin schema.
+   That function must be `SECURITY DEFINER` and owned by the plugin login: the trigger fires for every caller (GoTrue,
+   PostgREST roles, postgres), and an invoker function would run plugin code with the caller's rights. Install checks
+   it, and an event trigger in every project database (`plugin_trigger_guard`) refuses a later change that breaks it.
+   The roles that fire triggers get `USAGE` on the plugin schema and `EXECUTE` on the trigger functions.
 6. **Backups include plugins:** the plugin schema (it is in the project database), the deployed function files and
    the install records. A restore brings the plugin back working. Phase 0 added the function files, rows and settings
    (`<ts>.functions.tar.gz`). Secret values are never in a backup: a restored plugin is "installed, not ready" until its
-   required secrets are set again. Phase 1 adds the install records to the same archive.
+   required secrets are set again. Phase 1a adds the install records, applied migrations, settings and packages to the
+   same archive. A restore loads each plugin schema as the new plugin login (a CHECK or domain of a plugin table runs
+   plugin code for every row it loads) and makes grants, triggers and cron jobs again.
+7. **No HTTP from SQL.** The pg_net shim granted the `net` schema to PUBLIC. The plugin migration gives it to the
+   Supabase roles only (`postgres`, `anon`, `authenticated`, `service_role`, `supabase_functions_admin`), so a plugin
+   login cannot send requests around its `net:` list.
+
+Known limits of version 1:
+
+- The plugin login can connect to the cluster's `postgres` database (Postgres grants CONNECT on it to PUBLIC). It
+  finds nothing it may use there. The same holds for the functions login of Phase 0.
+- Postgres lets a role change its own password. A plugin that does so only locks itself out until kilerstack resets
+  the password (at the next project start, or within 5 minutes for functions).
+- A superuser who writes to plugin tables (SQL editor, table editor) runs plugin triggers and CHECK functions with
+  superuser rights. Treat plugin tables like plugin code: change them through the plugin.
+- The builtin runtime lets a function read the files of its project directory, so a plugin function can read the
+  source of the project's other functions (never their secrets: those are not on disk).
+- Cron jobs a plugin lists run as the plugin login; a job named `plugin:...` that a user makes with `cron.schedule`
+  runs as `postgres` like any other user job.
 
 ## UI
 
@@ -219,24 +272,27 @@ return it without the SDK.
 
 A plugin's `README.md` documents how the app uses it. The usual shapes:
 
-- **Tables** in `plugin_<_id>` are not exposed through the REST API. A plugin that needs app access exposes
-  functions (`/functions/v1/<id>-<slug>`) or a view and RLS in a schema the manifest lists under `expose:` (Phase 1
-  adds `expose`, with the RLS the plugin must write).
+- **Functions are the client API in version 1** (`/functions/v1/<id>-<slug>`). Tables in `plugin_<_id>` are not
+  exposed through the REST API.
 - **Functions** follow the usual `verify_jwt` rule.
 
 ## CLI
 
 ```
-kilerstack plugin lint <dir>                    check the manifest, the layout and the permissions
-kilerstack plugin dev  <dir> --project <ref>    install, then redeploy on every file change
-kilerstack plugin install <dir|file|id> --project <ref>
+kilerstack plugin lint <dir|file.tar.gz>                        check the manifest, the layout and the permissions (offline)
+kilerstack plugin install <dir|file.tar.gz> --project <ref> [--dry-run]
 kilerstack plugin list --project <ref>
-kilerstack plugin update|disable|enable|uninstall <id> --project <ref> [--keep-data]
-kilerstack plugin health <id> --project <ref>
+kilerstack plugin info <id> --project <ref>
+kilerstack plugin config <id> --project <ref> [--set key=value]... [--reset key]...
+kilerstack plugin secret <id> --project <ref> KEY=value | KEY --from-env VAR | KEY --stdin | --unset KEY
+kilerstack plugin update <dir|file.tar.gz> --project <ref> [--approve] [--dry-run]
+kilerstack plugin disable|enable|health <id> --project <ref>
+kilerstack plugin uninstall <id> --project <ref> [--keep-data]
 ```
 
-The admin API mirrors this under `/api/admin/projects/{ref}/plugins`. A scoped token (PR #3) with the project can
-use it; plugin management is a write, so a read-only token cannot.
+Later: `plugin dev` (Phase 2) and install by catalog id (Phase 1b). The admin API mirrors this under
+`/api/admin/projects/{ref}/plugins` ([ops.md](ops.md#plugins)). A scoped token with the project can use it; plugin
+management is a write, so a read-only token can only list, read and run the health check.
 
 ## Quality bar
 
@@ -250,7 +306,8 @@ use it; plugin management is a write, so a read-only token cannot.
 | Phase | What | State |
 |---|---|---|
 | **0. Core prerequisites** | Per-function environment (secrets, withheld service key), per-function network list, functions in backups (install records come with Phase 1) | done |
-| **1. Plugin core** | Manifest, `plugin lint`, install/update/disable/uninstall, plugin login and grants, settings and secrets, triggers, cron, declarative pages, file and catalog install, install records in backups, panel "Plugins" screen | next |
+| **1a. Plugin core** | Manifest, `plugin lint`, install/update/disable/uninstall, plugin login and grants, settings and secrets, triggers, cron, file install, install records in backups, admin API, CLI | done |
+| **1b. Panel and catalog** | Panel "Plugins" screen, declarative pages, catalog index and install by id | next |
 | **2. Server-driven UI** | `ui` function protocol, component catalog, SDK, `plugin dev` | |
 | **3. Third parties** | Signatures, permission approval flow for updates from outside catalogs, review process | only if needed |
 

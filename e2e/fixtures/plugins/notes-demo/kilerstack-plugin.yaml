@@ -1,0 +1,48 @@
+# Test plugin of e2e/plugins.test.mjs. It uses every part of the manifest and
+# probes its own limits from inside (functions/probe).
+schema: 1
+id: notes-demo
+name: Notes demo
+version: 1.0.0
+summary: Notes that the e2e suite uses to prove the plugin permissions.
+kilerstack: ">=0.0.0"
+requires: []
+
+permissions:
+  - read:auth.users(id,email)
+  - read:public.plugin_e2e_inbox
+  - write:public.plugin_e2e_inbox(seen_by_plugin)
+  - net:example.com
+  - cron
+
+settings:
+  - { key: greeting, label: Greeting, type: text, default: hello }
+  - { key: max_notes, label: Max notes, type: number, default: 10, min: 1, max: 100 }
+  - { key: healthy, label: Report healthy, type: boolean, default: true }
+  - { key: color, label: Color, type: select, options: [red, green], default: red }
+  - { key: extra, label: Extra, type: json, default: { a: 1 } }
+  - { key: homepage, label: Homepage, type: url, help: Optional link. }
+
+secrets:
+  - { key: API_TOKEN, label: API token, type: text, required: true }
+
+functions:
+  - { slug: api, verify_jwt: true }
+  - { slug: probe, verify_jwt: false }
+
+cron:
+  - { name: tick, schedule: "2 seconds", sql: "insert into plugin_notes_demo.ticks default values" }
+  - { name: forbidden, schedule: "3 seconds", sql: "select count(*) from public.plugin_e2e_private" }
+
+triggers:
+  - { table: public.plugin_e2e_inbox, events: [insert], run: plugin_notes_demo.on_inbox }
+
+ui:
+  pages:
+    - id: overview
+      title: Notes
+      blocks:
+        - { type: stats, items: [{ label: Notes, sql: "select count(*) from plugin_notes_demo.notes" }] }
+        - { type: table, source: plugin_notes_demo.notes, columns: [id, body, source], page_size: 20 }
+
+health: test/health.sql

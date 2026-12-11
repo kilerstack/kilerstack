@@ -30,6 +30,7 @@ supabase-js ── /functions/v1/<slug> ──> gateway
 | `archive.go` | Safe tar.gz extraction, function discovery, `PackDir` (for the CLI). |
 | `functions.go` | State, meta table access, per-function env, network list header, project hooks. |
 | `snapshot.go` | Function rows and settings for project backups (`internal/backup`). |
+| `owned.go` | Functions that belong to a plugin: deploy, disable, remove; the owner env hook. |
 | `runner/netlist.go` | Host checks and the `X-Gb-Net` format of the network list. |
 
 ## Files on disk
@@ -149,6 +150,20 @@ network. A call to another host fails with `NotCapable` (Deno 2's name for a mis
   has one (after a switch from builtin) answers 503 instead of running without the limit.
 
 The panel shows an "isolated" badge and the network list (read only).
+
+## Plugin functions (owned functions)
+
+A plugin (`internal/plugin`, [docs/plugins.md](../../docs/plugins.md)) deploys its functions as `<id>-<slug>` through
+`DeployOwned`. `function_settings.owner` holds the plugin id (meta migration `0380`), `disabled` makes the function answer 503.
+
+- An owned function is always isolated. Its env: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, the `PLUGIN_<ID>_*` secrets
+  whose list names it, and what the owner hook adds (`SetOwnerEnv`): `SUPABASE_DB_URL` of the plugin login and the
+  settings as `PLUGIN_<ID>_SETTING_<KEY>`. Never the service key.
+- Its network list is the `net:` hosts of the manifest, the host of `SUPABASE_URL` and the database host.
+- The functions API refuses to `PATCH`, `DELETE` or redeploy an owned function; `prune` keeps it.
+- Secrets named `PLUGIN_*` belong to plugins: `PUT .../functions/secrets` refuses them, and normal functions never see
+  them, whatever their list says.
+- Backups keep `owner` and `disabled` in the snapshot.
 
 ## Limits (env of the kilerstack process)
 

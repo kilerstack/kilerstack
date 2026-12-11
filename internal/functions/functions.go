@@ -49,9 +49,13 @@ var metaSQL string
 //go:embed sql/0370_functions_settings.sql
 var settingsSQL string
 
+//go:embed sql/0380_functions_owner.sql
+var ownerSQL string
+
 func init() {
 	dbschema.Register(dbschema.Migration{ID: "0300_functions_meta", Target: dbschema.Meta, SQL: metaSQL})
 	dbschema.Register(dbschema.Migration{ID: "0370_functions_settings", Target: dbschema.Meta, SQL: settingsSQL})
+	dbschema.Register(dbschema.Migration{ID: "0380_functions_owner", Target: dbschema.Meta, SQL: ownerSQL})
 	project.OnProjectStart(func(ctx context.Context, m *project.Manager, p *project.Project) error {
 		return shared(m).onStart(ctx, p)
 	})
@@ -73,16 +77,21 @@ type Function struct {
 	// NetAllow lists the hosts the function may connect to (builtin runtime).
 	// nil: any host; empty: no network.
 	NetAllow []string `json:"net_allow"`
+	// Owner is the plugin that deployed the function ("" for a normal one).
+	Owner string `json:"owner,omitempty"`
+	// Disabled functions answer 503 (a disabled plugin).
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 // fnCols reads a Function from functions f left join function_settings fs.
-const fnCols = `f.slug, f.verify_jwt, f.version, f.deployed_at, coalesce(fs.isolated, false), fs.net_allow, fs.net_allow is null`
+const fnCols = `f.slug, f.verify_jwt, f.version, f.deployed_at, coalesce(fs.isolated, false), fs.net_allow, fs.net_allow is null,
+	coalesce(fs.owner, ''), coalesce(fs.disabled, false)`
 
 const fnFrom = `functions f left join function_settings fs on fs.ref = f.ref and fs.slug = f.slug`
 
 func (f *Function) scan(row pgx.Row) error {
 	var noList bool
-	if err := row.Scan(&f.Slug, &f.VerifyJWT, &f.Version, &f.DeployedAt, &f.Isolated, &f.NetAllow, &noList); err != nil {
+	if err := row.Scan(&f.Slug, &f.VerifyJWT, &f.Version, &f.DeployedAt, &f.Isolated, &f.NetAllow, &noList, &f.Owner, &f.Disabled); err != nil {
 		return err
 	}
 	if noList {
@@ -136,8 +145,9 @@ type fnEntry struct {
 
 // envState is the env of one function, ready to send.
 type envState struct {
-	hash   string // changes when any variable changes
-	header string // base64 of the JSON object, the X-Gb-Env value
+	hash   string   // changes when any variable changes
+	header string   // base64 of the JSON object, the X-Gb-Env value
+	net    []string // hosts an owned function may reach besides its list (OwnerEnv.Net)
 }
 
 // envEntry is what a project's functions share: the SUPABASE_* values and the
@@ -258,6 +268,9 @@ func (s *Service) dropCache(ref string) {
 // created with, so the hash goes into the version token and a change opens a
 // new worker.
 func (s *Service) functionEnv(ctx context.Context, p *project.Project, f *Function) (envState, error) {
+	if f.Owner != "" {
+		return s.ownedEnv(ctx, p, f)
+	}
 	if !f.Isolated {
 		// The DB login of this project only, never the cluster-wide postgres role (dbrole.go).
 		if err := s.ensureDBRole(ctx, p); err != nil {
@@ -362,7 +375,7 @@ func secretVisible(sc secret, slug string, isolated bool) bool {
 func buildEnv(b baseEnv, secrets []secret, slug string, isolated bool) map[string]string {
 	env := map[string]string{}
 	for _, sc := range secrets {
-		if !reservedSecret(sc.name) && secretVisible(sc, slug, isolated) {
+		if !reservedSecret(sc.name) && !pluginSecret(sc.name) && secretVisible(sc, slug, isolated) {
 			env[sc.name] = sc.value
 		}
 	}
@@ -419,6 +432,10 @@ func versionToken(f *Function, env envState, net string) string {
 
 // reservedSecret reports names a user cannot set: SUPABASE_* is owned by kilerstack.
 func reservedSecret(k string) bool { return strings.HasPrefix(strings.ToUpper(k), "SUPABASE_") }
+
+// pluginSecret reports names that belong to plugins (PLUGIN_*): only the
+// functions of the plugin see them, and only the plugin API sets them.
+func pluginSecret(k string) bool { return strings.HasPrefix(strings.ToUpper(k), "PLUGIN_") }
 
 // internalProjectURL is the URL a function uses to reach its own project. It
 // goes through the kilerstack gateway in path mode, which works in both URL modes

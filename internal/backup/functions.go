@@ -10,9 +10,11 @@ import (
 	"github.com/kilerstack/kilerstack/internal/functions"
 )
 
-// functionsArchive packs functions/<ref>/ and the snapshot of the function
-// rows and settings into dest. It returns the size of the archive.
-func (s *Service) functionsArchive(ctx context.Context, ref, dir, dest string) (int64, error) {
+// functionsArchive packs functions/<ref>/ (dir "" when the project has no
+// function files), the snapshot of the function rows and settings, and the
+// files of the registered parts (plugins) into dest. It returns the size of
+// the archive.
+func (s *Service) functionsArchive(ctx context.Context, ref, dir, dest string, extra map[string][]byte) (int64, error) {
 	snap, err := functions.TakeSnapshot(ctx, s.a.Manager, ref)
 	if err != nil {
 		return 0, err
@@ -21,7 +23,11 @@ func (s *Service) functionsArchive(ctx context.Context, ref, dir, dest string) (
 	if err != nil {
 		return 0, err
 	}
-	return tarGzExtra(ctx, dir, dest, map[string][]byte{functions.SnapshotFile: data})
+	files := map[string][]byte{functions.SnapshotFile: data}
+	for k, v := range extra {
+		files[k] = v
+	}
+	return tarGzExtra(ctx, dir, dest, files)
 }
 
 // restoreFunctions unpacks a functions archive under the new ref and records

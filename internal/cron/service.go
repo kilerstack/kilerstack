@@ -5,7 +5,8 @@
 // (cron.job, cron.job_run_details, cron.schedule, cron.unschedule,
 // cron.alter_job, cron.schedule_in_database). This package runs the jobs: one
 // runner per running project reads cron.job, starts due jobs on a connection
-// of the postgres role, and records the result in cron.job_run_details.
+// of the postgres role, and records the result in cron.job_run_details. A job
+// whose username is a plugin login (internal/plugin) runs as that login.
 //
 // Schedules: 5-field cron expressions and "N seconds" (1-59), in UTC. A job
 // that is still running when it is due again is skipped. A job may run at
@@ -28,6 +29,7 @@ import (
 
 	"github.com/kilerstack/kilerstack/internal/admin"
 	"github.com/kilerstack/kilerstack/internal/app"
+	"github.com/kilerstack/kilerstack/internal/config"
 	"github.com/kilerstack/kilerstack/internal/dbschema"
 	"github.com/kilerstack/kilerstack/internal/names"
 	"github.com/kilerstack/kilerstack/internal/project"
@@ -51,6 +53,16 @@ func init() {
 	reg("PUT /api/admin/projects/{ref}/cron/jobs/{id}", svc.setActive)
 	reg("GET /api/admin/projects/{ref}/cron/runs", svc.listRuns)
 }
+
+// LoginFunc returns the password of a job's username when that username is a
+// login with its own password (a plugin login, internal/plugin). ok false:
+// the job runs as postgres.
+type LoginFunc func(cfg *config.Config, db, username string) (password string, ok bool)
+
+var loginFn LoginFunc
+
+// SetJobLogin installs the LoginFunc. Call it from init().
+func SetJobLogin(f LoginFunc) { loginFn = f }
 
 type service struct {
 	mu      sync.Mutex

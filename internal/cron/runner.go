@@ -336,7 +336,7 @@ func (r *runner) runJob(ctx context.Context, pool *pgxpool.Pool, j job) {
 	jctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 
-	conn, err := r.connectJob(jctx)
+	conn, err := r.connectJob(jctx, j)
 	var pid *int32
 	if err == nil {
 		p := int32(conn.PgConn().PID())
@@ -409,7 +409,16 @@ func errorText(ctx context.Context, err error, timeout time.Duration) string {
 // connectJob opens the connection a job runs on. Jobs run as the postgres
 // role. If that role cannot log in with the instance password, the
 // connection uses the superuser and switches with SET ROLE.
-func (r *runner) connectJob(ctx context.Context) (*pgx.Conn, error) {
+//
+// A job whose username is a login that a JobLogin provider knows (a plugin
+// login) runs as that login with its own password. It never falls back to
+// postgres: a failed login fails the job.
+func (r *runner) connectJob(ctx context.Context, j job) (*pgx.Conn, error) {
+	if loginFn != nil {
+		if pw, ok := loginFn(r.cfg, r.db, j.Username); ok {
+			return r.dialAs(ctx, j.Username, pw)
+		}
+	}
 	conn, err := r.dial(ctx, "postgres")
 	if err == nil {
 		return conn, nil
@@ -430,11 +439,15 @@ func (r *runner) connectJob(ctx context.Context) (*pgx.Conn, error) {
 }
 
 func (r *runner) dial(ctx context.Context, role string) (*pgx.Conn, error) {
+	return r.dialAs(ctx, role, r.cfg.DBPassword)
+}
+
+func (r *runner) dialAs(ctx context.Context, role, password string) (*pgx.Conn, error) {
 	u, err := url.Parse(r.cfg.HostDSN(r.db))
 	if err != nil {
 		return nil, err
 	}
-	u.User = url.UserPassword(role, r.cfg.DBPassword)
+	u.User = url.UserPassword(role, password)
 	q := u.Query()
 	q.Set("application_name", names.Current().CronAppName)
 	u.RawQuery = q.Encode()
