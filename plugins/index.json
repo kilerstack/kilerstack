@@ -22,6 +22,19 @@
     "size": 6950
   },
   {
+    "id": "fcm-push",
+    "name": "Firebase push",
+    "version": "1.0.0",
+    "summary": "Register device tokens and send push notifications through Firebase Cloud Messaging (HTTP v1).",
+    "permissions": [
+      "net:fcm.googleapis.com",
+      "net:oauth2.googleapis.com",
+      "cron"
+    ],
+    "sha256": "3b5b0aa9acc3d1bec69ccf1e01e6ba6f416104f85457ce47cddb3431d86eccd0",
+    "size": 9354
+  },
+  {
     "id": "revenuecat-sync",
     "name": "RevenueCat sync",
     "version": "1.0.0",
