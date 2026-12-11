@@ -1,8 +1,9 @@
 # kilerstack plugins: the standard
 
-Status: version 1 of the standard. Phase 1a (the plugin core: manifest, lint, install lifecycle, admin API, CLI) and
-Phase 1b (the panel module "Plugins", declarative pages, the catalog) are implemented in `internal/plugin`,
-`internal/panel/plugins_*` and `plugins/`; operator guide in [ops.md](ops.md#plugins). Phases: [Roadmap](#roadmap).
+Status: version 1 of the standard. Phase 1a (the plugin core: manifest, lint, install lifecycle, admin API, CLI),
+Phase 1b (the panel module "Plugins", declarative pages, the catalog) and Phase 2 (server-driven pages, the component
+catalog, the SDK, `plugin new` and `plugin dev`) are implemented in `internal/plugin`, `internal/panel/plugins_*` and
+`plugins/`; operator guide in [ops.md](ops.md#plugins). Phases: [Roadmap](#roadmap).
 The [first plugins](#first-plugins) ship in `plugins/`.
 
 A plugin adds one feature to a project (push notifications, remote config, account deletion). The user installs it
@@ -83,6 +84,7 @@ exports:                       # SQL functions the app's roles may call (see Exp
   - plugin_fcm_push.has_device(uuid)
 
 ui:
+  allow_links: [firebase.google.com]   # https hosts the links of a ui function may go to
   pages:                       # see UI
     - { id: overview, title: Push, function: ui }
 
@@ -104,9 +106,11 @@ Rules:
   `N seconds` (1-59), UTC.
 - `exports`: at most 20 signatures `<plugin schema>.<function>(<argument types>)`, lower case and unquoted, types
   only (no argument names): `plugin_revenuecat_sync.is_premium(uuid, text)`.
-- `ui.pages`: each page has `id`, `title` and either `function` (a function of the manifest) or `blocks`. Block types
-  of version 1: `stats` (`items: [{label, sql}]`), `table` (`source`, `columns`, `page_size`), `markdown` (`text`),
-  `alert` (`text`, `level`: `info`, `warn`, `danger`, `ok`). The panel draws them (see [UI](#ui)).
+- `ui.pages`: each page has `id`, `title` and either `function` (a function of the manifest marked `ui: true`) or
+  `blocks`. Block types of version 1: `stats` (`items: [{label, sql}]`), `table` (`source`, `columns`, `page_size`),
+  `markdown` (`text`), `alert` (`text`, `level`: `info`, `warn`, `danger`, `ok`). The panel draws them (see [UI](#ui)).
+- A function with `ui: true` must be named by a page. `ui.allow_links`: at most 20 lower case host names (no scheme,
+  port or path).
 
 ## Names a plugin owns
 
@@ -254,7 +258,7 @@ Known limits of version 1:
 
 ## UI
 
-Two layers share one component catalog.
+Two layers share one component catalog and one renderer in the panel.
 
 ### Declarative pages
 
@@ -273,8 +277,8 @@ ui:
 ```
 
 `sql` in a block runs as the plugin login, read-only. The admin route `POST /api/admin/projects/{ref}/plugins/{id}/pages/{page}`
-evaluates the blocks and answers JSON (`ui: 1`); the panel draws that JSON, and Phase 2 reuses the same drawing for the
-blocks a UI function returns.
+evaluates the blocks and answers JSON (`ui: 1`); the panel draws that JSON with the same renderer as the blocks a ui
+function returns.
 
 - One statement per block that starts with `select`, `with`, `values` or `table` (extended protocol), in a `READ ONLY`
   transaction that always rolls back, each block in a savepoint (a failing block shows its error; the others still run).
@@ -287,29 +291,219 @@ blocks a UI function returns.
 
 ### Server-driven pages
 
-A page with `function: ui` calls that function for every view and every action:
+A page with `function: <slug>` is drawn by that function of the plugin. The function is marked `ui: true` in
+`functions:`; lint checks that each ui function has a page and that each function page names a ui function. The
+function sends no code to the panel: it answers a tree of blocks (plain JSON). The panel validates the tree and
+draws it with its own components (same theme, dark mode, keyboard and screen reader support).
 
 ```
-panel  --POST {page, action, values, state}-->  plugin function ui
-panel  <--{blocks, state, toast, refresh}----   plugin function ui
+browser --click/submit--> panel POST .../pages/{page}/_ui --> admin POST /api/admin/projects/{ref}/plugins/{id}/ui/{page}
+        <--content region--                              <--  {ui: 1, blocks, state, toast, ...}  <-- ui function
 ```
 
-The panel validates the answer against the catalog schema, escapes every string, and draws it with its own
-components (same theme, dark mode, keyboard and screen reader support). An unknown component renders as an error box.
-Limits: answer at most 256 KB, at most 10 seconds, rate limit per panel user. The call carries the panel user's name for
-the audit log, and a short-lived token that only works for this plugin.
+**The route.** `POST /api/admin/projects/{ref}/plugins/{id}/ui/{page}` with the body
+`{action?, values?, state?, target?}`. The server calls the ui function on the functions runtime the way the gateway
+calls a function: signed internal headers, the isolated env of the plugin, its network list. The function gets this
+JSON body:
 
-Component catalog, version 1 (`ui: 1` in the answer): **layout** `page`, `section`, `stack`, `grid`, `tabs`, `modal`,
-`divider`. **Display** `stat`, `card`, `badge`, `alert`, `markdown` (safe subset), `code`, `json`, `empty`.
-**Data** `table` (paging, filter, row actions, `editable` columns), `chart` (line, bar), `log`. **Form** `text`,
-`textarea`, `number`, `select`, `toggle`, `date`, `user` (user picker), `secret`. **Action** `button`, `confirm`,
-`link` (panel pages and allow-listed hosts only), `download`.
+```json
+{"ui": 1, "page": "flags", "action": "edit_flag", "values": {"id": "dark_mode", "column": "enabled", "value": true},
+ "state": {"tab": "a"}, "target": "flags", "user": {"name": "admin", "kind": "panel"}}
+```
 
-A page can ask for `refresh: 5s`. Anything the catalog cannot draw needs a new catalog component, written in the
-panel and available to every plugin.
+- `action` is `null` when the panel only shows the page (first view, refresh). `target` is the id of the block that
+  sent the action (a table, a form), or `null`.
+- `values`: the values of the button or form. A form sends one value per field, typed: text as a string, `number`
+  as a number (or `null` when empty), `toggle` as `true`/`false`, `select` with `multiple` and the selected table rows
+  (`ids`) as lists of strings, `json` as the parsed JSON value. Paging sends `{page, page_size}`, a tab `{tab}`, a row
+  action `{id}`, an inline edit `{id, column, value}`.
+- `user`: who acts, for the audit trail: the token name (`kind: "token"`) or `admin` (`kind: "panel"`).
+- Treat `action` and `values` as input from the panel user: check them like any request.
 
-The SDK (`@kilerstack/plugin-ui`, JSX to JSON) is a convenience. The wire format is plain JSON, so a function can
-return it without the SDK.
+It answers (every key but `ui` is optional):
+
+```json
+{"ui": 1, "blocks": [...], "state": {"tab": "b"}, "toast": {"tone": "ok", "text": "Saved"}, "refresh": 30,
+ "redirect": "other-page", "close": true, "errors": {"title": "Too long."},
+ "download": {"filename": "items.csv", "mime": "text/csv", "text": "id,title\n1,one\n"}}
+```
+
+| Key | Meaning |
+|---|---|
+| `blocks` | the tree of components (below) |
+| `state` | any JSON up to 8 KB. The server signs it (HMAC, key derived from the cluster secret, bound to project, plugin and page, valid 12 h) and the panel sends it back with the next call. A changed, expired or foreign state answers 400. Without `state` the old one stays. |
+| `toast` | `{tone: info|ok|warn|danger, text}`; the panel shows it and moves the focus to it |
+| `refresh` | seconds, 3 to 300: the panel calls again (no action) while the page is visible and nobody types or has a dialog open |
+| `redirect` | another page id of this plugin |
+| `close` | close the dialogs (`modal`) |
+| `errors` | field name to message: shown next to the fields of the form that was sent; the input stays and the focus moves to the first error |
+| `download` | a file: `filename` `[A-Za-z0-9._-]`, `mime` `text/plain`, `text/csv` or `application/json`, `text` up to 1 MB. Only the `download` component asks for one. |
+
+The admin answer adds `plugin`, `page`, `title` and replaces `state` with the signed token.
+
+**Limits.** The answer at most 256 KB (a download up to 1 MB), at most 10 seconds (then the call is cut and the panel
+says "the plugin did not answer in time"), at most 8 calls per second per project and plugin (429 after), a request
+body at most 64 KB, blocks nested at most 12 deep, at most 2000 blocks.
+
+**Validation.** Each component has a strict schema. An unknown component, an unknown key or a value of the wrong type
+turns that block into an error box; the rest of the page renders. A broken top level (not JSON, `ui` missing, an
+unknown top-level key, a bad `state`, `refresh`, `redirect` or `download`) shows an error page with the reason and a
+Reload button. Ids, action names and field names are `[A-Za-z0-9_-]{1,64}`.
+
+**Security.**
+
+- The panel escapes every string. `markdown` is the safe subset of declarative pages. There is no raw HTML anywhere.
+- `link` goes to panel paths (`/...`) or to `https:` hosts listed in the manifest key `ui.allow_links`
+  (`allow_links: [docs.example.com]`, lower case host names, at most 20). Anything else is an error box.
+- A ui function answers only this route: `/functions/v1/<id>-<slug>` answers 404 for it. The runtime port checks the
+  signed headers, so no other function can call it either.
+- Viewing a page (no `action`) is a read: a read-only token may do it. Any call with an `action` is a write. A
+  project token reaches only its projects. The panel uses its session and CSRF token like every other screen.
+- The `user` field searches `auth.users` through `GET .../plugins/{id}/users?q=` as the plugin login, read-only. It
+  needs `read:auth.users` with the `id` column (e-mail search also needs `email`). Without it the field is a plain uuid
+  input.
+
+#### Component catalog, version 1
+
+Every block is an object with `type` and an optional `id`. Children are in `blocks`.
+
+**Layout**
+
+| Component | Keys | Example |
+|---|---|---|
+| `page` | `title`, `description`, `actions` (button, link, download), `blocks` | `{"type": "page", "title": "Flags", "actions": [{"type": "button", "label": "Reload", "action": "reload"}], "blocks": []}` |
+| `section` | `title`, `description`, `collapsible`, `collapsed`, `blocks` | `{"type": "section", "title": "Advanced", "collapsible": true, "collapsed": true, "blocks": []}` |
+| `stack` | `direction` (`row`, `column`), `gap` (`sm`, `md`, `lg`), `blocks` | `{"type": "stack", "direction": "row", "gap": "sm", "blocks": []}` |
+| `grid` | `columns` (1-6), `blocks` | `{"type": "grid", "columns": 3, "blocks": []}` |
+| `tabs` | `id` (required), `tabs` (`id`, `label`, `blocks`), `active`, `action` | `{"type": "tabs", "id": "status", "active": "open", "action": "tab", "tabs": [{"id": "open", "label": "Open", "blocks": []}, {"id": "all", "label": "All"}]}` |
+| `modal` | `id` (required), `title`, `open`, `blocks` | `{"type": "modal", "id": "add", "title": "Add a flag", "open": false, "blocks": []}` |
+| `divider` | - | `{"type": "divider"}` |
+
+Tabs without `action` switch in the browser; with `action` a click sends `{tab: id}` and the function draws the tab
+(keep the active tab in `state`). A modal opens when the answer has `open: true` or from a button with `opens: <id>`;
+`close: true` closes it. Dialogs trap the focus (native `<dialog>`).
+
+**Display**
+
+| Component | Keys | Example |
+|---|---|---|
+| `stat` | `label`, `value` (text, number, boolean), `help`, `tone` | `{"type": "stat", "label": "Users", "value": 1234, "tone": "ok"}` |
+| `stats` | `items` (each like `stat`) | `{"type": "stats", "items": [{"label": "Open", "value": 3}, {"label": "Failed", "value": 0, "tone": "danger"}]}` |
+| `card` | `title`, `text`, `blocks`, `actions` | `{"type": "card", "title": "Subscriber", "text": "Premium until May.", "actions": []}` |
+| `badge` | `text`, `tone` (`default`, `info`, `ok`, `warn`, `danger`) | `{"type": "badge", "text": "live", "tone": "ok"}` |
+| `alert` | `text`, `title`, `level` (`info`, `warn`, `danger`, `ok`) | `{"type": "alert", "level": "warn", "text": "The secret is not set."}` |
+| `markdown` | `text` (safe subset, 16 KB) | `{"type": "markdown", "text": "**Bold** and [docs](https://docs.example.com)"}` |
+| `code` | `text`, `language`, `copy` (default true) | `{"type": "code", "text": "select 1;", "language": "sql"}` |
+| `json` | `value` (any JSON, 64 KB), `title`, `collapsed` | `{"type": "json", "title": "Request", "value": {"id": 7}, "collapsed": true}` |
+| `empty` | `title`, `text`, `action` (button or link) | `{"type": "empty", "title": "No flags yet", "action": {"type": "button", "label": "Add", "opens": "add"}}` |
+
+**Data**
+
+| Component | Keys | Example |
+|---|---|---|
+| `table` | `columns`, `rows`, `title`, `paging`, `row_actions`, `edit_action`, `selectable`, `bulk_actions`, `empty` | below |
+| `chart` | `kind` (`line`, `bar`), `title`, `series` (`name`, `points` of `{x, y}`), `x_label`, `y_label` | `{"type": "chart", "kind": "bar", "title": "Events per day", "series": [{"name": "events", "points": [{"x": "12-01", "y": 4}, {"x": "12-02", "y": 7}]}]}` |
+| `log` | `title`, `lines` (`time`, `text`, `level`: `debug`, `info`, `warn`, `error`) | `{"type": "log", "title": "Last runs", "lines": [{"time": "2026-12-01T10:00:00Z", "text": "done", "level": "info"}]}` |
+
+```json
+{"type": "table", "id": "flags", "edit_action": "edit_flag", "selectable": true,
+ "columns": [{"key": "name", "label": "Name", "type": "code"},
+             {"key": "enabled", "type": "boolean", "editable": true},
+             {"key": "rollout_percent", "type": "number", "editable": true, "min": 0, "max": 100},
+             {"key": "state", "type": "badge"}, {"key": "updated_at", "type": "date"}],
+ "rows": [{"id": "dark_mode", "name": "dark_mode", "enabled": true, "rollout_percent": 50,
+           "state": {"text": "live", "tone": "ok"}, "updated_at": "2026-12-01T10:00:00Z"}],
+ "paging": {"page": 1, "page_size": 20, "total": 41, "action": "page"},
+ "row_actions": [{"label": "Delete", "action": "delete", "tone": "danger", "confirm": "Delete this flag?"}],
+ "bulk_actions": [{"label": "Delete selected", "action": "delete_many", "tone": "danger"}]}
+```
+
+- Column types: `text`, `number`, `date` (ISO text), `badge` (text or `{text, tone}`), `boolean`, `code`. A row has
+  `id` and one value per column key; another key is an error. Row actions, editing and selection need the `id`.
+- Paging is on the server: Prev and Next send `paging.action` with `{page, page_size}`. Sorting by a column header
+  sorts the rows of the page in the browser.
+- `editable` columns edit in place (`editor`: `text`, `number`, `toggle`, `select` with `options`); a change sends
+  `edit_action` with `{id, column, value}`.
+- `selectable` adds a checkbox per row; `bulk_actions` send their action with `{ids: [...]}`.
+- A chart is inline SVG drawn by the panel (no script), with its title and a visually hidden table of the numbers.
+  At most 6 series of 1000 points. A log shows the newest line first.
+
+**Form**
+
+```json
+{"type": "form", "id": "flag", "action": "add_flag", "submit": "Add flag", "cancel": "Cancel", "values": {"source": "panel"},
+ "fields": [{"name": "name", "type": "text", "label": "Name", "required": true, "max_length": 64, "help": "Letters and digits."},
+            {"name": "rollout_percent", "type": "number", "label": "Rollout %", "min": 0, "max": 100, "step": 1, "default": 100}]}
+```
+
+| Field type | Extra keys | Example |
+|---|---|---|
+| `text` | `max_length` | `{"name": "title", "type": "text", "label": "Title", "required": true}` |
+| `textarea` | `rows`, `max_length` | `{"name": "body", "type": "textarea", "label": "Body", "rows": 4}` |
+| `number` | `min`, `max`, `step` | `{"name": "ttl", "type": "number", "label": "TTL", "min": 0, "max": 3600}` |
+| `select` | `options` (text or `{value, label}`), `multiple` | `{"name": "kind", "type": "select", "label": "Kind", "options": ["a", {"value": "b", "label": "Bee"}]}` |
+| `toggle` | - | `{"name": "enabled", "type": "toggle", "label": "Enabled", "default": true}` |
+| `date` | - | `{"name": "day", "type": "date", "label": "Day"}` |
+| `datetime` | - | `{"name": "at", "type": "datetime", "label": "At"}` |
+| `user` | - | `{"name": "user", "type": "user", "label": "User", "required": true}` |
+| `secret` | - | `{"name": "key", "type": "secret", "label": "API key"}` (write-only: never drawn again) |
+| `json` | `rows` | `{"name": "value", "type": "json", "label": "Value", "default": {"a": 1}}` |
+
+Every field has `name`, `type`, `label` and may have `help`, `required`, `default`, `placeholder`, `disabled`. `values`
+of the form are sent with the fields. A `json` field that does not parse never reaches the function: the panel shows
+the error next to the field.
+
+**Action**
+
+| Component | Keys | Example |
+|---|---|---|
+| `button` | `label`, `action`, `values`, `tone` (`primary`, `default`, `danger`), `confirm`, `opens`, `disabled` | `{"type": "button", "label": "Wipe", "action": "wipe", "tone": "danger", "confirm": "Delete every item?"}` |
+| `confirm` | `id` (required), `title`, `text`, `action`, `values`, `confirm_label`, `tone` | `{"type": "confirm", "id": "sure", "title": "Really?", "text": "This cannot be undone.", "action": "wipe", "tone": "danger"}` (opened by a button with `opens: "sure"`) |
+| `link` | `label` and `href` (a panel path or an allow-listed https URL) or `page` (a page of this plugin) | `{"type": "link", "label": "Docs", "href": "https://docs.example.com/guide"}` |
+| `download` | `label`, `action`, `values` | `{"type": "download", "label": "Export CSV", "action": "export"}` |
+
+A button with `confirm` asks in a dialog first. A button with `opens` opens a `modal` or `confirm` block. A download
+posts its action as a plain form; the answer's `download` comes back as a file.
+
+#### SDK
+
+`plugins/sdk/ui.ts` has the TypeScript types of every component, builders that return the plain JSON (`page`,
+`section`, `stack`, `row`, `grid`, `tabs`, `modal`, `divider`, `stat`, `stats`, `card`, `badge`, `alert`, `markdown`,
+`code`, `json`, `empty`, `table`, `chart`, `log`, `form`, `field.text(...)` and one per field type, `button`, `opener`,
+`confirm`, `link`, `pageLink`, `download`, `toast`, `answer`), and `handler(fn)`:
+
+```ts
+import { answer, button, handler, page, table, toast } from './ui.ts'
+
+handler(async ({ action, values, state, user, db }) => {
+  if (action === 'delete') await db`delete from plugin_demo.items where id = ${Number(values.id)}`
+  const rows = await db`select id, title from plugin_demo.items order by id`
+  const blocks = [page('Items', [table([{ key: 'title' }], rows, { id: 'items', row_actions: [{ label: 'Delete', action: 'delete', confirm: 'Sure?' }] })])]
+  return answer(blocks, action === 'delete' ? { toast: toast('Deleted') } : {})
+})
+```
+
+`handler` wraps `Deno.serve` (`respond(fn)` is the request handler alone): it parses the call, runs `fn` with
+`{page, action, values, state, target, user, db}` (`db`: the plugin login, opened on first use), checks the basic
+shape and answers JSON. A thrown error becomes an error box and a toast with its message. Function directories are
+standalone, so each ui function has its own copy of `ui.ts` (`plugin new` puts it there; a Go test checks that the
+copies in this repository match). There is no JSX and no npm package: the wire format is plain JSON, and a function
+can answer it without the SDK.
+
+#### Developer tools
+
+```
+kilerstack plugin new <id> [--dir .]
+kilerstack plugin dev <dir> --project <ref> [--approve] [--reset [--yes]]
+```
+
+- `plugin new` writes a plugin that passes `plugin lint` and installs: the manifest, `sql/001_init.sql`, a normal
+  function (`hello`), a ui function with the SDK and its page, a README, a CHANGELOG and `test/health.sql`.
+- `plugin dev` lints, installs (or updates; `--approve` accepts new permissions), then checks the directory every
+  500 ms. On a change it lints again and updates: the functions are deployed again and new migration files run. It
+  prints the result and the log lines of the plugin's functions. A migration file that was applied and then changed is
+  refused; `--reset` uninstalls with data removal and installs again (it asks for the plugin id unless `--yes`).
+  Ctrl-C stops the watch; the plugin stays installed.
 
 ## Install sources
 
@@ -362,12 +556,14 @@ kilerstack plugin secret <id> --project <ref> KEY=value | KEY --from-env VAR | K
 kilerstack plugin update <dir|file.tar.gz> --project <ref> [--approve] [--dry-run]
 kilerstack plugin disable|enable|health <id> --project <ref>
 kilerstack plugin uninstall <id> --project <ref> [--keep-data]
+kilerstack plugin new <id> [--dir .]                            scaffold a plugin with a ui page (see Developer tools)
+kilerstack plugin dev <dir> --project <ref> [--approve] [--reset [--yes]]   install, then redeploy on every change
 ```
 
-Later: `plugin dev` (Phase 2). The admin API mirrors this under
+The admin API mirrors this under
 `/api/admin/projects/{ref}/plugins` ([ops.md](ops.md#plugins)). A scoped token with the project can use it; plugin
 management is a write, so a read-only token can only list, read, run the health check, read the catalog and read the
-declarative pages.
+declarative pages, and view server-driven pages (no action).
 
 ## Panel
 
@@ -379,10 +575,14 @@ secrets, settings, migrations, README) and a detail page per plugin with the tab
 zone (disable/enable, update with the permission diff and "Approve new permissions", uninstall keep/remove with the
 typed id). Install and update need the builtin functions runtime when the plugin has functions.
 
+Each page of a plugin is a sidebar entry under the plugin. Declarative pages also show in the Overview tab; the
+Overview links the pages of a ui function (they are not embedded, because each view calls the plugin).
+
 ## Quality bar
 
 - SQL is idempotent. A function never logs a secret.
 - The README lists every permission and why the plugin needs it.
+- A ui function treats `action` and `values` as user input and never puts a secret in a block.
 - `health` exists for any plugin that depends on an outside service.
 - The plugin has a test: an e2e file that installs it, uses it and uninstalls it.
 
@@ -394,7 +594,7 @@ typed id). Install and update need the builtin functions runtime when the plugin
 | **1a. Plugin core** | Manifest, `plugin lint`, install/update/disable/uninstall, plugin login and grants, settings and secrets, triggers, cron, file install, install records in backups, admin API, CLI | done |
 | **1b. Panel and catalog** | Panel "Plugins" screen, declarative pages, catalog index and install by id | done |
 | **First plugins** | `exports` in the manifest; app-config, account-deletion, revenuecat-sync and fcm-push in `plugins/` | done |
-| **2. Server-driven UI** | `ui` function protocol, component catalog, SDK, `plugin dev` | next |
+| **2. Server-driven UI** | `ui` function protocol, component catalog, SDK, `plugin new`, `plugin dev`; the first plugins use it | done |
 | **3. Third parties** | Signatures, permission approval flow for updates from outside catalogs, review process | only if needed |
 
 ## First plugins
@@ -409,8 +609,9 @@ They exercise different parts of the standard and ship in `plugins/` as the refe
 | **revenuecat-sync** | An incoming webhook checked with a shared secret (constant time), idempotent and order-safe events, `exports` (`is_premium(uuid, text)` for the app's RLS), an outbound refresh call |
 | **fcm-push** | Outbound network and a JSON secret (RS256 OAuth with WebCrypto), a device table, a trigger on `auth.users`, cron cleanup, a send log without tokens |
 
-The editable table component and the test-send page wait for the server-driven UI of Phase 2; until then the operator
-functions (`app-config-admin`, `account-deletion-admin`, `fcm-push-send`) do that work with the service_role key.
+Since version 1.1.0 each has panel pages from a ui function: app-config **Flags** (an editable table) and **Config**,
+account-deletion **Requests**, revenuecat-sync **Subscribers**, fcm-push **Send test** and **Devices**. The operator
+functions (`app-config-admin`, `account-deletion-admin`, `fcm-push-send`) stay for CI with the service_role key.
 
 Second wave: `notification-inbox`, `jobs` (a retrying queue the others can require), `feedback`, `audit-log`,
 `invite-codes`, `llm-proxy`.

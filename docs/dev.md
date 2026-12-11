@@ -405,7 +405,7 @@ Files `templates/shared_<prefix>*.html` are partials that every page can use (a 
 | `auth_` | Authentication (+ policy editor) | W4 | `auth_users.go`, `auth_config.go`, `templates/auth.html` |
 | `storage_`, `functions_` | Storage, Edge Functions | W5 | `storage.go`, `functions.go`, matching templates |
 | `database_`, `realtime_`, `advisors_`, `logs_` | Database, Realtime, Advisors, Logs | W6 | `database.go`, `database_extensions.go`, `database_cron.go`, `logs.go`, `realtime_*`, `advisors_*` |
-| `plugins_` | Plugins | - | `plugins_*.go`, `templates/plugins_*.html`, `shared_plugins.html`, `static/plugins.css` |
+| `plugins_` | Plugins | - | `plugins_*.go`, `templates/plugins_*.html`, `shared_plugins.html`, `shared_plugins_ui.html`, `static/plugins.css`, `static/plugins_ui.js` |
 | core (nobody else edits) | shell, components, CSS, JS | W0 | `panel.go`, `shell.go`, `modules.go`, `icons.go`, `funcs.go`, `routes.go`, `jobs.go`, `login.go`, `layout.html`, `components.html`, `app.css`, `app.js` |
 
 Each module also has `<prefix>_module.go` with its `init()`. The Go files `tables.go`, `sql.go`, `storage.go`, `functions.go`, `database.go`, `logs.go`
@@ -583,11 +583,12 @@ The standard is [plugins.md](plugins.md), the operator guide [ops.md](ops.md#plu
 | `package.go`, `lint.go` | package limits, safe tar.gz extraction, `Load` (lint without a server), deterministic `Pack`/`PackFS` |
 | `catalog.go`, `../../plugins/` | catalog sources (embedded, `KILERSTACK_PLUGINS_DIR`, `KILERSTACK_PLUGIN_CATALOG_URL`), `BuildIndex`, SHA-256 check |
 | `pages.go` | declarative pages: block SQL as the plugin login, read-only, block JSON |
+| `ui.go`, `uischema.go`, `ui_users.go` | server-driven pages: the ui route (calls the function with `functions.CallOwned`, limits, signed state), the strict schema of the component catalog, the user picker search |
 | `login.go`, `grants.go`, `triggers.go`, `dbrun.go` | plugin login, schema, grants and row policies, triggers and cron jobs, SQL run as the login |
 | `store.go`, `sql/0710_plugins_meta.sql` | meta tables `plugins`, `plugin_migrations`, `plugin_settings` |
 | `sql/0700_plugins_guard.sql` | template: event trigger `plugin_trigger_guard`, `net` schema taken from PUBLIC |
 | `install.go`, `update.go`, `lifecycle.go` | install (with rollback), update, disable/enable, uninstall, health, settings, secrets |
-| `admin.go`, `../cli/plugin.go` | admin API and CLI |
+| `admin.go`, `../cli/plugin*.go` | admin API and CLI (`plugin_new.go`: scaffold; `plugin_dev.go`: the watch loop) |
 | `backup.go` | the plugin part of backups and the two-pass restore |
 | `service.go` | hooks: functions owner env, cron job login, project start/delete, backup part |
 
@@ -595,11 +596,17 @@ Rules:
 
 - SQL that a plugin wrote never runs on a superuser connection. Use `withLogin` (the plugin login); `withAdmin` is for
   kilerstack's own DDL (grants, triggers, cron rows, schema), and must never write into plugin tables.
-- Other packages know plugins only through small hooks: `functions.SetOwnerEnv` / `DeployOwned` (owned functions),
+- Other packages know plugins only through small hooks: `functions.SetOwnerEnv` / `DeployOwned` / `CallOwned` (owned
+  functions; `OwnerEnv.UIOnly` makes the gateway answer 404 for a ui function),
   `cron.SetJobLogin` (a job runs as its login), `backup.RegisterPart` (archive files, dump loading).
 - Tests: `go test ./internal/plugin` (no Docker) and, with the builtin functions runtime,
   `KILERSTACK_FUNCTIONS=builtin KILERSTACK_FUNCTIONS_IMAGE=<image> node --test plugins.test.mjs` (fixture
   `e2e/fixtures/plugins/notes-demo`). In container mode the file checks only that install is refused.
+  `panel-plugins-ui.test.mjs` drives the fixture `ui-demo`, whose ui function uses every component.
+- A new component: add its schema to `components` in `uischema.go` (and the sample in `testdata/every_component.json`),
+  its view to `internal/panel/plugins_ui.go`, its template to `templates/shared_plugins_ui.html`, its type and builder
+  to `plugins/sdk/ui.ts` (then copy `ui.ts` into every ui function: a test compares the copies), and its docs to
+  plugins.md. Strings go through html/template only; never `template.HTML` for plugin text.
 - `plugins/index.json` is generated: after a change in `plugins/<id>/` run `go run ./cmd/kilerstack plugin index plugins`.
   `TestCatalogIndexFresh` fails otherwise.
 

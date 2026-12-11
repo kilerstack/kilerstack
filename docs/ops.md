@@ -30,8 +30,9 @@ kilerstack token list                                     # shows the scope
   non-superuser login `supabase_read_only_user` in a `READ ONLY` transaction that always rolls back, one statement
   per call (extended protocol), with a 30 s statement timeout. Writes, `COMMIT`, `SET ROLE`,
   `set_config('session_authorization', ...)` and `COPY ... TO PROGRAM` fail. It reads every row (RLS does not apply) and
-  ignores the role picked in the request. `POST .../plugins/<id>/health` works too (read-only, as the plugin login).
-  Plugin install, update, settings, secrets, disable, enable and uninstall are writes.
+  ignores the role picked in the request. `POST .../plugins/<id>/health` works too (read-only, as the plugin login),
+  and `POST .../plugins/<id>/ui/<page>` without an `action` (viewing a server-driven page; an action answers 403).
+  Plugin install, update, settings, secrets, disable, enable, uninstall and ui actions are writes.
 - **Projects:** only `/api/admin/projects/<ref>/...` of the listed refs. `GET /api/admin/projects` lists only them.
   Instance-wide routes (create a project, backups by id, `run-all`, logs, tokens) answer 403.
 - A scoped token can never list, create or revoke tokens.
@@ -237,6 +238,8 @@ kilerstack plugin secret notes --project <ref> API_KEY=value      # or: API_KEY 
 kilerstack plugin update ./notes --project <ref> [--approve] [--dry-run]
 kilerstack plugin disable|enable|health notes --project <ref>
 kilerstack plugin uninstall notes --project <ref> [--keep-data]
+kilerstack plugin new notes [--dir .]                             # a new plugin that passes lint: functions, a ui page, the SDK
+kilerstack plugin dev ./notes --project <ref> [--approve] [--reset [--yes]]   # install, then redeploy on every change
 ```
 
 - Plugin functions need `KILERSTACK_FUNCTIONS=builtin`: only that runtime holds a function to the `net:` hosts of
@@ -272,8 +275,9 @@ Catalog (see [plugins.md](plugins.md#install-sources)):
 - `kilerstack plugin install --catalog notes@1.2.0 --project <ref>`, or the panel: Plugins > Catalog.
 
 Panel: Plugins (`g x`) lists, installs (catalog or upload), configures, updates, disables and uninstalls plugins,
-and draws their declarative pages. It shows every permission in plain words before install and the permission diff
-before an update.
+and draws their pages: declarative ones and the pages a plugin's ui function draws (forms, editable tables, charts;
+see [plugins.md](plugins.md#server-driven-pages)). It shows every permission in plain words before install and the
+permission diff before an update.
 
 Admin API (`/api/admin/projects/{ref}/plugins`):
 
@@ -291,12 +295,18 @@ Admin API (`/api/admin/projects/{ref}/plugins`):
 | `POST /plugins/install-from-catalog[?dry_run=true]` | `{"id": "x", "version": "1.0.0"}` (version optional: the latest); 502 when the package does not match its SHA-256 |
 | `POST /plugins/{id}/update-from-catalog[?approve_permissions=true&dry_run=true]` | `{"version": "..."}`, like update |
 | `POST /plugins/{id}/pages/{page}` | evaluated blocks of a declarative page; body `{"tables": {"1": {"page": 2, "sort": "col", "desc": true}}}` |
+| `POST /plugins/{id}/ui/{page}` | runs the ui function of a page: body `{action?, values?, state?, target?}` (at most 64 KB); answers the validated blocks and a signed `state`. 400 bad input or state, 403 an action with a read-only token, 429 more than 8 calls per second for the plugin, 502 a broken or too large answer, 503 disabled, 504 no answer in 10 s |
+| `GET /plugins/{id}/users?q=` | the user picker: at most 10 users of `auth.users` by e-mail part or id, read as the plugin login; 403 when the plugin has no `read:auth.users` |
 | `GET /api/admin/plugins/catalog[?ref=<ref>]` | one entry per plugin (latest version), its source, the sources' state, `functions_builtin`; with `ref`: installed version, status, `update_available` |
 
 A dry run (install or update) also returns the manifest and the README.
 
 Plugin management is a write. A read-only token can list, read the detail, run the health check, read the catalog and
-the declarative pages; a project token manages the plugins of its projects only and reads the catalog.
+the declarative pages, and view server-driven pages (no action); a project token manages the plugins of its projects
+only and reads the catalog. Every ui action is logged (`plugin ui action` with project, plugin, page, action and the
+token name, or "admin" for the panel); the function gets the same name in `user`.
+
+A ui function (`ui: true` in the manifest) answers only this route: `/functions/v1/<id>-<slug>` answers 404 for it.
 
 Backups: the plugin schema is in the dump. The functions archive also holds `.kilerstack-plugins.json` (records,
 applied migrations, settings; no secret values) and `.kilerstack-plugins/<id>/` (the package). A restore loads the
