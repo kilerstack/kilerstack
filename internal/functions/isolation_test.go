@@ -55,11 +55,27 @@ func TestBuildEnv(t *testing.T) {
 	}
 }
 
+// PLUGIN_* secrets reach only the functions of their plugin (owned.go), never
+// a normal function, not even one their list names.
+func TestBuildEnvSkipsPluginSecrets(t *testing.T) {
+	b := baseEnv{url: "u", anonKey: "a", serviceKey: "s", dbURL: "d"}
+	secrets := []secret{{name: "PLUGIN_X_KEY", value: "p", functions: []string{"hello"}}, {name: "PLUGIN_Y_KEY", value: "q"}}
+	for _, iso := range []bool{false, true} {
+		env := buildEnv(b, secrets, "hello", iso)
+		if _, ok := env["PLUGIN_X_KEY"]; ok {
+			t.Fatalf("isolated=%v: a plugin secret reached a normal function", iso)
+		}
+		if _, ok := env["PLUGIN_Y_KEY"]; ok {
+			t.Fatalf("isolated=%v: a plugin secret without a list reached a normal function", iso)
+		}
+	}
+}
+
 func TestEncodeEnvHash(t *testing.T) {
 	a, _ := encodeEnv(map[string]string{"A": "1", "B": "2"})
 	b, _ := encodeEnv(map[string]string{"B": "2", "A": "1"})
 	c, _ := encodeEnv(map[string]string{"A": "1"})
-	if a != b {
+	if a.hash != b.hash || a.header != b.header {
 		t.Error("same env must give the same header and hash")
 	}
 	if a.hash == c.hash {

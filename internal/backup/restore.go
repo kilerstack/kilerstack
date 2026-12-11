@@ -93,18 +93,28 @@ func (s *Service) Restore(ctx context.Context, id int64, o RestoreOptions) (*pro
 	if err := cp.Run(); err != nil {
 		return fail(fmt.Errorf("docker cp: %s %w", strings.TrimSpace(errb.String()), err))
 	}
-	errb.Reset()
+	rc := &RestoreContext{OldRef: b.Ref, Project: p, DumpInContainer: inCtr, archive: fnPath}
+	handled := false
+	for _, part := range allParts() {
+		if part.LoadDump == nil {
+			continue
+		}
+		h, err := part.LoadDump(ctx, s.a, rc)
+		if err != nil {
+			return fail(err)
+		}
+		if h {
+			handled = true
+			break
+		}
+	}
 	// pg_restore as superuser keeps the owners of the dump (the roles exist in
 	// every project DB). --clean replaces the objects that the new project
 	// already has from the template.
-	rs := exec.CommandContext(ctx, docker, "exec", ctr, "pg_restore", "-U", "supabase_admin", "-d", p.DBName,
-		"--clean", "--if-exists", inCtr)
-	rs.Stderr = &errb
-	runErr := rs.Run()
-	if errs := restoreErrors(errb.String()); len(errs) > 0 {
-		return fail(fmt.Errorf("pg_restore: %s", strings.Join(firstN(errs, 5), "; ")))
-	} else if runErr != nil {
-		return fail(fmt.Errorf("pg_restore: %s %w", strings.TrimSpace(errb.String()), runErr))
+	if !handled {
+		if err := PgRestore(ctx, s.a, p.DBName, "", "", "--clean", "--if-exists", inCtr); err != nil {
+			return fail(err)
+		}
 	}
 	if tarPath != "" {
 		if err := untarGz(tarPath, filepath.Join(s.a.Cfg.DataDir, "storage", p.Ref)); err != nil {
@@ -118,6 +128,13 @@ func (s *Service) Restore(ctx context.Context, id int64, o RestoreOptions) (*pro
 		}
 		if len(secrets) > 0 {
 			s.a.Log.Warn("restored functions need their secrets set again", "ref", p.Ref, "secrets", strings.Join(secrets, ","))
+		}
+	}
+	for _, part := range allParts() {
+		if part.After != nil {
+			if err := part.After(ctx, s.a, rc); err != nil {
+				return fail(err)
+			}
 		}
 	}
 	if err := m.Start(ctx, p.Ref); err != nil {

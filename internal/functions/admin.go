@@ -158,7 +158,18 @@ func (s *Service) apiDeploy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := s.install(p.Ref, lay, selected, prune); err != nil {
+	owned, err := s.ownedSlugs(r.Context(), p.Ref)
+	if err != nil {
+		admin.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	for _, n := range selected {
+		if o, ok := owned[n]; ok {
+			admin.WriteError(w, http.StatusBadRequest, "function "+n+" belongs to plugin "+o+": manage it with kilerstack plugin")
+			return
+		}
+	}
+	if err := s.install(p.Ref, lay, selected, prune, owned); err != nil {
 		s.m.Log.Error("functions: install", "ref", p.Ref, "err", err)
 		admin.WriteError(w, http.StatusInternalServerError, "install failed: "+err.Error())
 		return
@@ -197,7 +208,7 @@ func (s *Service) apiDeploy(w http.ResponseWriter, r *http.Request) {
 // install moves the new files from the staging tree into functions/<ref>/.
 // Shared entries and the selected functions are replaced. With prune, function
 // directories that are not in the archive are removed.
-func (s *Service) install(ref string, lay *Layout, selected []string, prune bool) error {
+func (s *Service) install(ref string, lay *Layout, selected []string, prune bool, owned map[string]string) error {
 	dst := s.projectDir(ref)
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
@@ -227,7 +238,7 @@ func (s *Service) install(ref string, lay *Layout, selected []string, prune bool
 		for _, e := range ents {
 			n := e.Name()
 			if e.IsDir() && !strings.HasPrefix(n, "_") && !strings.HasPrefix(n, ".") && hasEntrypoint(filepath.Join(dst, n)) &&
-				!contains(lay.Functions, n) {
+				!contains(lay.Functions, n) && owned[n] == "" {
 				if err := os.RemoveAll(filepath.Join(dst, n)); err != nil {
 					return err
 				}
@@ -257,7 +268,10 @@ func (s *Service) record(ctx context.Context, ref string, selected, noJWT []stri
 		}
 	}
 	if prune {
-		if _, err := tx.Exec(ctx, `delete from functions where ref=$1 and not (slug = any($2))`, ref, inArchive); err != nil {
+		// Plugin functions stay: the plugin owns them.
+		if _, err := tx.Exec(ctx, `delete from functions f where f.ref=$1 and not (f.slug = any($2))
+			and not exists (select from function_settings fs where fs.ref = f.ref and fs.slug = f.slug and fs.owner is not null)`,
+			ref, inArchive); err != nil {
 			return err
 		}
 	}
@@ -318,6 +332,10 @@ func (s *Service) apiPatch(w http.ResponseWriter, r *http.Request) {
 		admin.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if cur.Owner != "" {
+		admin.WriteError(w, http.StatusBadRequest, "function "+slug+" belongs to plugin "+cur.Owner+": its settings come from the plugin manifest")
+		return
+	}
 	if b.VerifyJWT != nil {
 		if _, err := tx.Exec(ctx, `update functions set verify_jwt=$3 where ref=$1 and slug=$2`, p.Ref, slug, *b.VerifyJWT); err != nil {
 			admin.WriteError(w, http.StatusInternalServerError, err.Error())
@@ -372,6 +390,13 @@ func (s *Service) apiDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.deploy.Lock()
 	defer s.deploy.Unlock()
+	if owner, _, err := OwnerOf(r.Context(), s.m, p.Ref, slug); err != nil {
+		admin.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	} else if owner != "" {
+		admin.WriteError(w, http.StatusBadRequest, "function "+slug+" belongs to plugin "+owner+": uninstall or update the plugin instead")
+		return
+	}
 	tag, err := s.m.Meta.Exec(r.Context(), `delete from functions where ref=$1 and slug=$2`, p.Ref, slug)
 	if err != nil {
 		admin.WriteError(w, http.StatusInternalServerError, err.Error())
@@ -459,6 +484,10 @@ func (s *Service) apiPutSecrets(w http.ResponseWriter, r *http.Request) {
 	for k := range kv {
 		if reservedSecret(k) {
 			admin.WriteError(w, http.StatusBadRequest, k+": names that start with SUPABASE_ are reserved")
+			return
+		}
+		if pluginSecret(k) {
+			admin.WriteError(w, http.StatusBadRequest, k+": names that start with PLUGIN_ belong to plugins: use kilerstack plugin secret")
 			return
 		}
 	}

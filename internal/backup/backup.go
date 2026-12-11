@@ -61,6 +61,8 @@ const (
 	KindManual    = "manual"
 	KindNightly   = "nightly"
 	KindPreDelete = "pre-delete" // taken by the panel before it deletes a project
+	// KindPreUninstall is taken before a plugin is uninstalled (internal/plugin).
+	KindPreUninstall = "pre-uninstall"
 )
 
 // ErrNotFound is returned for an unknown backup ID.
@@ -200,10 +202,18 @@ func (s *Service) Run(ctx context.Context, ref, kind string) (*Backup, error) {
 		}
 	}
 	fnDir := filepath.Join(s.a.Cfg.DataDir, "functions", ref)
-	if info, err := os.Stat(fnDir); err == nil && info.IsDir() {
+	extra, err := partFiles(dctx, s.a, ref)
+	if err != nil {
+		removeAll()
+		return nil, fmt.Errorf("functions archive: %w", err)
+	}
+	if info, err := os.Stat(fnDir); err != nil || !info.IsDir() {
+		fnDir = ""
+	}
+	if fnDir != "" || len(extra) > 0 {
 		b.FunctionsPath = relDir + "/" + ts + ".functions.tar.gz"
 		tarPath, _ := s.abs(b.FunctionsPath)
-		n, err := s.functionsArchive(dctx, ref, fnDir, tarPath)
+		n, err := s.functionsArchive(dctx, ref, fnDir, tarPath, extra)
 		if err != nil {
 			removeAll()
 			os.Remove(tarPath)

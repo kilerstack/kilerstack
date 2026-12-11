@@ -141,6 +141,11 @@ func (h *handler) ServeProject(w http.ResponseWriter, r *http.Request, p *projec
 		h.s.metrics.record(p.Ref, slug, r.Method, strings.TrimPrefix(r.URL.Path, prefix+"/"+slug), st, time.Since(began))
 	}()
 
+	// A function of a disabled plugin does not run.
+	if fn.Disabled {
+		writeErr(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "This function is disabled (its plugin is disabled)")
+		return
+	}
 	// Like the apikey check of other routes: no Authorization header means
 	// the apikey acts as the bearer token.
 	if strings.TrimSpace(r.Header.Get("Authorization")) == "" {
@@ -170,7 +175,11 @@ func (h *handler) ServeProject(w http.ResponseWriter, r *http.Request, p *projec
 	}
 	var netHdr string
 	if h.s.builtin {
-		netHdr = netHeader(fn.NetAllow, h.s.internalProjectURL(ctx, p.Ref), fn.Isolated)
+		allow := fn.NetAllow
+		if len(env.net) > 0 { // an owned function also reaches what its owner adds (the database)
+			allow = append(append([]string{}, fn.NetAllow...), env.net...)
+		}
+		netHdr = netHeader(allow, h.s.internalProjectURL(ctx, p.Ref), fn.Isolated)
 	}
 	if err := h.s.EnsureRuntime(ctx); err != nil {
 		h.s.m.Log.Error("functions: runtime", "err", err)
