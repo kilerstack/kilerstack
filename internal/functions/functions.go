@@ -148,6 +148,7 @@ type envState struct {
 	hash   string   // changes when any variable changes
 	header string   // base64 of the JSON object, the X-Gb-Env value
 	net    []string // hosts an owned function may reach besides its list (OwnerEnv.Net)
+	uiOnly bool     // a plugin UI function: only CallOwned runs it (OwnerEnv.UIOnly)
 }
 
 // envEntry is what a project's functions share: the SUPABASE_* values and the

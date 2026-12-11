@@ -1,0 +1,22 @@
+# Test plugin of e2e/panel-plugins-ui.test.mjs: a ui function that uses every
+# component of the catalog, and actions that break the protocol on purpose.
+schema: 1
+id: ui-demo
+name: UI demo
+version: 1.0.0
+summary: Server-driven pages that the panel e2e suite draws, drives and escapes.
+kilerstack: ">=0.0.0"
+
+permissions:
+  - read:auth.users(id,email)
+
+functions:
+  - { slug: ui, verify_jwt: false, ui: true }
+
+ui:
+  allow_links: [docs.example.com]
+  pages:
+    - { id: main, title: Everything, function: ui }
+    - { id: other, title: Other page, function: ui }
+
+health: test/health.sql

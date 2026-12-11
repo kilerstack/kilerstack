@@ -39,5 +39,25 @@ Add or change a plugin:
 `go test ./internal/plugin` fails when `index.json` does not match the directories. The SHA-256 is the hash of
 the deterministic `.tar.gz` that `kilerstack plugin pack plugins/<id>` writes.
 
+## A plugin with a UI
+
+A page in the panel can be declarative (`blocks:` in the manifest) or drawn by a **ui function**: the function
+answers a tree of blocks as plain JSON, the panel validates it and draws it with its own components (forms,
+editable tables, tabs, dialogs, charts). No plugin code runs in the panel. The catalog and the protocol:
+[docs/plugins.md](../docs/plugins.md#server-driven-pages).
+
+1. Start from `kilerstack plugin new <id>`: it writes a manifest with a ui function and its page, and copies the SDK
+   (`sdk/ui.ts`) into `functions/ui/`.
+2. In the manifest: `functions: [{slug: ui, ui: true}]` and `ui.pages: [{id: main, title: Main, function: ui}]`.
+   Links to outside hosts need `ui.allow_links`.
+3. Write the function with the SDK: `handler(async ({action, values, state, db}) => answer([...blocks], {toast}))`.
+   `db` is the plugin login. Treat `action` and `values` as user input.
+4. Run `kilerstack plugin dev . --project <ref>` and open the page in the panel: every save redeploys.
+5. When `sdk/ui.ts` changes, copy it into every ui function directory (`go test ./internal/cli` checks the copies).
+
+The four plugins here are examples: app-config (an editable table, a JSON form), account-deletion (tabs, paging, row
+actions, a detail dialog), revenuecat-sync (a search form, a card, a bar chart) and fcm-push (a user picker, the result
+per device, a line chart).
+
 A plugin in this catalog follows the quality bar of the standard: a README with every permission and why, a
 health check when it depends on an outside service, and an e2e test.

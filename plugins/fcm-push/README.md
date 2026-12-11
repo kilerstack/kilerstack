@@ -7,6 +7,7 @@ device token for the signed-in user; your server (or an Edge Function of yours) 
 
 | Permission | Why |
 |---|---|
+| `read:auth.users(id,email)` | The panel: the user picker of **Send test** and the e-mails on **Devices** (version 1.1.0). The functions read no other user data. |
 | `net:fcm.googleapis.com` | Send messages (`/v1/projects/<project>/messages:send`). |
 | `net:oauth2.googleapis.com` | Exchange the service account's signed JWT for an access token. |
 | `cron` | The job `prune` runs daily (04:30 UTC): it deletes devices not seen for 60 days and log rows older than 30 days. |
@@ -79,6 +80,18 @@ Answer:
 
 Errors answer `{"error": "..."}` with status 400 (input), 403, 405, 500, 502 (OAuth or FCM unreachable) or 503 (the
 service account is missing or broken).
+
+## Panel
+
+Besides the Overview page, the ui function `fcm-push-ui` draws two pages (only the panel can call it:
+`/functions/v1/fcm-push-ui` answers 404):
+
+- **Send test**: pick a user (search by e-mail), write a title, a body and optional data (a JSON object of strings),
+  and send. The same code as `send` runs (`push.ts`); the result shows one row per device (sent, failed or
+  unregistered, with FCM's error), and an unregistered device is deleted. A chart shows the sent and failed messages
+  of the last 14 days.
+- **Devices**: every registered device with its user's e-mail, platform, app version and last seen time. Search by
+  e-mail, user id or platform; page through; delete a device (it asks first). The token is never shown.
 
 ## How it works
 

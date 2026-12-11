@@ -2,48 +2,49 @@
   {
     "id": "account-deletion",
     "name": "Account deletion",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "summary": "Store-required in-app account deletion with a grace period, optional approval and an anonymous audit log.",
     "permissions": [
       "read:auth.users(id)",
       "write:auth.users",
       "cron"
     ],
-    "sha256": "79266b422e598eed74902146213711d507b97dd091dd5edff9f4fd6f6f0e762b",
-    "size": 7195
+    "sha256": "aaebc628d30ffff335a060d2045405caccae8af1166eac61e23068d43dff48c3",
+    "size": 14465
   },
   {
     "id": "app-config",
     "name": "App config",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "summary": "Force update, maintenance mode, feature flags and remote config values for mobile apps.",
     "permissions": [],
-    "sha256": "2d2843963c9917b788d868bb14a7fc7e33767e952a32919b1746c8581af3f737",
-    "size": 6880
+    "sha256": "d2a9e268fbc105416e8c01b80c732077ccae74906755efaccf4d7106eb942b58",
+    "size": 14513
   },
   {
     "id": "fcm-push",
     "name": "Firebase push",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "summary": "Register device tokens and send push notifications through Firebase Cloud Messaging (HTTP v1).",
     "permissions": [
+      "read:auth.users(email,id)",
       "net:fcm.googleapis.com",
       "net:oauth2.googleapis.com",
       "cron"
     ],
-    "sha256": "582c271ed6080000fbf31f9bb9e49b31393ce1392f7d9951c618147025a90443",
-    "size": 9290
+    "sha256": "ee2107d31dc4a90a4f8cd268d8901c1673bc373af94ea9314511cd0fb16b3fcf",
+    "size": 17822
   },
   {
     "id": "revenuecat-sync",
     "name": "RevenueCat sync",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "summary": "Keep subscriptions in sync from RevenueCat webhooks and check them in RLS with is_premium(user).",
     "permissions": [
       "net:api.revenuecat.com",
       "cron"
     ],
-    "sha256": "ec8fddb05ec7ef207d21f294fd212fa8de13c75f980850762bcffe63c20c2c80",
-    "size": 8547
+    "sha256": "14665ae8a88e3c240273eccafe4a981c632002517b79de4877a1b9279ae4c966",
+    "size": 16384
   }
 ]

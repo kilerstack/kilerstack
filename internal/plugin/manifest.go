@@ -84,9 +84,10 @@ type Trigger struct {
 	Run    string   `yaml:"run" json:"run"`
 }
 
-// UI holds the panel pages. Phase 1a validates and stores them only.
+// UI holds the panel pages and the hosts their links may go to.
 type UI struct {
-	Pages []Page `yaml:"pages" json:"pages"`
+	Pages      []Page   `yaml:"pages" json:"pages"`
+	AllowLinks []string `yaml:"allow_links" json:"allow_links,omitempty"`
 }
 
 // Page is one panel page: a server-driven function or declarative blocks.
@@ -208,7 +209,7 @@ var (
 		"triggers":    {elem: &shape{keys: map[string]*shape{"table": leaf, "events": leaf, "run": leaf}}},
 		"exports":     leaf,
 		"ui": {keys: map[string]*shape{"pages": {elem: &shape{keys: map[string]*shape{
-			"id": leaf, "title": leaf, "function": leaf, "blocks": {elem: blockShape}}}}}},
+			"id": leaf, "title": leaf, "function": leaf, "blocks": {elem: blockShape}}}}, "allow_links": leaf}},
 		"health": leaf,
 	}}
 )

@@ -53,8 +53,9 @@ Project backups include the deployed functions.
 **Plugins** add one feature to a project (push, remote config, account deletion) as a bundle of SQL migrations, Edge
 Functions, cron jobs, settings and secrets, with a permission list the server enforces: each plugin gets its own
 schema and database login, and its functions run isolated with a network list. Manage them in the panel (Plugins:
-catalog, install review with every permission, settings, secrets, updates with the permission diff, declarative
-pages) or with `kilerstack plugin lint|pack|index|install|update|uninstall`; see [docs/plugins.md](docs/plugins.md)
+catalog, install review with every permission, settings, secrets, updates with the permission diff, and the plugin's
+own pages: forms, editable tables and charts that a plugin describes as data and the panel draws) or with
+`kilerstack plugin lint|pack|index|install|update|uninstall|new|dev`; see [docs/plugins.md](docs/plugins.md)
 and [docs/ops.md](docs/ops.md#plugins). Plugin functions need `KILERSTACK_FUNCTIONS=builtin`.
 
 The binary ships four plugins ([plugins/](plugins/README.md)): **app-config** (force update, maintenance mode,

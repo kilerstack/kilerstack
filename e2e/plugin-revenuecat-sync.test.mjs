@@ -2,7 +2,8 @@
 // project: RevenueCat webhook events, is_premium() in an RLS policy of the
 // app, status with a user JWT, and refresh against a local mock of the
 // RevenueCat REST API (the shipped manifest names only api.revenuecat.com;
-// the test updates a copy that also names the mock host).
+// the test updates a copy that also names the mock host). The panel page
+// Subscribers (a ui function) searches, shows and refreshes a subscriber.
 //
 //   KILERSTACK_FUNCTIONS=builtin KILERSTACK_FUNCTIONS_IMAGE=<local image> node --test plugin-revenuecat-sync.test.mjs
 import { test, before, after } from 'node:test'
@@ -11,7 +12,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { startServer, createProject, deleteProject, psqlReload } from './helpers/server.mjs'
-import { BUILTIN, pluginContext, sqlAs, copyPlugin, mockServer, tarOf } from './helpers/plugins.mjs'
+import { BUILTIN, pluginContext, sqlAs, copyPlugin, mockServer, tarOf, findBlock } from './helpers/plugins.mjs'
+import { panelSession } from './helpers/panel.mjs'
 
 const ID = 'revenuecat-sync'
 const S = 'plugin_revenuecat_sync'
@@ -250,6 +252,47 @@ test('refresh reads the subscriber from the RevenueCat API (mock) and stores it'
   assert.equal(r.status, 502)
   assert.doesNotMatch(r.text, /sk_wrong/)
   assert.equal(row(u.id, 'pro'), 'active|true|yearly')
+})
+
+test('ui page Subscribers: search with field errors, entitlements, refresh, events chart', b, async () => {
+  const u = await ctx.signUp()
+  const ui = (body) => ctx.ui(ID, 'subscribers', body)
+  let a = await ui({})
+  const c = findBlock(a.blocks, (x) => x.type === 'chart')
+  assert.equal(c.series[0].points.length, 14)
+  assert.ok(c.series[0].points.at(-1).y >= 20, 'the events of today')
+  assert.equal(findBlock(a.blocks, (x) => x.type === 'card'), null, 'no subscriber yet')
+  a = await ui({ action: 'search', target: 'search', values: { user: 'not-a-uuid' } })
+  assert.equal(a.errors.user, 'Enter a user id (a UUID).')
+  assert.match((await ui({ action: 'search', values: {} })).errors.user, /Enter a user id or/)
+  // A webhook made one entitlement; the search shows it.
+  await hook(ev('INITIAL_PURCHASE', u.id))
+  a = await ui({ action: 'search', target: 'search', values: { user: u.id } })
+  let card = findBlock(a.blocks, (x) => x.type === 'card')
+  assert.equal(card.title, `Subscriber ${u.id}`)
+  assert.deepEqual(findBlock(card.blocks, (x) => x.type === 'badge'), { type: 'badge', text: 'premium', tone: 'ok' })
+  assert.deepEqual(findBlock(card.blocks, (x) => x.type === 'table').rows.map((r) => r.entitlement_id), ['premium'])
+  assert.deepEqual(card.actions[0].values, { user: u.id })
+  // Refresh uses the same code as the refresh function (the mock RevenueCat API).
+  await ctx.secrets(ID, { REVENUECAT_API_KEY: 'sk_test_key' })
+  a = await ui({ action: 'refresh', state: a.state, values: { user: u.id } })
+  assert.equal(a.toast.text, 'Refreshed: 3 entitlement(s), premium')
+  assert.equal(mock.requests.at(-1).url, `/v1/subscribers/${u.id}`)
+  card = findBlock(a.blocks, (x) => x.type === 'card')
+  assert.deepEqual(findBlock(card.blocks, (x) => x.type === 'table').rows.map((r) => r.entitlement_id), ['lifetime', 'premium', 'pro'])
+  await ctx.secrets(ID, { REVENUECAT_API_KEY: 'sk_wrong' })
+  a = await ui({ action: 'refresh', values: { user: u.id } })
+  assert.deepEqual(a.toast, { tone: 'danger', text: 'Refresh failed: RevenueCat answered 401' })
+  // An anonymous RevenueCat id.
+  await hook(ev('INITIAL_PURCHASE', '$RCAnonymousID:ui1'))
+  a = await ui({ action: 'search', values: { app_user_id: '$RCAnonymousID:ui1' } })
+  assert.equal(findBlock(a.blocks, (x) => x.type === 'card').title, 'Subscriber $RCAnonymousID:ui1')
+  // The plugin cannot read auth.users: the panel draws the user field as a plain uuid input.
+  const p = await panelSession(srv)
+  const html = (await p.html(`/projects/${proj.ref}/plugins/${ID}/pages/subscribers`)).text
+  assert.match(html, /name="s:user"[^>]*pattern="\[0-9a-fA-F\]\{8\}/)
+  assert.doesNotMatch(html, /\/_users"/)
+  assert.equal((await ctx.fn(`${ID}-ui`, { jwt: u.jwt, body: { ui: 1, page: 'subscribers', action: 'refresh', values: { user: u.id } } })).status, 404)
 })
 
 test('Overview page and event pruning', b, async () => {

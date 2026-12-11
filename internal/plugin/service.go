@@ -56,6 +56,7 @@ type Service struct {
 	mu     sync.Mutex
 	locks  map[string]*sync.Mutex // one plugin operation per project at a time
 	logins sync.Map               // "<ref>/<id>" -> time the login was last checked
+	ui     uiLimiter              // rate limit of the UI route (ui.go)
 }
 
 var (
@@ -166,7 +167,13 @@ func ownerEnv(ctx context.Context, m *project.Manager, p *project.Project, owner
 	for k, v := range EffectiveSettings(r.Manifest, stored) {
 		env[SettingEnv(owner, k)] = ValueText(v)
 	}
-	return &functions.OwnerEnv{Env: env, Net: []string{m.Cfg.DBHost() + ":5432"}, SecretPrefix: SecretPrefix(owner)}, nil
+	var ui []string
+	for _, f := range r.Manifest.Functions {
+		if f.UI {
+			ui = append(ui, FunctionName(owner, f.Slug))
+		}
+	}
+	return &functions.OwnerEnv{Env: env, Net: []string{m.Cfg.DBHost() + ":5432"}, SecretPrefix: SecretPrefix(owner), UIOnly: ui}, nil
 }
 
 // jobLogin lets internal/cron run a plugin job as the plugin login.

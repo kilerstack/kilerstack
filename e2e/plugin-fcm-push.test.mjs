@@ -2,7 +2,8 @@
 // local mock of FCM HTTP v1 and Google OAuth. The test makes a throwaway RSA
 // key, checks the RS256 assertion the plugin signs with it, and checks the
 // message bodies. The shipped manifest names only the Google hosts; the test
-// installs a copy whose net: list also names the mock.
+// installs a copy whose net: list also names the mock. The panel pages Send
+// test and Devices (a ui function) use the same sending code.
 //
 //   KILERSTACK_FUNCTIONS=builtin KILERSTACK_FUNCTIONS_IMAGE=<local image> node --test plugin-fcm-push.test.mjs
 import { test, before, after } from 'node:test'
@@ -12,7 +13,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { startServer, createProject, deleteProject } from './helpers/server.mjs'
-import { BUILTIN, pluginContext, sqlAs, copyPlugin, mockServer, pluginLogin } from './helpers/plugins.mjs'
+import { BUILTIN, pluginContext, sqlAs, copyPlugin, mockServer, pluginLogin, findBlock } from './helpers/plugins.mjs'
+import { panelSession } from './helpers/panel.mjs'
 
 const ID = 'fcm-push'
 const S = 'plugin_fcm_push'
@@ -76,7 +78,7 @@ after(async () => {
 test('the catalog package installs (dry run); a copy that may reach the mock is installed', b, async () => {
   const dry = await ctx.api('POST', '/install-from-catalog?dry_run=true', { id: ID })
   assert.equal(dry.status, 200, dry.text)
-  assert.deepEqual(dry.json.permissions, ['net:fcm.googleapis.com', 'net:oauth2.googleapis.com', 'cron'])
+  assert.deepEqual(dry.json.permissions, ['read:auth.users(email,id)', 'net:fcm.googleapis.com', 'net:oauth2.googleapis.com', 'cron'])
   assert.deepEqual(dry.json.triggers, ['plugin_fcm_push__1: after delete on auth.users -> plugin_fcm_push.on_user_delete'])
   assert.doesNotMatch(fs.readFileSync(path.join('..', 'plugins', ID, 'kilerstack-plugin.yaml'), 'utf8'), /host\.docker|127\.0\.0|localhost/)
   const dir = copyPlugin(work, ID, (m) => m.replace('  - cron\n', `  - cron\n  - net:${mock.host}\n`))
@@ -231,6 +233,78 @@ test('deleting a user removes the devices (trigger on auth.users)', b, async () 
   assert.equal(r.status, 200, await r.text())
   assert.equal(q(`select count(*) from ${S}.devices where user_id = '${alice.id}'`), '0')
   assert.equal(q(`select count(*) from pg_trigger where tgname = 'plugin_fcm_push__1'`), '1')
+})
+
+test('ui page Send test: user picker, field errors, the result per device, a chart per day', b, async () => {
+  const dave = await ctx.signUp()
+  assert.equal((await register(dave, { token: 'ui-ok-1', platform: 'ios' })).status, 200)
+  assert.equal((await register(dave, { token: 'dead-ui-1', platform: 'android' })).status, 200)
+  const ui = (body) => ctx.ui(ID, 'send', body)
+  let a = await ui({})
+  const f = findBlock(a.blocks, (x) => x.type === 'form')
+  assert.deepEqual(f.fields.map((x) => `${x.name}:${x.type}`), ['user:user', 'title:text', 'body:textarea', 'data:json'])
+  const c = findBlock(a.blocks, (x) => x.type === 'chart')
+  assert.deepEqual(c.series.map((x) => x.name), ['sent', 'failed'])
+  assert.ok(c.series[0].points.at(-1).y >= 4, 'today counts the sends of the earlier tests')
+  // Field errors: the picker value, the title, the data JSON.
+  assert.equal((await ui({ action: 'send', target: 'test', values: { user: 'nobody' } })).errors.user, 'Pick a user (a user id).')
+  assert.equal((await ui({ action: 'send', values: { user: crypto.randomUUID(), title: 't' } })).errors.user, 'No user has this id.')
+  assert.match((await ui({ action: 'send', values: { user: dave.id, title: '', body: 'b' } })).errors.title, /title is required/)
+  assert.match((await ui({ action: 'send', values: { user: dave.id, title: 't', body: 'b', data: { n: 1 } } })).errors.data, /data\.n must be a string/)
+  // A real send through the mock: one device gets it, the dead token goes.
+  const before = fcmCalls().length
+  a = await ui({ action: 'send', target: 'test', values: { user: dave.id, title: 'Hi', body: 'from the panel', data: { screen: 'inbox' } } })
+  assert.equal(a.toast.text, 'Sent to 1 of 2 device(s)')
+  assert.equal(a.toast.tone, 'warn')
+  assert.equal(fcmCalls().length - before, 2)
+  const msgs = fcmCalls().slice(before).map((r) => JSON.parse(r.body).message)
+  assert.ok(msgs.every((m) => m.data?.screen === 'inbox' && m.notification.title === 'Hi'), JSON.stringify(msgs))
+  const card = findBlock(a.blocks, (x) => x.type === 'card')
+  assert.equal(card.title, 'Result: 1 sent, 1 failed')
+  const rows = findBlock(card.blocks, (x) => x.type === 'table').rows
+  assert.deepEqual(rows.map((r) => `${r.platform}:${r.status.text}`).sort(), ['android:unregistered', 'ios:sent'])
+  assert.doesNotMatch(JSON.stringify(a), /ui-ok-1|dead-ui-1/, 'no token in the answer')
+  assert.equal(q(`select count(*) from ${S}.devices where user_id = '${dave.id}'`), '1')
+  // The plugin may read auth.users(id, email): the picker searches by e-mail, as the plugin login.
+  const hits = await ctx.api('GET', `/${ID}/users?q=${encodeURIComponent(dave.email.slice(0, 18))}`)
+  assert.equal(hits.status, 200, hits.text)
+  assert.ok(hits.json.users.some((u) => u.id === dave.id && u.email === dave.email))
+  const p = await panelSession(srv)
+  const page = await p.html(`/projects/${proj.ref}/plugins/${ID}/pages/send`)
+  assert.match(page.text, /hx-get="\/projects\/[^/]+\/plugins\/fcm-push\/_users"/)
+  assert.match(page.text, /<svg class="ui-svg ui-chart-line"/)
+  const opts = await p.hx(`/projects/${proj.ref}/plugins/${ID}/_users?s:user=${encodeURIComponent(dave.email)}`)
+  assert.match(opts.text, new RegExp(`<option value="${dave.id}">`))
+  assert.equal((await ctx.fn(`${ID}-ui`, { jwt: proj.serviceKey, body: { ui: 1, page: 'send', action: 'send', values: { user: dave.id, title: 't', body: 'b' } } })).status, 404)
+})
+
+test('ui page Devices: search, paging, delete; never a token', b, async () => {
+  q(`insert into ${S}.devices (user_id, token, platform) select '${carol.id}', 'page-' || g, 'web' from generate_series(1, 25) g`)
+  const ui = (body) => ctx.ui(ID, 'devices', body)
+  let a = await ui({})
+  let t = findBlock(a.blocks, (x) => x.type === 'table')
+  const total = Number(q(`select count(*) from ${S}.devices`))
+  assert.deepEqual(t.paging, { page: 1, page_size: 20, total, action: 'page' })
+  assert.equal(t.rows.length, 20)
+  assert.doesNotMatch(JSON.stringify(a), /page-1\b|"token"/)
+  a = await ui({ action: 'page', state: a.state, values: { page: 2, page_size: 20 } })
+  t = findBlock(a.blocks, (x) => x.type === 'table')
+  assert.equal(t.rows.length, total - 20)
+  // Search by e-mail keeps the paging state in the signed state; the platform works too.
+  a = await ui({ action: 'search', state: a.state, values: { q: carol.email } })
+  t = findBlock(a.blocks, (x) => x.type === 'table')
+  assert.equal(t.paging.total, Number(q(`select count(*) from ${S}.devices where user_id = '${carol.id}'`)))
+  assert.ok(t.rows.every((r) => r.email === carol.email))
+  assert.equal(findBlock(a.blocks, (x) => x.type === 'form').fields[0].default, carol.email)
+  t = findBlock((await ui({ action: 'search', values: { q: 'web' } })).blocks, (x) => x.type === 'table')
+  assert.ok(t.paging.total >= 25 && t.rows.every((r) => r.platform === 'web'))
+  // Delete one device (the row action asks first).
+  assert.match(t.row_actions[0].confirm, /Delete this device/)
+  const id = t.rows[0].id
+  a = await ui({ action: 'delete', values: { id } })
+  assert.equal(a.toast.text, `Deleted device ${id}`)
+  assert.equal(q(`select count(*) from ${S}.devices where id = ${id}`), '0')
+  q(`delete from ${S}.devices where token like 'page-%'`)
 })
 
 test('Overview page, daily prune, uninstall', b, async () => {

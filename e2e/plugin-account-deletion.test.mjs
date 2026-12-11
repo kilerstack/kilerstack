@@ -1,13 +1,14 @@
 // The account-deletion catalog plugin (plugins/account-deletion) in a real
 // project: users signed up through auth ask for deletion with their JWTs;
-// the cron procedure deletes them one transaction at a time.
+// the cron procedure deletes them one transaction at a time. The panel page
+// Requests (a ui function) approves, rejects and deletes.
 //
 //   KILERSTACK_FUNCTIONS=builtin KILERSTACK_FUNCTIONS_IMAGE=<local image> node --test plugin-account-deletion.test.mjs
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { startServer, createProject, deleteProject } from './helpers/server.mjs'
-import { BUILTIN, pluginContext, sqlAs, pluginLogin, sleep } from './helpers/plugins.mjs'
+import { BUILTIN, pluginContext, sqlAs, pluginLogin, sleep, findBlock } from './helpers/plugins.mjs'
 
 const ID = 'account-deletion'
 const S = 'plugin_account_deletion'
@@ -203,6 +204,52 @@ test('the cron job runs process_due as the plugin login, one commit per user', b
     where j.jobname = 'plugin:${ID}:process-due' order by d.runid desc limit 1`)
   assert.equal(run, `succeeded|${login}`)
   q(`update cron.job set schedule = '*/10 * * * *' where jobname = 'plugin:${ID}:process-due'`)
+})
+
+test('ui page Requests: stats, status tabs, paging, approve, reject, delete now, details', b, async () => {
+  await ctx.settings(ID, { mode: 'manual', grace_days: 3 })
+  const [h, i, j] = [await newUser(), await newUser(), await newUser()]
+  const [rh, ri, rj] = [(await fn('request', h)).json.request, (await fn('request', i)).json.request, (await fn('request', j)).json.request]
+  const ui = (body) => ctx.ui(ID, 'requests', body)
+  let a = await ui({})
+  const st = Object.fromEntries(findBlock(a.blocks, (x) => x.type === 'stats').items.map((x) => [x.label, x.value]))
+  assert.equal(st.Open, 3)
+  let t = findBlock(a.blocks, (x) => x.type === 'table')
+  assert.deepEqual(t.rows.map((r) => r.id).sort(), [rh.id, ri.id, rj.id].sort())
+  assert.deepEqual(t.paging, { page: 1, page_size: 25, total: 3, action: 'page' })
+  assert.deepEqual(t.rows[0].status, { text: 'requested', tone: 'info' })
+  assert.match(t.row_actions.find((x) => x.action === 'delete_now').confirm, /cannot be undone/)
+  // Approve one; the tab "Approved" then lists it (the tab is kept in the signed state).
+  a = await ui({ action: 'approve', state: a.state, values: { id: rh.id } })
+  assert.equal(a.toast.text, `Approved request ${rh.id}`)
+  assert.equal((await ui({ action: 'approve', state: a.state, values: { id: rh.id } })).toast.tone, 'warn', 'approve twice')
+  a = await ui({ action: 'tab', state: a.state, values: { tab: 'approved' } })
+  assert.equal(findBlock(a.blocks, (x) => x.type === 'tabs').active, 'approved')
+  assert.deepEqual(findBlock(a.blocks, (x) => x.type === 'table').rows.map((r) => r.id), [rh.id])
+  const kept = await ui({ state: a.state })
+  assert.equal(findBlock(kept.blocks, (x) => x.type === 'tabs').active, 'approved', 'the state brings the tab back')
+  // Paging past the end gives an empty page; the panel sends {page, page_size}.
+  t = findBlock((await ui({ action: 'page', state: a.state, values: { page: 2, page_size: 25 } })).blocks, (x) => x.type === 'table')
+  assert.equal(t.paging.page, 2)
+  assert.equal(t.rows.length, 0)
+  // Reject and delete now; details open a dialog.
+  a = await ui({ action: 'reject', values: { id: ri.id } })
+  assert.equal(a.toast.text, `Rejected request ${ri.id}`)
+  // The note names the caller (here the admin token) for the audit trail.
+  assert.match(q(`select status || '|' || note from ${S}.requests where id = ${ri.id}`), /^cancelled\|rejected by e2e-plugin-\S+ in the panel$/)
+  a = await ui({ action: 'delete_now', values: { id: rj.id } })
+  assert.equal(a.toast.text, `Deleted the user of request ${rj.id}`)
+  assert.equal(userExists(j), false)
+  a = await ui({ action: 'detail', values: { id: rj.id } })
+  const m = findBlock(a.blocks, (x) => x.type === 'modal')
+  assert.equal(m.open, true)
+  assert.equal(findBlock(m.blocks, (x) => x.type === 'json').value.status, 'completed')
+  assert.equal((await ui({ action: 'detail', values: { id: 'x' } })).toast.tone, 'warn')
+  // The ui function is for the panel only.
+  assert.equal((await ctx.fn(`${ID}-ui`, { jwt: proj.serviceKey, body: { ui: 1, page: 'requests', action: 'delete_now', values: { id: rh.id } } })).status, 404)
+  assert.ok(userExists(h))
+  await admin({ action: 'reject', id: rh.id })
+  await ctx.settings(ID, { mode: null, grace_days: null })
 })
 
 test('Overview page counts open, due, completed and failed requests', b, async () => {

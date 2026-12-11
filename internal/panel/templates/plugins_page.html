@@ -1,24 +1,12 @@
 {{define "title"}}{{if .Data.Title}}{{.Data.Title}}{{else}}Page{{end}} - Plugins{{end}}
 {{define "main"}}{{with .Data}}
 <nav class="pl-crumb" aria-label="Breadcrumb"><a href="/projects/{{.Ref}}/plugins">Plugins</a><span aria-hidden="true">/</span><a href="{{.Base}}">{{if .Name}}{{.Name}}{{else}}{{.ID}}{{end}}</a><span aria-hidden="true">/</span><b>{{if .Title}}{{.Title}}{{else}}{{.PageID}}{{end}}</b></nav>
-{{template "page-head" (dict "Title" (or .Title .PageID) "Desc" (printf "A page of plugin %s. Its numbers come from SQL that runs read-only as the plugin's own login." .ID))}}
-{{template "pl-blocks" .}}
+{{if .UI}}{{template "page-head" (dict "Title" (or .Title .PageID) "Desc" (printf "A page of plugin %s, drawn by the panel from what the plugin's ui function answers." .ID))}}
+{{template "ui-root" .UI}}{{else}}{{template "page-head" (dict "Title" (or .Title .PageID) "Desc" (printf "A page of plugin %s. Its numbers come from SQL that runs read-only as the plugin's own login." .ID))}}
+{{template "pl-blocks" .}}{{end}}
 {{end}}{{end}}
 
 {{/* The blocks of a page. Arg: *plPageView. The overview loads it with ?embed=1; paging replaces it. */}}
-{{define "pl-blocks"}}<div id="{{.Target}}" class="pl-blocks">{{template "banner" .Err}}{{$pv := .}}
-{{range .Blocks}}<div class="pl-block pl-block-{{.Type}}">
-{{if eq .Type "stats"}}<div class="pl-stats">{{range .Stats}}<div class="pl-stat"><span class="mono-label">{{.Label}}</span>{{if .Error}}<b>-</b><div class="err wrap-text">{{.Error}}</div>{{else}}<b>{{.Value}}</b>{{end}}</div>{{end}}</div>
-{{else if eq .Type "table"}}{{if .Error}}<div class="banner error" role="alert"><b>This table could not be read.</b><span class="wrap-text">{{.Error}}</span></div>
-{{else}}<div class="tbl-wrap"><table class="pl-tbl pl-data"><thead><tr>{{range .Cols}}<th scope="col"{{if .Num}} class="num"{{end}}{{if .Sorted}} aria-sort="{{if .Desc}}descending{{else}}ascending{{end}}"{{end}}><a class="pl-sort" href="{{.Href}}" hx-get="{{.Href}}&amp;embed=1" hx-target="#{{$pv.Target}}" hx-swap="outerHTML">{{.Name}}{{if .Sorted}}{{if .Desc}} ↓{{else}} ↑{{end}}{{end}}</a></th>{{end}}</tr></thead><tbody>
-{{range .Rows}}<tr>{{range .}}<td class="pl-cell{{if .Num}} num{{end}}" title="{{.Text}}">{{if .Null}}<span class="pl-null">NULL</span>{{else}}{{.Text}}{{end}}</td>{{end}}</tr>{{else}}<tr><td colspan="{{len .Cols}}" class="muted">No rows.</td></tr>{{end}}
-</tbody></table></div>
-{{with .Pager}}<div class="foot pl-foot"><span>{{if gt .Count 0}}Rows {{add (mul (sub .Page 1) .Size) 1}}-{{add (mul (sub .Page 1) .Size) .Count}}{{else}}0 rows{{end}}</span>
-<span class="pager">{{if gt .Page 1}}<a class="btn" href="{{.Prev}}" hx-get="{{.Prev}}&amp;embed=1" hx-target="#{{$pv.Target}}" hx-swap="outerHTML">Prev</a>{{else}}<button type="button" disabled>Prev</button>{{end}}
-{{if .HasMore}}<a class="btn" href="{{.Next}}" hx-get="{{.Next}}&amp;embed=1" hx-target="#{{$pv.Target}}" hx-swap="outerHTML">Next</a>{{else}}<button type="button" disabled>Next</button>{{end}}</span></div>{{end}}
-{{if .Truncated}}<p class="muted">The answer was cut at its size limit.</p>{{end}}{{end}}
-{{else if eq .Type "markdown"}}<div class="pl-md">{{.Markdown}}</div>
-{{else if eq .Type "alert"}}<div class="banner pl-alert{{with .Kind}} {{.}}{{end}}" role="{{if eq .Kind "error"}}alert{{else}}status{{end}}"><span class="wrap-text">{{.Text}}</span></div>
-{{else}}<div class="banner error" role="alert"><b>Unknown block.</b><span>{{.Error}}</span></div>{{end}}
-</div>{{else}}{{if not .Err}}<p class="muted">This page has no blocks.</p>{{end}}{{end}}
+{{define "pl-blocks"}}<div id="{{.Target}}" class="pl-blocks">{{template "banner" .Err}}
+{{range .Blocks}}<div class="pl-block pl-block-{{.Type}}">{{template "ui-node" .}}</div>{{else}}{{if not .Err}}<p class="muted">This page has no blocks.</p>{{end}}{{end}}
 </div>{{end}}

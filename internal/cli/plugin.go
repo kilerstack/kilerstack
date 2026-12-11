@@ -32,7 +32,9 @@ const pluginUsage = `  kilerstack plugin lint <dir|file.tar.gz> [--json]
   kilerstack plugin secret <id> --project <ref> KEY=value... | KEY --from-env VAR | KEY --stdin | --unset KEY
   kilerstack plugin update <dir|file.tar.gz> --project <ref> [--approve] [--dry-run] [--json]
   kilerstack plugin disable|enable|health <id> --project <ref>
-  kilerstack plugin uninstall <id> --project <ref> [--keep-data]`
+  kilerstack plugin uninstall <id> --project <ref> [--keep-data]
+  kilerstack plugin new <id> [--dir .]
+  kilerstack plugin dev <dir> --project <ref> [--approve] [--reset [--yes]]`
 
 func init() {
 	Register(Command{Name: "plugin", Usage: pluginUsage, Run: runPlugin})
@@ -66,6 +68,10 @@ func runPlugin(args []string) error {
 		return runPluginAction(args[0], rest)
 	case "uninstall":
 		return runPluginUninstall(rest)
+	case "new":
+		return runPluginNew(rest)
+	case "dev":
+		return runPluginDev(rest)
 	}
 	return fmt.Errorf("unknown plugin command %q\nusage:\n%s", args[0], pluginUsage)
 }

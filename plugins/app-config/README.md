@@ -71,7 +71,7 @@ Version rules: `1.10.0` is newer than `1.9.2`; `1.2` equals `1.2.0`; a pre-relea
 
 ### `POST /functions/v1/app-config-admin` (service_role key)
 
-How an operator or CI edits flags and config values, until the panel has an editable table. It refuses any JWT whose
+How CI edits flags and config values. People use the panel pages (see [Panel](#panel)). It refuses any JWT whose
 role is not `service_role` (403). Never ship the service_role key in an app.
 
 ```sh
@@ -106,3 +106,15 @@ Names and keys match `[A-Za-z0-9_.-]{1,64}`. A config value is at most 16 KB of 
   rollout bucket. Use flags for rollouts, never for access control.
 - Settings changes reach the function within seconds; the client may cache an answer for 60 seconds.
 - Version 1 has no flag targeting by country, app version or user group.
+
+## Panel
+
+Besides the Overview page, the plugin draws two pages with its ui function `app-config-ui` (only the panel can call
+it: `/functions/v1/app-config-ui` answers 404):
+
+- **Flags**: every flag in an editable table. Switch `enabled` and change `rollout_percent` in place; add a flag in a
+  dialog (the name and the percent are checked, and the error shows next to the field); delete with a confirmation.
+- **Config**: every config value. Add or edit one with its value as JSON (the panel checks that it parses), or
+  delete it.
+
+Changes reach apps at their next fetch (the answer is cached for 60 seconds).

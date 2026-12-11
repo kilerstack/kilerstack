@@ -91,6 +91,17 @@ func TestAllowedByScope(t *testing.T) {
 		{one, "POST", "/api/admin/projects/aaaa/plugins/install-from-catalog", true},
 		{one, "POST", "/api/admin/projects/bbbb/plugins/install-from-catalog", false},
 		{roOne, "GET", "/api/admin/plugins/catalog?ref=aaaa", true},
+
+		// Server-driven pages (Phase 2): a read-only token may POST to view; the handler refuses an action.
+		{ro, "POST", "/api/admin/projects/aaaa/plugins/fcm-push/ui/send", true},
+		{ro, "POST", "/api/admin/projects/aaaa/plugins/fcm-push/ui/send/x", false},
+		{ro, "PUT", "/api/admin/projects/aaaa/plugins/fcm-push/ui/send", false},
+		{ro, "GET", "/api/admin/projects/aaaa/plugins/fcm-push/users", true},
+		{roOne, "POST", "/api/admin/projects/aaaa/plugins/x/ui/p", true},
+		{roOne, "POST", "/api/admin/projects/bbbb/plugins/x/ui/p", false},
+		{one, "POST", "/api/admin/projects/aaaa/plugins/x/ui/p", true},
+		{one, "POST", "/api/admin/projects/bbbb/plugins/x/ui/p", false},
+		{one, "GET", "/api/admin/projects/bbbb/plugins/x/users", false},
 		{roOne, "POST", "/api/admin/projects/aaaa/plugins/install-from-catalog", false},
 	}
 	for _, c := range cases {
