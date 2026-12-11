@@ -114,7 +114,8 @@ func TestSDKCopiesMatch(t *testing.T) {
 	}
 	// revenuecat-sync and fcm-push share code with their ui function the same way.
 	for _, pair := range [][2]string{{"revenuecat-sync/functions/refresh/sync.ts", "revenuecat-sync/functions/ui/sync.ts"},
-		{"fcm-push/functions/send/push.ts", "fcm-push/functions/ui/push.ts"}, {"fcm-push/functions/send/push.ts", "fcm-push/functions/deliver/push.ts"}} {
+		{"fcm-push/functions/send/push.ts", "fcm-push/functions/ui/push.ts"}, {"fcm-push/functions/send/push.ts", "fcm-push/functions/deliver/push.ts"},
+		{"llm-proxy/functions/chat/provider.ts", "llm-proxy/functions/ui/provider.ts"}} {
 		a, _ := os.ReadFile("../../plugins/" + pair[0])
 		b, _ := os.ReadFile("../../plugins/" + pair[1])
 		if len(a) == 0 || string(a) != string(b) {

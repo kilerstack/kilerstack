@@ -82,6 +82,19 @@
     "size": 18170
   },
   {
+    "id": "llm-proxy",
+    "name": "LLM proxy",
+    "version": "1.0.0",
+    "summary": "Call an LLM from the app without shipping the key, with a daily request and token quota per user and a usage log.",
+    "permissions": [
+      "net:api.anthropic.com",
+      "read:auth.users(email,id)",
+      "cron"
+    ],
+    "sha256": "aadaf76215eb464bf0c358e0531a07ef144c7f5a86d7c8752973740b922d5e62",
+    "size": 16654
+  },
+  {
     "id": "notification-inbox",
     "name": "Notification inbox",
     "version": "1.0.0",
