@@ -90,7 +90,9 @@ func takePart(ctx context.Context, a *app.App, ref string) (map[string][]byte, e
 		dir := s.packageDir(ref, r.ID)
 		list, err := walkPackage(dir)
 		if err != nil {
-			return nil, fmt.Errorf("plugin %s package: %w", r.ID, err)
+			// The database part is still worth a backup; a restore then marks the plugin as error.
+			a.Log.Warn("backup: plugin package is not readable; backing up without it", "ref", ref, "plugin", r.ID, "err", err)
+			continue
 		}
 		for _, rel := range list {
 			b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
