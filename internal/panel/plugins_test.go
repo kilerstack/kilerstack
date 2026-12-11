@@ -372,3 +372,27 @@ func TestPluginAPIPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkdownTable(t *testing.T) {
+	src := "Intro\n\n| Key | Kind | What |\n|---|:---:|---|\n| `a|b` | secret | Paste **all**. |\n| x \\| y | <b>n</b> |\n\nAfter\n"
+	out := string(renderMarkdown(src))
+	for _, good := range []string{"<th>Key</th>", "<td><code>a|b</code></td>", "<strong>all</strong>", "<td>x | y</td>",
+		"<td>&lt;b&gt;n&lt;/b&gt;</td><td></td>", "<p>After</p>", "<p>Intro</p>"} {
+		if !strings.Contains(out, good) {
+			t.Errorf("table output lacks %q:\n%s", good, out)
+		}
+	}
+	if strings.Contains(out, "|---") || strings.Contains(out, "<b>") {
+		t.Errorf("table output wrong:\n%s", out)
+	}
+}
+
+func TestMarkdownListContinuationAndDoubleBacktick(t *testing.T) {
+	src := "- **Send** test: pick a user,\n  and send it.\n- second\n\nUse ``fetch(`${URL}/x`)`` here.\n"
+	out := string(renderMarkdown(src))
+	for _, good := range []string{"<li><strong>Send</strong> test: pick a user, and send it.</li>", "<li>second</li>", "<code>fetch(`${URL}/x`)</code>"} {
+		if !strings.Contains(out, good) {
+			t.Errorf("output lacks %q:\n%s", good, out)
+		}
+	}
+}

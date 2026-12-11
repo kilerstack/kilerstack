@@ -68,8 +68,15 @@ curl -s https://api.example.com/functions/v1/fcm-push-send -H "Authorization: Be
   -H 'content-type: application/json' -d '{"user_ids":["..."],"title":"Hi","body":"Test"}'
 ```
 
-From another Edge Function: `fetch(`${SUPABASE_URL}/functions/v1/fcm-push-send`, { method: 'POST', headers:
-{ authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`, 'content-type': 'application/json' }, body })`.
+From another Edge Function:
+
+```ts
+await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/fcm-push-send`, {
+  method: 'POST',
+  headers: { authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`, 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+})
+```
 
 Answer:
 
