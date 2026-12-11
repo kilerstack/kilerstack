@@ -24,6 +24,7 @@ const pluginUsage = `  kilerstack plugin lint <dir|file.tar.gz> [--json]
   kilerstack plugin pack <dir> [-o file.tar.gz]
   kilerstack plugin index <plugins-dir>
   kilerstack plugin install <dir|file.tar.gz> --project <ref> [--dry-run] [--json]
+  kilerstack plugin install <id>[@version] --project <ref> [--dry-run] [--json]    (from the catalog)
   kilerstack plugin install --catalog <id>[@version] --project <ref> [--dry-run] [--json]
   kilerstack plugin list --project <ref> [--json]
   kilerstack plugin info <id> --project <ref> [--json]
@@ -197,7 +198,14 @@ func runPluginUpload(args []string, update bool) error {
 	if *fromCatalog != "" && !update && len(pos) == 0 && needProject(ref) == nil {
 		return runPluginCatalogInstall(ref, *fromCatalog, *dry, asJSON)
 	}
+	// install <id>[@version]: neither a directory nor a file, so the catalog of the server.
+	if !update && *fromCatalog == "" && len(pos) == 1 && needProject(ref) == nil && catalogSpec(pos[0]) {
+		return runPluginCatalogInstall(ref, pos[0], *dry, asJSON)
+	}
 	if len(pos) != 1 || needProject(ref) != nil || *fromCatalog != "" {
+		if !update {
+			return errors.New("usage: kilerstack plugin install <dir|file.tar.gz|catalog id> --project <ref>")
+		}
 		return fmt.Errorf("usage: kilerstack plugin %s <dir|file.tar.gz> --project <ref>", verb)
 	}
 	body, err := packageBody(pos[0])
@@ -237,6 +245,21 @@ func runPluginUpload(args []string, update bool) error {
 		return err
 	}
 	return printPluginResult(res, ref, done, asJSON)
+}
+
+// catalogSpec reports whether an install argument names a catalog plugin
+// (<id> or <id>@<version>) and no file or directory of that name exists.
+func catalogSpec(arg string) bool {
+	if _, err := os.Stat(arg); err == nil {
+		return false
+	}
+	id, version, hasVersion := strings.Cut(arg, "@")
+	if hasVersion {
+		if _, err := plugin.ParseVersion(version); err != nil {
+			return false
+		}
+	}
+	return plugin.ValidID(id)
 }
 
 // runPluginCatalogInstall installs <id>[@version] from the server's catalog.

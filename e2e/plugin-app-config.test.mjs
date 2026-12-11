@@ -5,7 +5,9 @@
 //   KILERSTACK_FUNCTIONS=builtin KILERSTACK_FUNCTIONS_IMAGE=<local image> node --test plugin-app-config.test.mjs
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { startServer, createProject, deleteProject } from './helpers/server.mjs'
+import { BIN, ORIGIN } from './helpers/env.mjs'
 import { BUILTIN, pluginContext, sqlAs, pluginLogin } from './helpers/plugins.mjs'
 
 const ID = 'app-config'
@@ -33,6 +35,11 @@ test('installs from the embedded catalog with no permissions and is ready', b, a
   assert.equal(dry.status, 200, dry.text)
   assert.deepEqual(dry.json.permissions, [])
   assert.deepEqual(dry.json.functions.sort(), [`${ID}-admin`, `${ID}-get`])
+  // The CLI installs by catalog id when the argument is neither a directory nor a file.
+  const cli = spawnSync(BIN, ['plugin', 'install', ID, '--project', proj.ref, '--dry-run'],
+    { env: { ...process.env, KILERSTACK_URL: ORIGIN, KILERSTACK_TOKEN: ctx.token }, encoding: 'utf8' })
+  assert.equal(cli.status, 0, cli.stdout + cli.stderr)
+  assert.match(cli.stdout, /dry run: app-config 1\.0\.0 can be installed/)
   const r = await ctx.installCatalog(ID)
   assert.equal(r.status, 'installed')
   assert.equal((await ctx.health(ID)).healthy, true)

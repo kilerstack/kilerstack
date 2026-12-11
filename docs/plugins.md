@@ -3,6 +3,7 @@
 Status: version 1 of the standard. Phase 1a (the plugin core: manifest, lint, install lifecycle, admin API, CLI) and
 Phase 1b (the panel module "Plugins", declarative pages, the catalog) are implemented in `internal/plugin`,
 `internal/panel/plugins_*` and `plugins/`; operator guide in [ops.md](ops.md#plugins). Phases: [Roadmap](#roadmap).
+The [first plugins](#first-plugins) ship in `plugins/`.
 
 A plugin adds one feature to a project (push notifications, remote config, account deletion). The user installs it
 from the panel. It does not add Go code to kilerstack: it is a **bundle of things kilerstack already runs**.
@@ -46,6 +47,7 @@ Migration names are `[0-9A-Za-z][0-9A-Za-z_.-]*.sql`; they run in file name orde
 `kilerstack-plugin.yaml`, schema version 1:
 
 ```yaml
+# An example of every key. The shipped plugins/fcm-push is simpler.
 schema: 1
 id: fcm-push                   # [a-z][a-z0-9-]{1,23}; unique in the catalog
 name: Firebase Push
@@ -75,7 +77,7 @@ cron:
   - { name: prune-tokens, schedule: "0 4 * * *", sql: "select plugin_fcm_push.prune_tokens()" }
 
 triggers:                      # kilerstack creates these; the plugin cannot create triggers itself
-  - { table: public.profiles, events: [delete], run: plugin_fcm_push.on_profile_delete }
+  - { table: auth.users, events: [delete], run: plugin_fcm_push.on_user_delete }
 
 exports:                       # SQL functions the app's roles may call (see Exports)
   - plugin_fcm_push.has_device(uuid)
@@ -314,7 +316,7 @@ return it without the SDK.
 1. **File:** `kilerstack plugin install ./fcm-push` or a `.tar.gz`, from the CLI or the panel upload.
 2. **Catalog:** `index.json` lists `id`, `name`, `version`, `summary`, `permissions`, `sha256` and `size` per plugin.
    The panel catalog page reads it; `POST .../plugins/install-from-catalog {id, version?}` (CLI `plugin install
-   --catalog <id>[@version]`) installs from it through the same code path as a file install. The package is checked
+   <id>[@version]` or `--catalog <id>[@version]`) installs from it through the same code path as a file install. The package is checked
    against its SHA-256 and size before anything is unpacked; a mismatch is refused. Sources:
    - **Built in:** `plugins/` of the kilerstack repository, embedded in the binary (one directory per plugin and
      `index.json`). A Go test fails when `index.json` does not match the directories.
@@ -351,6 +353,7 @@ kilerstack plugin lint <dir|file.tar.gz>                        check the manife
 kilerstack plugin pack <dir> [-o file.tar.gz]                   deterministic package and its SHA-256 (offline)
 kilerstack plugin index <plugins-dir>                           write index.json of a catalog directory (offline)
 kilerstack plugin install <dir|file.tar.gz> --project <ref> [--dry-run]
+kilerstack plugin install <id>[@version] --project <ref> [--dry-run]           from the catalog (no file or directory of that name)
 kilerstack plugin install --catalog <id>[@version] --project <ref> [--dry-run]
 kilerstack plugin list --project <ref>
 kilerstack plugin info <id> --project <ref>
@@ -390,19 +393,24 @@ typed id). Install and update need the builtin functions runtime when the plugin
 | **0. Core prerequisites** | Per-function environment (secrets, withheld service key), per-function network list, functions in backups (install records come with Phase 1) | done |
 | **1a. Plugin core** | Manifest, `plugin lint`, install/update/disable/uninstall, plugin login and grants, settings and secrets, triggers, cron, file install, install records in backups, admin API, CLI | done |
 | **1b. Panel and catalog** | Panel "Plugins" screen, declarative pages, catalog index and install by id | done |
+| **First plugins** | `exports` in the manifest; app-config, account-deletion, revenuecat-sync and fcm-push in `plugins/` | done |
 | **2. Server-driven UI** | `ui` function protocol, component catalog, SDK, `plugin dev` | next |
 | **3. Third parties** | Signatures, permission approval flow for updates from outside catalogs, review process | only if needed |
 
 ## First plugins
 
-They exercise different parts of the standard and ship in `plugins/` as the reference set.
+They exercise different parts of the standard and ship in `plugins/` as the reference set. Each has an e2e test
+(`e2e/plugin-<id>.test.mjs`) that installs it from the embedded catalog and calls its functions with real user JWTs.
 
 | Plugin | Shows |
 |---|---|
-| **fcm-push** | Outbound network and secrets, a token table with RLS, a send function, cron cleanup, a test-send page |
-| **app-config** | Tables only: minimum app version, maintenance mode, feature flags; an editable table in the panel; a public read function |
-| **account-deletion** | `read`/`write` on `auth.users`, a trigger, a request table, an approve button, the store-required deletion flow |
-| **revenuecat-sync** | Incoming webhook with signature check, a subscriptions table, an `is_premium(user)` function other tables use in RLS |
+| **app-config** | No permissions: tables only. Settings as the editor (minimum and recommended versions, maintenance), a public function without JWT (flags with a stable percent rollout, config values), a service_role function for operators |
+| **account-deletion** | `read:auth.users(id)` and `write:auth.users`, `cron` with a procedure that commits per user, a request table, approve/reject/delete-now for operators, an anonymous audit |
+| **revenuecat-sync** | An incoming webhook checked with a shared secret (constant time), idempotent and order-safe events, `exports` (`is_premium(uuid, text)` for the app's RLS), an outbound refresh call |
+| **fcm-push** | Outbound network and a JSON secret (RS256 OAuth with WebCrypto), a device table, a trigger on `auth.users`, cron cleanup, a send log without tokens |
+
+The editable table component and the test-send page wait for the server-driven UI of Phase 2; until then the operator
+functions (`app-config-admin`, `account-deletion-admin`, `fcm-push-send`) do that work with the service_role key.
 
 Second wave: `notification-inbox`, `jobs` (a retrying queue the others can require), `feedback`, `audit-log`,
 `invite-codes`, `llm-proxy`.

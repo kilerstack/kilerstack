@@ -57,6 +57,11 @@ catalog, install review with every permission, settings, secrets, updates with t
 pages) or with `kilerstack plugin lint|pack|index|install|update|uninstall`; see [docs/plugins.md](docs/plugins.md)
 and [docs/ops.md](docs/ops.md#plugins). Plugin functions need `KILERSTACK_FUNCTIONS=builtin`.
 
+The binary ships four plugins ([plugins/](plugins/README.md)): **app-config** (force update, maintenance mode,
+feature flags, remote config), **account-deletion** (store-required in-app account deletion), **revenuecat-sync**
+(subscriptions from RevenueCat webhooks, `is_premium()` for RLS) and **fcm-push** (Firebase push notifications).
+Install one by its id: `kilerstack plugin install <id> --project <ref>`.
+
 ```sh
 export KILERSTACK_INSTANCE=dev KILERSTACK_PORT_RANGE=8000-8999
 go build -o bin/kilerstack ./cmd/kilerstack
