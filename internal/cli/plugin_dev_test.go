@@ -112,4 +112,10 @@ func TestSDKCopiesMatch(t *testing.T) {
 			}
 		}
 	}
+	// revenuecat-sync shares its refresh code the same way.
+	a, _ := os.ReadFile("../../plugins/revenuecat-sync/functions/refresh/sync.ts")
+	b, _ := os.ReadFile("../../plugins/revenuecat-sync/functions/ui/sync.ts")
+	if len(a) == 0 || string(a) != string(b) {
+		t.Error("plugins/revenuecat-sync/functions/{refresh,ui}/sync.ts differ: copy refresh/sync.ts to ui/")
+	}
 }

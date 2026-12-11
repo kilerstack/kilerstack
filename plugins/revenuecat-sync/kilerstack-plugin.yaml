@@ -3,7 +3,7 @@
 schema: 1
 id: revenuecat-sync
 name: RevenueCat sync
-version: 1.0.0
+version: 1.1.0
 summary: Keep subscriptions in sync from RevenueCat webhooks and check them in RLS with is_premium(user).
 
 permissions:
@@ -22,6 +22,7 @@ functions:
   - { slug: webhook, verify_jwt: false }
   - { slug: status, verify_jwt: true }
   - { slug: refresh, verify_jwt: true }
+  - { slug: ui, verify_jwt: false, ui: true }
 
 cron:
   - { name: prune-events, schedule: "15 3 * * *", sql: "select plugin_revenuecat_sync.prune_events()" }
@@ -41,5 +42,6 @@ ui:
             - { label: Billing issues, sql: "select count(*) from plugin_revenuecat_sync.subscriptions where status in ('billing_issue', 'grace')" }
             - { label: Events (24 h), sql: "select count(*) from plugin_revenuecat_sync.events where received_at > now() - interval '1 day'" }
         - { type: table, source: plugin_revenuecat_sync.events_recent, columns: [received_at, event_type, app_user_id, id], page_size: 25 }
+    - { id: subscribers, title: Subscribers, function: ui }
 
 health: test/health.sql

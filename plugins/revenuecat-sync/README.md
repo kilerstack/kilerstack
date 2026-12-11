@@ -78,6 +78,15 @@ With `fetch`: `fetch(`${SUPABASE_URL}/functions/v1/revenuecat-sync-status`, { he
 
 Errors answer `{"error": "..."}` with status 400, 401, 405, 413, 500, 502 or 503.
 
+## Panel
+
+Besides the Overview page, the page **Subscribers** comes from the ui function `revenuecat-sync-ui` (only the panel
+can call it: `/functions/v1/revenuecat-sync-ui` answers 404). Search a subscriber by Supabase user id or by
+RevenueCat app user id; the card shows `is_premium` and the stored entitlements. **Refresh from RevenueCat** runs
+the same code as the refresh function (`sync.ts`, so it needs `REVENUECAT_API_KEY`). A chart shows the webhook
+events of the last 14 days. The plugin has no `read:auth.users` permission, so the user field takes a user id
+(no e-mail search).
+
 ## How it works
 
 - `webhook` (no JWT; the Authorization header is the check, compared in constant time, with or without `Bearer `)
