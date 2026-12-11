@@ -26,7 +26,7 @@ func TestMatchScore(t *testing.T) {
 }
 
 func TestModulesRegistered(t *testing.T) {
-	want := []string{"home", "tables", "sql", "database", "auth", "storage", "functions", "realtime", "advisors", "logs", "settings"}
+	want := []string{"home", "tables", "sql", "database", "auth", "storage", "functions", "realtime", "plugins", "advisors", "logs", "settings"}
 	mods := sortedModules()
 	if len(mods) != len(want) {
 		t.Fatalf("got %d modules, want %d", len(mods), len(want))

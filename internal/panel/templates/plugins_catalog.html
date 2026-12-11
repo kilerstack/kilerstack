@@ -1,0 +1,20 @@
+{{define "title"}}Catalog - Plugins{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head-open" (dict "Title" "Plugin catalog" "Desc" "Plugins you can install into this project. Each package is checked against its SHA-256 before install.")}}
+<a class="btn" href="/projects/{{.Ref}}/plugins/_upload">{{icon "upload"}}Upload a package</a>
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}{{template "banner" .Banner}}
+{{with .Catalog}}
+{{if not .FunctionsBuiltin}}<div class="banner warn" role="status" id="pl-runtime"><b>Plugins with functions need the builtin functions runtime.</b><span class="wrap-text">This server runs the container runtime, which cannot hold a function to the hosts of its manifest. Start kilerstack with KILERSTACK_FUNCTIONS=builtin to install them.</span></div>{{end}}
+{{if not .Plugins}}{{template "empty-state" (dict "Icon" "puzzle" "Title" "The catalog is empty" "Text" "No plugin is in the catalog of this server yet. You can upload a plugin package instead." "Label" "Upload a package" "Href" (printf "/projects/%s/plugins/_upload" $.Data.Ref))}}
+{{else}}<ul class="pl-cards">{{range .Plugins}}<li class="pl-card">
+<div class="pl-card-head"><h2>{{.Name}}</h2><span class="mono muted">{{.ID}} {{.Version}}</span></div>
+<p class="pl-card-sum">{{.Summary}}</p>
+{{template "pl-chips" .Perms}}
+<div class="pl-card-foot"><span class="muted">{{if eq .Source "url"}}remote catalog{{else if eq .Source "dir"}}local catalog{{else}}built in{{end}}</span>
+{{if .Installed}}{{if .UpdateAvailable}}<a class="btn" href="/projects/{{$.Data.Ref}}/plugins/{{path .ID}}/danger">Update from {{.Installed}}</a>{{else}}<a class="btn" href="/projects/{{$.Data.Ref}}/plugins/{{path .ID}}">Installed</a>{{end}}
+{{else if not $.Data.Catalog.FunctionsBuiltin}}<button type="button" class="btn-primary" disabled aria-describedby="pl-runtime">Install</button>
+{{else}}<a class="btn btn-primary" href="/projects/{{$.Data.Ref}}/plugins/_catalog/install{{qs "id" .ID}}" aria-label="Install {{.Name}}">Install</a>{{end}}</div>
+</li>{{end}}</ul>{{end}}
+{{end}}
+{{end}}{{end}}

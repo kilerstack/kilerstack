@@ -314,9 +314,16 @@ func (s *Service) apiDetail(w http.ResponseWriter, r *http.Request) {
 	for _, pm := range m.perms {
 		perms = append(perms, pm.String())
 	}
+	grants := []Grant{}
+	if !rec.Orphaned {
+		if grants, err = s.grantsOf(ctx, p, id); err != nil {
+			s.writeErr(w, err)
+			return
+		}
+	}
 	admin.WriteJSON(w, http.StatusOK, map[string]any{
 		"plugin": rec, "name": m.Name, "summary": m.Summary, "manifest": m, "permissions": perms,
-		"schema": SchemaName(id), "login": LoginName(p.DBName, id),
+		"schema": SchemaName(id), "login": LoginName(p.DBName, id), "grants": grants,
 		"functions": fns, "settings": settings, "secrets": secrets, "missing_secrets": missing, "migrations": migs,
 	})
 }

@@ -1,0 +1,20 @@
+{{define "title"}}Plugins{{end}}
+{{define "main"}}{{with .Data}}
+{{template "page-head-open" (dict "Title" "Plugins" "Desc" "Features that install into this project: SQL, Edge Functions, cron jobs and settings.")}}
+<a class="btn" href="/projects/{{.Ref}}/plugins/_upload">{{icon "upload"}}Upload a package</a>
+<a class="btn btn-primary" href="/projects/{{.Ref}}/plugins/_catalog">{{icon "plus"}}Install plugin</a>
+{{template "page-head-close"}}
+{{template "banner" $.Banner}}
+{{if not .Items}}{{if not $.Banner}}
+{{template "empty-state" (dict "Icon" "puzzle" "Title" "No plugins installed" "Text" "Pick a plugin from the catalog, or upload a plugin package (.tar.gz). You see every permission before you install." "Label" "Browse the catalog" "Href" (printf "/projects/%s/plugins/_catalog" .Ref))}}
+{{end}}{{else}}
+<div class="tbl-wrap"><table class="pl-tbl"><thead><tr><th scope="col">Plugin</th><th scope="col">Status</th><th scope="col">Version</th><th scope="col">Health</th><th scope="col">Last update</th></tr></thead><tbody>
+{{range .Items}}<tr class="cell-link" tabindex="0" hx-get="/projects/{{$.Data.Ref}}/plugins/{{path .ID}}" hx-target="#main" hx-push-url="true" aria-label="Open plugin {{.Name}}">
+<td><a href="/projects/{{$.Data.Ref}}/plugins/{{path .ID}}" class="pl-name">{{.Name}}</a> <span class="mono muted">{{.ID}}</span>{{with .Summary}}<div class="muted pl-sum">{{.}}</div>{{end}}</td>
+<td>{{template "pl-status" (dict "Status" .Status "Kind" .StatusKind)}}{{if .MissingSecrets}}<div class="muted pl-sum">missing: {{join .MissingSecrets ", "}}</div>{{end}}</td>
+<td class="mono">{{.Version}}{{with .UpdateTo}} <span class="badge accent pl-upd" title="The catalog has version {{.}}">update {{.}}</span>{{end}}</td>
+<td><span class="pl-health"><span class="dot dot-{{.HealthDot}}" aria-hidden="true"></span>{{.HealthText}}</span></td>
+<td title="{{.UpdatedFull}}">{{.Updated}}</td></tr>{{end}}
+</tbody></table></div>
+{{end}}
+{{end}}{{end}}
