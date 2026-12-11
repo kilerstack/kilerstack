@@ -36,6 +36,17 @@
     "size": 20246
   },
   {
+    "id": "jobs",
+    "name": "Jobs",
+    "version": "1.0.0",
+    "summary": "A retrying job queue with backoff and dead letters; pull with claim, or push to a function from a cron worker.",
+    "permissions": [
+      "cron"
+    ],
+    "sha256": "f392bb6a68298437fd55596455621edecce31a224b87c266426c9c39657a6191",
+    "size": 18170
+  },
+  {
     "id": "notification-inbox",
     "name": "Notification inbox",
     "version": "1.0.0",

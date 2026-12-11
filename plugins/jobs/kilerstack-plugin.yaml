@@ -1,0 +1,42 @@
+# A retrying job queue. Server code and other plugins (requires: jobs)
+# enqueue jobs through the exports; consumers claim them (pull), or the
+# worker POSTs them to a target function (push), with backoff and a dead state.
+schema: 1
+id: jobs
+name: Jobs
+version: 1.0.0
+summary: A retrying job queue with backoff and dead letters; pull with claim, or push to a function from a cron worker.
+
+permissions:
+  - cron
+
+settings:
+  - { key: batch_size, label: Jobs per worker round, type: number, default: 20, min: 1, max: 100, help: "The worker claims this many due jobs at once, 5 in parallel, for up to 90 seconds per run." }
+  - { key: retention_days, label: Keep done jobs (days), type: number, default: 7, min: 1, max: 365, help: "Done and cancelled jobs are deleted after this." }
+  - { key: dead_retention_days, label: Keep dead jobs (days), type: number, default: 30, min: 1, max: 3650 }
+
+secrets:
+  - { key: SIGNING_SECRET, label: Signing secret, type: text, help: "Signs every request of the worker (x-jobs-signature). Needed for queues with a target; pull queues work without it." }
+
+functions:
+  - { slug: worker, verify_jwt: false }
+  - { slug: api, verify_jwt: true }
+  - { slug: ui, verify_jwt: false, ui: true }
+
+cron:
+  - { name: worker, schedule: "10 seconds", function: worker }
+  - { name: reap, schedule: "* * * * *", sql: "select plugin_jobs.reap()" }
+  - { name: retention, schedule: "40 3 * * *", sql: "select plugin_jobs.prune()" }
+
+exports:
+  - plugin_jobs.enqueue(text, jsonb)
+  - plugin_jobs.enqueue(text, jsonb, timestamptz, integer)
+  - plugin_jobs.claim(text, integer, integer)
+  - plugin_jobs.complete(bigint)
+  - plugin_jobs.fail(bigint, text)
+
+ui:
+  pages:
+    - { id: jobs, title: Jobs, function: ui }
+
+health: test/health.sql

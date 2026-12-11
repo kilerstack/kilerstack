@@ -1,0 +1,16 @@
+# Test plugin of e2e/plugin-jobs.test.mjs: it requires jobs, calls its exports
+# with its own login (probe) and receives pushed jobs (receive).
+schema: 1
+id: queue-client
+name: Queue client
+version: 1.0.0
+summary: Calls the exports of the jobs plugin and receives its pushed jobs, for the e2e test.
+requires:
+  - { id: jobs, version: ">=1.0.0" }
+
+secrets:
+  - { key: SIGNING_SECRET, label: Signing secret of jobs, type: text }
+
+functions:
+  - { slug: probe, verify_jwt: true }
+  - { slug: receive, verify_jwt: true }
