@@ -3,6 +3,7 @@
 Status: version 1 of the standard. Phase 1a (the plugin core: manifest, lint, install lifecycle, admin API, CLI) and
 Phase 1b (the panel module "Plugins", declarative pages, the catalog) are implemented in `internal/plugin`,
 `internal/panel/plugins_*` and `plugins/`; operator guide in [ops.md](ops.md#plugins). Phases: [Roadmap](#roadmap).
+The [first plugins](#first-plugins) ship in `plugins/`.
 
 A plugin adds one feature to a project (push notifications, remote config, account deletion). The user installs it
 from the panel. It does not add Go code to kilerstack: it is a **bundle of things kilerstack already runs**.
@@ -46,6 +47,7 @@ Migration names are `[0-9A-Za-z][0-9A-Za-z_.-]*.sql`; they run in file name orde
 `kilerstack-plugin.yaml`, schema version 1:
 
 ```yaml
+# An example of every key. The shipped plugins/fcm-push is simpler.
 schema: 1
 id: fcm-push                   # [a-z][a-z0-9-]{1,23}; unique in the catalog
 name: Firebase Push
@@ -75,7 +77,10 @@ cron:
   - { name: prune-tokens, schedule: "0 4 * * *", sql: "select plugin_fcm_push.prune_tokens()" }
 
 triggers:                      # kilerstack creates these; the plugin cannot create triggers itself
-  - { table: public.profiles, events: [delete], run: plugin_fcm_push.on_profile_delete }
+  - { table: auth.users, events: [delete], run: plugin_fcm_push.on_user_delete }
+
+exports:                       # SQL functions the app's roles may call (see Exports)
+  - plugin_fcm_push.has_device(uuid)
 
 ui:
   pages:                       # see UI
@@ -97,6 +102,8 @@ Rules:
   (`>=`, `>`, `<=`, `<`, `=`, `^`, `~`) joined by spaces or commas, or `*`.
 - A cron job needs the `cron` permission. Cron `name` is `[a-z][a-z0-9-]{0,39}`; `schedule` is 5 cron fields or
   `N seconds` (1-59), UTC.
+- `exports`: at most 20 signatures `<plugin schema>.<function>(<argument types>)`, lower case and unquoted, types
+  only (no argument names): `plugin_revenuecat_sync.is_premium(uuid, text)`.
 - `ui.pages`: each page has `id`, `title` and either `function` (a function of the manifest) or `blocks`. Block types
   of version 1: `stats` (`items: [{label, sql}]`), `table` (`source`, `columns`, `page_size`), `markdown` (`text`),
   `alert` (`text`, `level`: `info`, `warn`, `danger`, `ok`). The panel draws them (see [UI](#ui)).
@@ -132,6 +139,7 @@ A permission is a string. Version 1 knows these:
 | `write:<schema.table>[(<columns>)]` | `INSERT`, `UPDATE`, `DELETE` (columns: `INSERT`/`UPDATE` on them only, no `DELETE`), `USAGE` on the sequences the table owns, and row policies |
 | `net:<host>` | The plugin's functions may connect to this host and no other (Deno `--allow-net`) |
 | `cron` | The plugin may register the cron jobs it lists in the manifest |
+| `exports:` (manifest key) | `USAGE` on the plugin schema and `EXECUTE` on exactly the listed functions for `anon`, `authenticated`, `service_role` and `postgres` (database grants) |
 
 Not in version 1: storage access, `service_role`, any other schema, creating triggers, running another plugin's
 functions. A plugin that needs one of these waits for a new permission in the standard.
@@ -147,6 +155,32 @@ Details of the table permissions:
   give the plugin no rows, and the permission would be decoration.
 - `UPDATE ... WHERE` and `DELETE ... WHERE` read columns: list the table under `read:` too.
 
+### Exports
+
+The plugin schema is closed to everyone but the plugin login. `exports` opens single functions of it to the roles of
+the app, for example a check that the app's own RLS policies call:
+
+```sql
+create policy "premium rows" on public.lessons for select to authenticated
+  using (plugin_revenuecat_sync.is_premium((select auth.uid())));
+```
+
+- Each exported function must exist after the migrations, be a plain function (not a procedure or a trigger
+  function), be `SECURITY DEFINER`, be owned by the plugin login and pin `search_path` in its definition, to the plugin
+  schema, `pg_catalog`, `extensions` and `pg_temp` only: `set search_path = plugin_<_id>, pg_temp`. Otherwise
+  install (or update) fails and names the export. The function runs for any caller, so it must run with the plugin's
+  rights, never the caller's, and a caller must not be able to swap the objects it resolves.
+- kilerstack grants `USAGE` on the plugin schema and `EXECUTE` on these functions only. Tables and every other
+  function stay closed: kilerstack takes `EXECUTE` away from `PUBLIC` on all functions of the schema, now and for
+  functions the login makes later (default privileges).
+- Disable, uninstall and an update that drops an export revoke it. A new export needs approval in an update, like a
+  new permission. The install review and the Permissions tab show each one ("Offers SQL functions: ...").
+- The guard of [server-side check 5](#server-side-checks) also covers exports: a function of a plugin schema that
+  `anon`, `authenticated` or `service_role` can call must keep these properties. A later `CREATE OR REPLACE`,
+  `ALTER FUNCTION` or `GRANT` that breaks them is refused.
+- Write table names with the schema (`plugin_<_id>.subscriptions`), or end `search_path` with `pg_temp`, so a
+  caller's temporary table cannot stand in for a plugin table.
+
 What a plugin function gets in its environment:
 
 - `SUPABASE_URL`, `SUPABASE_ANON_KEY`: the public ones.
@@ -161,11 +195,11 @@ The user sees the full permission list before the install and can read it again 
 
 | Step | What happens |
 |---|---|
-| **Install** | One transaction in effect. (1) Validate manifest and permissions. (2) Check `kilerstack`, `requires`, the functions runtime, function names and the tables. (3) Create the login and schema. (4) Run the migrations as the plugin login, each file in one transaction. (5) Apply the permission grants. (6) Create the triggers. (7) Deploy the functions. (8) Register cron jobs. (9) Record the install. Any failure rolls back everything and leaves no schema, login, grant, trigger, cron job, function, secret, record or package behind. `dry_run` does (1) and (2) only. |
+| **Install** | One transaction in effect. (1) Validate manifest and permissions. (2) Check `kilerstack`, `requires`, the functions runtime, function names and the tables. (3) Create the login and schema. (4) Run the migrations as the plugin login, each file in one transaction. (5) Apply the permission grants. (6) Create the triggers and grant the exports. (7) Deploy the functions. (8) Register cron jobs. (9) Record the install. Any failure rolls back everything and leaves no schema, login, grant, trigger, cron job, function, secret, record or package behind. `dry_run` does (1) and (2) only. |
 | **Configure** | The settings and secrets forms. A required secret that is missing keeps the plugin "installed, not ready". |
 | **Health check** | Runs `health` and shows green or red on the plugin page. |
-| **Update** | Only migrations with a new file name run, all in one transaction; a recorded file with another checksum is refused. Functions are redeployed. More permissions or triggers than installed need approval (`approve_permissions`). A failed migration changes nothing; a failure after the migrations puts the old package, grants, triggers, cron jobs and functions back (the new migrations stay applied and recorded). A permission the new manifest drops is revoked. A lower version is refused. |
-| **Disable** | Cron jobs and triggers are removed, functions answer 503. Data stays. |
+| **Update** | Only migrations with a new file name run, all in one transaction; a recorded file with another checksum is refused. Functions are redeployed. More permissions, triggers or exports than installed need approval (`approve_permissions`). A failed migration changes nothing; a failure after the migrations puts the old package, grants, triggers, cron jobs and functions back (the new migrations stay applied and recorded). A permission the new manifest drops is revoked. A lower version is refused. |
+| **Disable** | Cron jobs, triggers and exports are removed, functions answer 503. Data stays. |
 | **Uninstall** | A backup is taken first. The user picks "keep data" (schema stays, marked orphaned, owned by the login turned into a NOLOGIN role) or "remove data" (`uninstall.sql` as the plugin login, then everything the login owns, the schema and the login). An object outside the plugin that depends on plugin data (a foreign key, a view) blocks "remove data" before anything changes; the error names it. A new install of an orphaned plugin continues from its recorded migrations. |
 
 Migrations are idempotent. A recorded migration never runs again; change history with a new file.
@@ -190,7 +224,11 @@ These are what makes the permission list true:
    That function must be `SECURITY DEFINER` and owned by the plugin login: the trigger fires for every caller (GoTrue,
    PostgREST roles, postgres), and an invoker function would run plugin code with the caller's rights. Install checks
    it, and an event trigger in every project database (`plugin_trigger_guard`) refuses a later change that breaks it.
-   The roles that fire triggers get `USAGE` on the plugin schema and `EXECUTE` on the trigger functions.
+   The roles that fire triggers get `USAGE` on the plugin schema and `EXECUTE` on the trigger functions. The same
+   event trigger guards [exports](#exports): after function DDL and after `GRANT`, every function of a plugin schema
+   that `anon`, `authenticated` or `service_role` can call must be `SECURITY DEFINER`, owned by the plugin login and
+   have a pinned `search_path` (`extensions.plugin_export_problem` says why not). No function of a plugin schema is
+   executable by `PUBLIC`.
 6. **Backups include plugins:** the plugin schema (it is in the project database), the deployed function files and
    the install records. A restore brings the plugin back working. Phase 0 added the function files, rows and settings
    (`<ts>.functions.tar.gz`). Secret values are never in a backup: a restored plugin is "installed, not ready" until its
@@ -278,7 +316,7 @@ return it without the SDK.
 1. **File:** `kilerstack plugin install ./fcm-push` or a `.tar.gz`, from the CLI or the panel upload.
 2. **Catalog:** `index.json` lists `id`, `name`, `version`, `summary`, `permissions`, `sha256` and `size` per plugin.
    The panel catalog page reads it; `POST .../plugins/install-from-catalog {id, version?}` (CLI `plugin install
-   --catalog <id>[@version]`) installs from it through the same code path as a file install. The package is checked
+   <id>[@version]` or `--catalog <id>[@version]`) installs from it through the same code path as a file install. The package is checked
    against its SHA-256 and size before anything is unpacked; a mismatch is refused. Sources:
    - **Built in:** `plugins/` of the kilerstack repository, embedded in the binary (one directory per plugin and
      `index.json`). A Go test fails when `index.json` does not match the directories.
@@ -305,6 +343,7 @@ A plugin's `README.md` documents how the app uses it. The usual shapes:
 
 - **Functions are the client API in version 1** (`/functions/v1/<id>-<slug>`). Tables in `plugin_<_id>` are not
   exposed through the REST API.
+- **Exports** are for SQL of the app itself (RLS policies, views, its own functions), not for the client.
 - **Functions** follow the usual `verify_jwt` rule.
 
 ## CLI
@@ -314,6 +353,7 @@ kilerstack plugin lint <dir|file.tar.gz>                        check the manife
 kilerstack plugin pack <dir> [-o file.tar.gz]                   deterministic package and its SHA-256 (offline)
 kilerstack plugin index <plugins-dir>                           write index.json of a catalog directory (offline)
 kilerstack plugin install <dir|file.tar.gz> --project <ref> [--dry-run]
+kilerstack plugin install <id>[@version] --project <ref> [--dry-run]           from the catalog (no file or directory of that name)
 kilerstack plugin install --catalog <id>[@version] --project <ref> [--dry-run]
 kilerstack plugin list --project <ref>
 kilerstack plugin info <id> --project <ref>
@@ -353,19 +393,24 @@ typed id). Install and update need the builtin functions runtime when the plugin
 | **0. Core prerequisites** | Per-function environment (secrets, withheld service key), per-function network list, functions in backups (install records come with Phase 1) | done |
 | **1a. Plugin core** | Manifest, `plugin lint`, install/update/disable/uninstall, plugin login and grants, settings and secrets, triggers, cron, file install, install records in backups, admin API, CLI | done |
 | **1b. Panel and catalog** | Panel "Plugins" screen, declarative pages, catalog index and install by id | done |
+| **First plugins** | `exports` in the manifest; app-config, account-deletion, revenuecat-sync and fcm-push in `plugins/` | done |
 | **2. Server-driven UI** | `ui` function protocol, component catalog, SDK, `plugin dev` | next |
 | **3. Third parties** | Signatures, permission approval flow for updates from outside catalogs, review process | only if needed |
 
 ## First plugins
 
-They exercise different parts of the standard and ship in `plugins/` as the reference set.
+They exercise different parts of the standard and ship in `plugins/` as the reference set. Each has an e2e test
+(`e2e/plugin-<id>.test.mjs`) that installs it from the embedded catalog and calls its functions with real user JWTs.
 
 | Plugin | Shows |
 |---|---|
-| **fcm-push** | Outbound network and secrets, a token table with RLS, a send function, cron cleanup, a test-send page |
-| **app-config** | Tables only: minimum app version, maintenance mode, feature flags; an editable table in the panel; a public read function |
-| **account-deletion** | `read`/`write` on `auth.users`, a trigger, a request table, an approve button, the store-required deletion flow |
-| **revenuecat-sync** | Incoming webhook with signature check, a subscriptions table, an `is_premium(user)` function other tables use in RLS |
+| **app-config** | No permissions: tables only. Settings as the editor (minimum and recommended versions, maintenance), a public function without JWT (flags with a stable percent rollout, config values), a service_role function for operators |
+| **account-deletion** | `read:auth.users(id)` and `write:auth.users`, `cron` with a procedure that commits per user, a request table, approve/reject/delete-now for operators, an anonymous audit |
+| **revenuecat-sync** | An incoming webhook checked with a shared secret (constant time), idempotent and order-safe events, `exports` (`is_premium(uuid, text)` for the app's RLS), an outbound refresh call |
+| **fcm-push** | Outbound network and a JSON secret (RS256 OAuth with WebCrypto), a device table, a trigger on `auth.users`, cron cleanup, a send log without tokens |
+
+The editable table component and the test-send page wait for the server-driven UI of Phase 2; until then the operator
+functions (`app-config-admin`, `account-deletion-admin`, `fcm-push-send`) do that work with the service_role key.
 
 Second wave: `notification-inbox`, `jobs` (a retrying queue the others can require), `feedback`, `audit-log`,
 `invite-codes`, `llm-proxy`.

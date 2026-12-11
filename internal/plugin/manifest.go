@@ -34,6 +34,7 @@ type Manifest struct {
 	Functions   []Function `yaml:"functions" json:"functions"`
 	Cron        []CronJob  `yaml:"cron" json:"cron"`
 	Triggers    []Trigger  `yaml:"triggers" json:"triggers"`
+	Exports     []string   `yaml:"exports" json:"exports,omitempty"`
 	UI          *UI        `yaml:"ui" json:"ui,omitempty"`
 	Health      string     `yaml:"health" json:"health,omitempty"`
 
@@ -205,6 +206,7 @@ var (
 		"functions":   {elem: &shape{keys: map[string]*shape{"slug": leaf, "verify_jwt": leaf, "ui": leaf}}},
 		"cron":        {elem: &shape{keys: map[string]*shape{"name": leaf, "schedule": leaf, "sql": leaf}}},
 		"triggers":    {elem: &shape{keys: map[string]*shape{"table": leaf, "events": leaf, "run": leaf}}},
+		"exports":     leaf,
 		"ui": {keys: map[string]*shape{"pages": {elem: &shape{keys: map[string]*shape{
 			"id": leaf, "title": leaf, "function": leaf, "blocks": {elem: blockShape}}}}}},
 		"health": leaf,

@@ -4,6 +4,18 @@ This directory is the catalog that ships inside the kilerstack binary. The panel
 "Plugins > Catalog" and `POST /api/admin/projects/{ref}/plugins/install-from-catalog` read it.
 The standard is in [docs/plugins.md](../docs/plugins.md).
 
+Plugins:
+
+| Plugin | What it does |
+|---|---|
+| [app-config](app-config/README.md) | Force update, maintenance mode, feature flags with percent rollout and remote config values, from one public function. |
+| [account-deletion](account-deletion/README.md) | Store-required in-app account deletion: a grace period, optional approval, deletion from `auth.users` with cascade, an anonymous audit. |
+| [revenuecat-sync](revenuecat-sync/README.md) | Subscriptions from RevenueCat webhooks, and `is_premium(user)` for the app's RLS policies. |
+| [fcm-push](fcm-push/README.md) | Device tokens and push notifications through Firebase Cloud Messaging (HTTP v1). |
+
+Install one into a project: `kilerstack plugin install <id> --project <ref>`, or the panel page "Plugins > Catalog".
+Each plugin has an e2e test, `e2e/plugin-<id>.test.mjs` (builtin functions runtime).
+
 Layout:
 
 ```
@@ -14,10 +26,15 @@ plugins/
 
 Add or change a plugin:
 
-1. Put the package in `plugins/<id>/` (the directory name is the plugin id).
+1. Put the package in `plugins/<id>/` (the directory name is the plugin id): `kilerstack-plugin.yaml`, `sql/`,
+   `functions/<slug>/index.ts` (each one standalone), `README.md`, `CHANGELOG.md`, `test/health.sql`.
 2. Check it: `kilerstack plugin lint plugins/<id>`.
-3. Write the index again: `kilerstack plugin index plugins`.
-4. Commit the directory and `index.json` together.
+3. Write the e2e test `e2e/plugin-<id>.test.mjs` with `e2e/helpers/plugins.mjs`. A test that needs an outside
+   service runs a local mock and installs a copy of the plugin whose `net:` list names the mock; the shipped manifest
+   never names a test host.
+4. Write the index again: `kilerstack plugin index plugins`.
+5. Commit the directory and `index.json` together. A change to a released plugin needs a new `version` and, for SQL,
+   a new migration file (a recorded file never runs again).
 
 `go test ./internal/plugin` fails when `index.json` does not match the directories. The SHA-256 is the hash of
 the deterministic `.tar.gz` that `kilerstack plugin pack plugins/<id>` writes.

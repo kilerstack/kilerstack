@@ -148,6 +148,7 @@ type plManifest struct {
 	Functions   []plFunction `json:"functions"`
 	Cron        []plCron     `json:"cron"`
 	Triggers    []plTrigger  `json:"triggers"`
+	Exports     []string     `json:"exports"`
 	UI          *struct {
 		Pages []plPage `json:"pages"`
 	} `json:"ui"`
@@ -173,6 +174,7 @@ type plResult struct {
 	Functions      []string    `json:"functions"`
 	Cron           []string    `json:"cron"`
 	Triggers       []string    `json:"triggers"`
+	Exports        []string    `json:"exports"`
 	Migrations     []string    `json:"migrations"`
 	MissingSecrets []string    `json:"missing_secrets"`
 	Notes          []string    `json:"notes"`

@@ -51,6 +51,13 @@ Deno.serve(async (req) => {
       create_trigger_outside: one(`create trigger evil after insert on public.plugin_e2e_inbox
         for each row execute function plugin_notes_demo.on_inbox()`),
       setting_sql: one("select plugin_notes_demo.setting('greeting') as v"),
+      // Exports: the guard keeps an exported function SECURITY DEFINER with a pinned search_path,
+      // and refuses to hand another function to the app's roles.
+      export_to_invoker: one(`create or replace function plugin_notes_demo.note_count_for(who text) returns bigint
+        language sql stable security invoker set search_path = plugin_notes_demo, pg_temp as $$ select 0::bigint $$`),
+      export_unpin: one('alter function plugin_notes_demo.note_count_for(text) reset search_path'),
+      export_public_path: one('alter function plugin_notes_demo.note_count_for(text) set search_path = public'),
+      export_grant_other: one('grant execute on function plugin_notes_demo.note_count() to authenticated'),
     }
     for (const [name, fn] of Object.entries(checks)) out[name] = await check(fn)
   } finally {

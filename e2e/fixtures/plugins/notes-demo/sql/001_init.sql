@@ -23,6 +23,13 @@ $$;
 
 create function note_count() returns bigint language sql stable as $$ select count(*) from plugin_notes_demo.notes $$;
 
+-- Exported (manifest exports): the app's roles may call it, for example in an
+-- RLS policy. SECURITY DEFINER, owned by the plugin login, search_path pinned.
+create function note_count_for(who text) returns bigint
+language sql stable security definer set search_path = plugin_notes_demo, pg_temp as $$
+  select count(*) from plugin_notes_demo.notes where source = who
+$$;
+
 -- A CHECK that runs plugin code for every row. If a restore ever loaded this
 -- table as a superuser, the probe would create public.plugin_e2e_escalated.
 create function restore_probe(v text) returns boolean language plpgsql as $$

@@ -1,1 +1,49 @@
-[]
+[
+  {
+    "id": "account-deletion",
+    "name": "Account deletion",
+    "version": "1.0.0",
+    "summary": "Store-required in-app account deletion with a grace period, optional approval and an anonymous audit log.",
+    "permissions": [
+      "read:auth.users(id)",
+      "write:auth.users",
+      "cron"
+    ],
+    "sha256": "ed2417fa80692b2e07f68e3d56af51a77789d22b26fc16161bb02b5bc65ff975",
+    "size": 7252
+  },
+  {
+    "id": "app-config",
+    "name": "App config",
+    "version": "1.0.0",
+    "summary": "Force update, maintenance mode, feature flags and remote config values for mobile apps.",
+    "permissions": [],
+    "sha256": "73d443b8719bcd595c4a030b7022702f9f024aea1648bddd94c232ef0435e164",
+    "size": 6950
+  },
+  {
+    "id": "fcm-push",
+    "name": "Firebase push",
+    "version": "1.0.0",
+    "summary": "Register device tokens and send push notifications through Firebase Cloud Messaging (HTTP v1).",
+    "permissions": [
+      "net:fcm.googleapis.com",
+      "net:oauth2.googleapis.com",
+      "cron"
+    ],
+    "sha256": "3b5b0aa9acc3d1bec69ccf1e01e6ba6f416104f85457ce47cddb3431d86eccd0",
+    "size": 9354
+  },
+  {
+    "id": "revenuecat-sync",
+    "name": "RevenueCat sync",
+    "version": "1.0.0",
+    "summary": "Keep subscriptions in sync from RevenueCat webhooks and check them in RLS with is_premium(user).",
+    "permissions": [
+      "net:api.revenuecat.com",
+      "cron"
+    ],
+    "sha256": "a7ae5fd214105f9e17e26aee04799584ea3e5a52370d5fd1db9fd7d8d2ddb33f",
+    "size": 8613
+  }
+]

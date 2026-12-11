@@ -1,0 +1,48 @@
+# Push notifications through Firebase Cloud Messaging (HTTP v1): the app
+# registers device tokens, the server sends to users or a topic.
+schema: 1
+id: fcm-push
+name: Firebase push
+version: 1.0.0
+summary: Register device tokens and send push notifications through Firebase Cloud Messaging (HTTP v1).
+
+permissions:
+  - net:fcm.googleapis.com
+  - net:oauth2.googleapis.com
+  - cron
+
+settings:
+  - { key: default_ttl, label: Default TTL (seconds), type: number, default: 3600, min: 0, max: 2419200, help: How long FCM keeps a message for an offline device. }
+  - { key: android_channel_id, label: Android notification channel, type: text, help: Optional default channel id for Android. }
+  - { key: fcm_base_url, label: FCM base URL, type: url, default: "https://fcm.googleapis.com" }
+  - { key: oauth_token_url, label: OAuth token URL, type: url, default: "https://oauth2.googleapis.com/token" }
+
+secrets:
+  - { key: FIREBASE_SERVICE_ACCOUNT, label: Service account JSON, type: json, required: true, help: "Firebase console > Project settings > Service accounts > Generate new private key." }
+
+functions:
+  - { slug: register, verify_jwt: true }
+  - { slug: send, verify_jwt: true }
+
+cron:
+  - { name: prune, schedule: "30 4 * * *", sql: "select plugin_fcm_push.prune()" }
+
+triggers:
+  - { table: auth.users, events: [delete], run: plugin_fcm_push.on_user_delete }
+
+ui:
+  pages:
+    - id: overview
+      title: Overview
+      blocks:
+        - type: stats
+          items:
+            - { label: Devices, sql: "select count(*) from plugin_fcm_push.devices" }
+            - { label: iOS, sql: "select count(*) from plugin_fcm_push.devices where platform = 'ios'" }
+            - { label: Android, sql: "select count(*) from plugin_fcm_push.devices where platform = 'android'" }
+            - { label: Web, sql: "select count(*) from plugin_fcm_push.devices where platform = 'web'" }
+            - { label: Sent (24 h), sql: "select count(*) from plugin_fcm_push.log where status = 'sent' and sent_at > now() - interval '1 day'" }
+            - { label: Failed (24 h), sql: "select count(*) from plugin_fcm_push.log where status <> 'sent' and sent_at > now() - interval '1 day'" }
+        - { type: table, source: plugin_fcm_push.recent_log, columns: [sent_at, status, user_id, topic, title, error], page_size: 20 }
+
+health: test/health.sql

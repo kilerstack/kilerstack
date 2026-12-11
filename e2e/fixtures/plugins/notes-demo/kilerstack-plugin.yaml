@@ -37,6 +37,9 @@ cron:
 triggers:
   - { table: public.plugin_e2e_inbox, events: [insert], run: plugin_notes_demo.on_inbox }
 
+exports:
+  - plugin_notes_demo.note_count_for(text)
+
 ui:
   pages:
     - id: overview

@@ -70,6 +70,7 @@ func (m *Manifest) Validate() Problems {
 	m.validateFunctions(add)
 	m.validateCron(add)
 	m.validateTriggers(add)
+	m.validateExports(add)
 	m.validateUI(add)
 	if m.Health != "" {
 		if !safeRelPath(m.Health) || !strings.HasSuffix(m.Health, ".sql") {
@@ -230,6 +231,60 @@ func (m *Manifest) validateTriggers(add addFunc) {
 		if !ok || !identRe.MatchString(fn) {
 			add(key+".run", "%q must be a function in the plugin schema: %s<function>", t.Run, own)
 		}
+	}
+}
+
+// maxExports caps the exports of a manifest.
+const maxExports = 20
+
+var (
+	exportRe     = regexp.MustCompile(`^([a-z_][a-z0-9_]{0,62})\.([a-z_][a-z0-9_]{0,62})\((.*)\)$`)
+	exportTypeRe = regexp.MustCompile(`^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?( [a-z_][a-z0-9_]*)*(\[\])?$`)
+)
+
+// NormalizeExport checks one exports entry, <plugin schema>.<function>(<types>),
+// and returns it with single spaces after the commas.
+func NormalizeExport(schema, s string) (string, error) {
+	mm := exportRe.FindStringSubmatch(strings.TrimSpace(s))
+	if mm == nil {
+		return "", fmt.Errorf("%q: use <schema>.<function>(<argument types>), lower case and unquoted, such as %s.is_premium(uuid, text)", s, schema)
+	}
+	if mm[1] != schema {
+		return "", fmt.Errorf("%q: an exported function must be in the plugin schema %s", s, schema)
+	}
+	types := []string{}
+	if strings.TrimSpace(mm[3]) != "" {
+		for _, t := range strings.Split(mm[3], ",") {
+			t = strings.Join(strings.Fields(t), " ")
+			if !exportTypeRe.MatchString(t) {
+				return "", fmt.Errorf("%q: %q is not a type name (lower case, unquoted, no argument names)", s, t)
+			}
+			types = append(types, t)
+		}
+	}
+	return mm[1] + "." + mm[2] + "(" + strings.Join(types, ", ") + ")", nil
+}
+
+// validateExports checks the SQL functions the plugin offers to the roles of
+// the app (anon, authenticated, service_role, postgres).
+func (m *Manifest) validateExports(add addFunc) {
+	if len(m.Exports) > maxExports {
+		add("exports", "at most %d functions", maxExports)
+	}
+	seen := map[string]bool{}
+	for i, e := range m.Exports {
+		key := fmt.Sprintf("exports[%d]", i)
+		n, err := NormalizeExport(SchemaName(m.ID), e)
+		if err != nil {
+			add(key, "%v", err)
+			continue
+		}
+		if seen[n] {
+			add(key, "%s is listed twice", n)
+			continue
+		}
+		seen[n] = true
+		m.Exports[i] = n
 	}
 }
 

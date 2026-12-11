@@ -229,6 +229,7 @@ It installs into one project. The standard and the manifest are in [plugins.md](
 ```sh
 kilerstack plugin lint ./notes                                    # offline: manifest, layout, permissions
 kilerstack plugin install ./notes --project <ref> [--dry-run]     # dry run: check and report, change nothing
+kilerstack plugin install fcm-push --project <ref>                # by id, from the catalog of the server
 kilerstack plugin list --project <ref>
 kilerstack plugin info notes --project <ref>                      # permissions, functions, settings, secrets (set or not), migrations
 kilerstack plugin config notes --project <ref> --set ttl=60 --reset greeting
@@ -246,9 +247,12 @@ kilerstack plugin uninstall notes --project <ref> [--keep-data]
 - Status: `installed`, `needs-setup` (a required secret is missing; the functions still run), `disabled`, `error`,
   `orphaned` (uninstalled with `--keep-data`).
 - Update runs only migration files with a new name, all in one transaction. A changed applied file is refused. More
-  permissions (or triggers) than the installed version need `--approve` (`approve_permissions=true`). A failed
+  permissions (or triggers, or exports) than the installed version need `--approve` (`approve_permissions=true`). A failed
   migration changes nothing. A failure after the migrations puts the old version back; the new migrations stay applied.
-- Disable removes the cron jobs and triggers; the functions answer 503; the data stays. Enable puts them back.
+- Disable removes the cron jobs, triggers and exports; the functions answer 503; the data stays. Enable puts them back.
+- Exports (`exports:` in the manifest) are SQL functions of the plugin that the app's roles may call, for example
+  `plugin_revenuecat_sync.is_premium()` in an RLS policy. A policy that uses one blocks an uninstall without
+  `--keep-data` (the message names the policy); drop the policy first.
 - Uninstall takes a backup first (kind `pre-uninstall`, kept like a manual backup). Without `--keep-data` it runs
   `sql/uninstall.sql` as the plugin login, then drops the schema and the login. A foreign key or a view outside the
   plugin that depends on plugin data stops it before anything changes; the message names the object. With

@@ -181,7 +181,7 @@ test('notes-demo: the review shows every permission, then install works and need
     'read:public.plugin_e2e_inbox', 'Add rows and change columns seen_by_plugin of public.plugin_e2e_inbox (no delete)',
     'write:public.plugin_e2e_inbox(seen_by_plugin)', 'Send requests to example.com', 'net:example.com', 'Run scheduled jobs', 'cron',
     'notes-demo-api', 'notes-demo-probe', 'plugin:notes-demo:tick', 'plugin_notes_demo.on_inbox', 'API_TOKEN', 'max_notes', 'sql/001_init.sql',
-    'Permissions and why']) {
+    'Permissions and why', 'Offers SQL functions: plugin_notes_demo.note_count_for(text)']) {
     assert.ok(t.includes(s), `review lacks ${s}`)
   }
   const r = await p.hx(`${base()}/_install`, 'POST', { id: 'notes-demo', version: '1.0.0' })
@@ -209,6 +209,7 @@ test('notes-demo: the review shows every permission, then install works and need
   assert.match(pt, /auth\.users columns SELECT email, id/)
   assert.match(pt, /public\.plugin_e2e_inbox columns INSERT, UPDATE seen_by_plugin/)
   assert.match(pt, /notes-demo-api example\.com/)
+  assert.match(pt, /Offers SQL functions: plugin_notes_demo\.note_count_for\(text\)/)
   const fns = await p.html(`${base()}/notes-demo/functions`)
   assert.match(fns.text, new RegExp(`/projects/${proj.ref}/functions/notes-demo-api/logs`))
   // Uninstall with data removed.
