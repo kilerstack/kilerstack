@@ -47,6 +47,13 @@
 .pl-md { border: 1px solid var(--border); border-radius: 8px; padding: 4px 18px; background: var(--surface); overflow-wrap: anywhere; }
 .pl-md pre { background: var(--surface-2); padding: 10px 12px; border-radius: 6px; overflow-x: auto; }
 .pl-md h3, .pl-md h4, .pl-md h5 { margin: 14px 0 6px; }
+.pl-md pre code { background: none; border: 0; padding: 0; border-radius: 0; font-size: inherit; white-space: pre; }
+.pl-md .md-table { overflow-x: auto; margin: 8px 0 12px; }
+.pl-md table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.pl-md th, .pl-md td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; overflow-wrap: normal; }
+.pl-md th { background: var(--surface-2); font-weight: 600; white-space: nowrap; }
+.pl-md td code { white-space: nowrap; }
+.pl-md p, .pl-md li { line-height: 1.55; }
 .pl-confirm { margin: 24px 0 8px; padding-top: 16px; border-top: 1px solid var(--border); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .pl-confirm p { margin: 0; }
 .pl-upload { max-width: 560px; }

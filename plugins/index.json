@@ -44,8 +44,8 @@
       "net:oauth2.googleapis.com",
       "cron"
     ],
-    "sha256": "4c2cce4ac97020214aebf5fed04838c32976d2eca838982abbc8d6476dbc4112",
-    "size": 20246
+    "sha256": "c32148616364998ea73865c9e3c99b24a50119c6fd0d44b05b4e81eaa008c912",
+    "size": 20240
   },
   {
     "id": "feedback",
@@ -115,7 +115,7 @@
       "net:api.revenuecat.com",
       "cron"
     ],
-    "sha256": "14665ae8a88e3c240273eccafe4a981c632002517b79de4877a1b9279ae4c966",
-    "size": 16384
+    "sha256": "89fc874ab600a11125dffff53de179889731ef9a51cb6b9970cf05bce3854548",
+    "size": 16386
   }
 ]

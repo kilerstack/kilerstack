@@ -74,7 +74,7 @@ const info = await Purchases.purchasePackage(pkg)
 await supabase.functions.invoke('revenuecat-sync-refresh', { method: 'POST' })
 ```
 
-With `fetch`: `fetch(`${SUPABASE_URL}/functions/v1/revenuecat-sync-status`, { headers: { apikey, authorization: `Bearer ${token}` } })`.
+With `fetch`: ``fetch(`${SUPABASE_URL}/functions/v1/revenuecat-sync-status`, { headers: { apikey, authorization: `Bearer ${token}` } })``.
 
 Errors answer `{"error": "..."}` with status 400, 401, 405, 413, 500, 502 or 503.
 
