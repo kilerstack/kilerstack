@@ -374,7 +374,7 @@ A handler calls `c.newView(title, "<module ID>")` and `c.Render("<page>", v)`. `
 | `RegisterScript("x.js")` | own JS file from `static/`, loaded on every full page |
 
 The rail order today: Home 10, Table Editor 20, SQL Editor 30 | Database 110, Authentication 120, Storage 130, Edge Functions 140,
-Realtime 150 | Advisors 210, Logs 220, Settings 230. Pages without a module (Projects) show only the top bar and content.
+Realtime 150, Plugins 160 | Advisors 210, Logs 220, Settings 230. Pages without a module (Projects) show only the top bar and content.
 The context sidebar can be replaced per page: define `{{define "sidebar-body"}}` in the page template (for example a table list).
 
 ### Shared behavior (`static/a11y.js`, `gzip.go`)
@@ -405,6 +405,7 @@ Files `templates/shared_<prefix>*.html` are partials that every page can use (a 
 | `auth_` | Authentication (+ policy editor) | W4 | `auth_users.go`, `auth_config.go`, `templates/auth.html` |
 | `storage_`, `functions_` | Storage, Edge Functions | W5 | `storage.go`, `functions.go`, matching templates |
 | `database_`, `realtime_`, `advisors_`, `logs_` | Database, Realtime, Advisors, Logs | W6 | `database.go`, `database_extensions.go`, `database_cron.go`, `logs.go`, `realtime_*`, `advisors_*` |
+| `plugins_` | Plugins | - | `plugins_*.go`, `templates/plugins_*.html`, `shared_plugins.html`, `static/plugins.css` |
 | core (nobody else edits) | shell, components, CSS, JS | W0 | `panel.go`, `shell.go`, `modules.go`, `icons.go`, `funcs.go`, `routes.go`, `jobs.go`, `login.go`, `layout.html`, `components.html`, `app.css`, `app.js` |
 
 Each module also has `<prefix>_module.go` with its `init()`. The Go files `tables.go`, `sql.go`, `storage.go`, `functions.go`, `database.go`, `logs.go`
@@ -579,7 +580,9 @@ The standard is [plugins.md](plugins.md), the operator guide [ops.md](ops.md#plu
 | File | What |
 |---|---|
 | `manifest.go`, `validate.go`, `perm.go`, `semver.go`, `settings.go`, `names.go` | manifest types, strict YAML (unknown keys), every format check, permission parsing and diff, names |
-| `package.go`, `lint.go` | package limits, safe tar.gz extraction, `Load` (lint without a server), `Pack` (CLI) |
+| `package.go`, `lint.go` | package limits, safe tar.gz extraction, `Load` (lint without a server), deterministic `Pack`/`PackFS` |
+| `catalog.go`, `../../plugins/` | catalog sources (embedded, `KILERSTACK_PLUGINS_DIR`, `KILERSTACK_PLUGIN_CATALOG_URL`), `BuildIndex`, SHA-256 check |
+| `pages.go` | declarative pages: block SQL as the plugin login, read-only, block JSON |
 | `login.go`, `grants.go`, `triggers.go`, `dbrun.go` | plugin login, schema, grants and row policies, triggers and cron jobs, SQL run as the login |
 | `store.go`, `sql/0710_plugins_meta.sql` | meta tables `plugins`, `plugin_migrations`, `plugin_settings` |
 | `sql/0700_plugins_guard.sql` | template: event trigger `plugin_trigger_guard`, `net` schema taken from PUBLIC |
@@ -597,3 +600,21 @@ Rules:
 - Tests: `go test ./internal/plugin` (no Docker) and, with the builtin functions runtime,
   `KILERSTACK_FUNCTIONS=builtin KILERSTACK_FUNCTIONS_IMAGE=<image> node --test plugins.test.mjs` (fixture
   `e2e/fixtures/plugins/notes-demo`). In container mode the file checks only that install is refused.
+- `plugins/index.json` is generated: after a change in `plugins/<id>/` run `go run ./cmd/kilerstack plugin index plugins`.
+  `TestCatalogIndexFresh` fails otherwise.
+
+### Plugins panel module (`internal/panel/plugins_*`)
+
+| File | What |
+|---|---|
+| `plugins_module.go` | rail module, sidebar (fixed entries, then one group per installed plugin with its pages), routes, commands |
+| `plugins_data.go` | the admin API answers as the panel reads them |
+| `plugins_list.go`, `plugins_install.go` | Installed, Catalog, upload, install review and confirm (an upload waits in memory 30 min) |
+| `plugins_detail.go` | detail tabs and their actions (settings, secrets, disable/enable, update, uninstall) |
+| `plugins_pages.go` | declarative pages: block JSON to template data (`blockViews`), paging and sort in the URL (`p<i>`, `s<i>`, `d<i>`) |
+| `plugins_perms.go`, `plugins_markdown.go` | permissions in plain words (display only; the panel cannot import `internal/plugin`), safe Markdown |
+
+Routes under `/projects/{ref}/plugins`: `_catalog`, `_catalog/install?id=`, `_upload`, `_install`, `{id}[/{tab}]`,
+`{id}/pages/{page}[?embed=1]` and `{id}/_...` actions. Names that start with `_` never clash with a plugin id.
+Tests: `go test ./internal/panel -run 'Plugin|Permission|Markdown'` and `e2e/panel-plugins.test.mjs` (catalog from a
+`KILERSTACK_PLUGINS_DIR` fixture directory and a URL catalog served by the test; fixtures `notes-demo`, `pages-demo`).

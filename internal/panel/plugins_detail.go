@@ -281,7 +281,7 @@ func (p *Panel) pluginSettingsSave(c *Ctx) {
 
 // pluginSettingReset sets one setting back to its default.
 func (p *Panel) pluginSettingReset(c *Ctx) {
-	id, key := c.R.PathValue("id"), c.F("key")
+	id, key := c.R.PathValue("id"), c.Q("key")
 	res := c.call(http.MethodPut, c.plAPI(pathEsc(id)+"/settings"), map[string]any{key: nil})
 	if !res.OK() {
 		c.Toast("Could not reset "+key+": "+res.Message(), true)

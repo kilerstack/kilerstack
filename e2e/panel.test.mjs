@@ -168,7 +168,7 @@ test('the shell: top bar, icon rail with labels, context sidebar, Connect, theme
   assert.match(r.text, /data-theme-set="dark"/)
   const rail = r.text.match(/<nav id="rail"[\s\S]*?<\/nav>/)[0]
   const labels = [...rail.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]).filter((l) => l !== 'Modules')
-  assert.deepEqual(labels, ['Home', 'Table Editor', 'SQL Editor', 'Database', 'Authentication', 'Storage', 'Edge Functions', 'Realtime', 'Advisors', 'Logs', 'Settings'])
+  assert.deepEqual(labels, ['Home', 'Table Editor', 'SQL Editor', 'Database', 'Authentication', 'Storage', 'Edge Functions', 'Realtime', 'Plugins', 'Advisors', 'Logs', 'Settings'])
   assert.match(r.text, /<aside id="sidebar"[^>]*>[\s\S]*aria-current="page"><span>Users<\/span>/)
   // the project list has no rail
   const list = await html('/projects')

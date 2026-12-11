@@ -266,8 +266,8 @@ type plCatalog struct {
 // ---- loaders ----
 
 func (c *Ctx) plAPI(rest string) string {
-	if rest == "" {
-		return c.api("plugins")
+	if rest == "" || strings.HasPrefix(rest, "?") {
+		return c.api("plugins" + rest)
 	}
 	return c.api("plugins/" + rest)
 }

@@ -359,3 +359,13 @@ func TestPluginBlocksEscape(t *testing.T) {
 		t.Errorf("big number %s", v)
 	}
 }
+
+func TestPluginAPIPaths(t *testing.T) {
+	c := &Ctx{Proj: &project.Project{Ref: "aaaa"}}
+	for in, want := range map[string]string{"": "/api/admin/projects/aaaa/plugins", "?dry_run=true": "/api/admin/projects/aaaa/plugins?dry_run=true",
+		"x/settings": "/api/admin/projects/aaaa/plugins/x/settings"} {
+		if got := c.plAPI(in); got != want {
+			t.Errorf("plAPI(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -1,0 +1,48 @@
+# Test plugin of e2e/panel-plugins.test.mjs: declarative pages with hostile
+# content, and settings of every type. It has no functions, so it installs in
+# both functions runtimes.
+schema: 1
+id: pages-demo
+name: Pages demo
+version: 1.0.0
+summary: Declarative pages that the panel e2e suite draws and escapes.
+kilerstack: ">=0.0.0"
+
+permissions: []
+
+settings:
+  - { key: title, label: Title, type: text, default: hello }
+  - { key: limit, label: Limit, type: number, default: 5, min: 1, max: 10 }
+  - { key: on, label: Enabled, type: boolean, default: true }
+  - { key: mode, label: Mode, type: select, options: [fast, safe], default: safe }
+  - { key: extra, label: Extra, type: json }
+  - { key: link, label: Link, type: url }
+
+secrets:
+  - { key: API_KEY, label: API key, type: text, required: true }
+
+ui:
+  pages:
+    - id: overview
+      title: Overview
+      blocks:
+        - type: stats
+          items:
+            - { label: Items, sql: "select count(*) from plugin_pages_demo.items" }
+            - { label: Total, sql: "select sum(n) from plugin_pages_demo.items" }
+            - { label: "<script>alert(1)</script>", sql: "select label from plugin_pages_demo.items where id = 1" }
+        - { type: table, source: plugin_pages_demo.items, columns: [id, label, n], page_size: 2 }
+        - { type: markdown, text: "**Hello** [docs](https://example.com/docs) [bad](javascript:alert(1)) <script>alert(1)</script>" }
+        - { type: alert, level: warn, text: "\"><img src=x onerror=alert(1)>" }
+    - id: guarded
+      title: Guarded
+      blocks:
+        - type: stats
+          items:
+            - { label: Write, sql: "insert into plugin_pages_demo.items (label, n) values ('x', 1) returning 1" }
+            - { label: Hidden write, sql: "with d as (delete from plugin_pages_demo.items returning 1) select count(*) from d" }
+            - { label: Two, sql: "select 1; select 2" }
+            - { label: Other, sql: "select count(*) from auth.users" }
+            - { label: Still, sql: "select count(*) from plugin_pages_demo.items" }
+
+health: test/health.sql
