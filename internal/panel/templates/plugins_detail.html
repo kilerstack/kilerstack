@@ -48,7 +48,9 @@
 {{with $p.HealthError}}<p class="err wrap-text">{{.}}</p>{{end}}
 {{else}}<p class="muted">This plugin has no health check.</p>{{end}}</section>
 {{range .DeclarativePages}}<section class="pl-sec pl-page-embed"><div class="pl-sec-head"><h2>{{.Title}}</h2><a class="btn" href="{{$.Base}}/pages/{{path .ID}}">Open page</a></div>
-<div id="pl-blocks-{{.ID}}" hx-get="{{$.EmbedURL .ID}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML">{{template "skeleton" 3}}</div></section>{{end}}{{end}}
+<div id="pl-blocks-{{.ID}}" hx-get="{{$.EmbedURL .ID}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML">{{template "skeleton" 3}}</div></section>{{end}}
+{{with .FunctionPages}}<section class="pl-sec"><h2>Pages</h2><p class="muted">The plugin draws these pages itself (a ui function); each view calls the plugin.</p>
+<ul class="pl-list">{{range .}}<li><a href="{{$.Base}}/pages/{{path .ID}}">{{.Title}}</a></li>{{end}}</ul></section>{{end}}{{end}}
 {{end}}
 
 {{/* ---- Settings ---- */}}

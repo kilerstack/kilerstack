@@ -3,56 +3,22 @@ package plugin
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
 
 // everyComponent is an answer with each component of the catalog once.
-const everyComponent = `{"ui": 1, "blocks": [
- {"type": "page", "title": "Demo", "description": "All of it", "actions": [
-   {"type": "button", "label": "Reload", "action": "reload"},
-   {"type": "link", "label": "Docs", "href": "https://docs.example.com/x"},
-   {"type": "download", "label": "CSV", "action": "export"}],
-  "blocks": [
-   {"type": "section", "title": "S", "collapsible": true, "collapsed": false, "blocks": [{"type": "divider"}]},
-   {"type": "stack", "direction": "row", "gap": "sm", "blocks": [{"type": "badge", "text": "new", "tone": "ok"}]},
-   {"type": "grid", "columns": 3, "blocks": [{"type": "stat", "label": "Users", "value": 3, "tone": "info", "help": "h"}]},
-   {"type": "tabs", "id": "t", "active": "a", "action": "tab", "tabs": [{"id": "a", "label": "A", "blocks": []}, {"id": "b", "label": "B"}]},
-   {"type": "modal", "id": "m", "title": "Edit", "open": true, "blocks": [
-     {"type": "form", "id": "f", "action": "save", "submit": "Save", "cancel": "Cancel", "values": {"key": "k"}, "fields": [
-       {"name": "a", "type": "text", "label": "A", "required": true, "max_length": 10, "default": "x", "placeholder": "p"},
-       {"name": "b", "type": "textarea", "label": "B", "rows": 4},
-       {"name": "c", "type": "number", "label": "C", "min": 0, "max": 100, "step": 1},
-       {"name": "d", "type": "select", "label": "D", "options": ["x", {"value": "y", "label": "Y"}], "multiple": true},
-       {"name": "e", "type": "toggle", "label": "E", "default": true},
-       {"name": "f", "type": "date", "label": "F"},
-       {"name": "g", "type": "datetime", "label": "G"},
-       {"name": "h", "type": "user", "label": "H"},
-       {"name": "i", "type": "secret", "label": "I"},
-       {"name": "j", "type": "json", "label": "J", "default": {"a": 1}}]}]},
-   {"type": "stats", "items": [{"label": "A", "value": "1"}, {"label": "B", "value": null}]},
-   {"type": "card", "title": "C", "text": "t", "blocks": [{"type": "markdown", "text": "**b**"}], "actions": [{"type": "button", "label": "Go", "opens": "m"}]},
-   {"type": "alert", "level": "warn", "title": "T", "text": "careful"},
-   {"type": "code", "text": "select 1", "language": "sql", "copy": true},
-   {"type": "json", "value": {"a": [1, 2]}, "title": "J", "collapsed": true},
-   {"type": "empty", "title": "Nothing", "text": "yet", "action": {"type": "button", "label": "Add", "action": "add"}},
-   {"type": "table", "id": "tbl", "title": "Rows", "columns": [
-      {"key": "name", "label": "Name"}, {"key": "n", "type": "number", "editable": true, "editor": "number", "min": 0, "max": 9},
-      {"key": "on", "type": "boolean", "editable": true, "editor": "toggle"}, {"key": "st", "type": "badge"},
-      {"key": "at", "type": "date"}, {"key": "c", "type": "code"}],
-    "rows": [{"id": "r1", "name": "x", "n": 1, "on": true, "st": {"text": "ok", "tone": "ok"}, "at": "2026-01-01", "c": "a"}, {"id": 2, "name": null}],
-    "paging": {"page": 1, "page_size": 2, "total": 9, "has_more": true, "action": "page"},
-    "row_actions": [{"label": "Delete", "action": "del", "tone": "danger", "confirm": "Sure?"}],
-    "edit_action": "edit", "selectable": true, "bulk_actions": [{"label": "Delete all", "action": "del_many"}], "empty": "No rows"},
-   {"type": "chart", "kind": "line", "title": "Per day", "x_label": "day", "y_label": "n",
-    "series": [{"name": "sent", "points": [{"x": "d1", "y": 1}, {"x": "d2", "y": 2.5}]}]},
-   {"type": "log", "title": "Log", "lines": [{"time": "2026-01-01T00:00:00Z", "text": "hi", "level": "info"}]},
-   {"type": "confirm", "id": "c1", "title": "Sure?", "text": "Really", "action": "wipe", "values": {"all": true}, "confirm_label": "Wipe", "tone": "danger"},
-   {"type": "link", "label": "Other page", "page": "other"},
-   {"type": "link", "label": "Panel", "href": "/projects/x/plugins"}]}],
- "state": {"tab": "a"}, "toast": {"tone": "ok", "text": "Saved"}, "refresh": 5, "redirect": "other", "close": true,
- "errors": {"a": "too long"}, "download": {"filename": "x.csv", "mime": "text/csv", "text": "a,b"}}`
+// everyComponent is an answer with each component of the catalog once
+// (testdata/every_component.json; the panel tests draw it too).
+var everyComponent = func() string {
+	b, err := os.ReadFile("testdata/every_component.json")
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}()
 
 func uiManifest() *Manifest {
 	return &Manifest{ID: "demo", UI: &UI{AllowLinks: []string{"docs.example.com"},

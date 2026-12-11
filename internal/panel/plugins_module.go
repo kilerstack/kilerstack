@@ -7,7 +7,10 @@ package panel
 //	plugins_detail.go    plugin detail tabs and actions
 //	plugins_perms.go     permissions in plain language
 //	plugins_markdown.go  safe Markdown subset (README, markdown blocks)
-//	templates/plugins_*.html, static/plugins.css
+//	plugins_pages.go     declarative pages
+//	plugins_ui.go        the component catalog: one renderer for both kinds of pages
+//	plugins_uipage.go    pages a ui function draws: actions, downloads, user picker
+//	templates/plugins_*.html, templates/shared_plugins_ui.html, static/plugins.css, static/plugins_ui.js
 //
 // Every action goes through the plugin admin API in-process
 // (/api/admin/projects/{ref}/plugins, /api/admin/plugins/catalog).
@@ -17,6 +20,7 @@ import "strings"
 func init() {
 	RegisterIcon("puzzle", `<path d="M10 3h4v3a2 2 0 104 0V5h3v5h-1a2 2 0 100 4h1v7h-6v-1a2 2 0 10-4 0v1H4v-6h1a2 2 0 100-4H4V5h6V3z"/>`)
 	RegisterStyle("plugins.css")
+	RegisterScript("plugins_ui.js")
 
 	RegisterModule(Module{
 		ID: "plugins", Label: "Plugins", Icon: "puzzle", Order: 160, Key: "x", Path: "/projects/{ref}/plugins",
@@ -49,6 +53,9 @@ func init() {
 		r.Proj("GET "+b+"/{id}/_uninstall", p.pluginUninstallDialog)
 		r.Proj("POST "+b+"/{id}/_uninstall", p.pluginUninstall)
 		r.Proj("GET "+b+"/{id}/pages/{page}", p.pluginPage)
+		r.Proj("POST "+b+"/{id}/pages/{page}/_ui", p.pluginUIAction)
+		r.Proj("POST "+b+"/{id}/pages/{page}/_download", p.pluginUIDownload)
+		r.Proj("GET "+b+"/{id}/_users", p.pluginUsers)
 	})
 }
 
@@ -68,14 +75,12 @@ func pluginsSidebar(c *Ctx) []Group {
 	if bn != nil || len(items) == 0 {
 		return groups
 	}
-	// One group per plugin: its detail, then one entry per declarative page.
+	// One group per plugin: its detail, then one entry per page (declarative or drawn by a ui function).
 	for _, it := range items {
 		base := "/projects/{ref}/plugins/" + pathEsc(it.ID)
 		g := Group{Title: it.Name, Items: []Item{{Label: "Details", Path: base}}}
 		for _, pg := range it.Pages {
-			if pg.Function == "" {
-				g.Items = append(g.Items, Item{Label: pg.Title, Path: base + "/pages/" + pathEsc(pg.ID)})
-			}
+			g.Items = append(g.Items, Item{Label: pg.Title, Path: base + "/pages/" + pathEsc(pg.ID)})
 		}
 		groups = append(groups, g)
 	}

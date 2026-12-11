@@ -10,7 +10,6 @@ package panel
 import (
 	"bytes"
 	"encoding/json"
-	"html/template"
 	"math"
 	"net/http"
 	"net/url"
@@ -48,43 +47,16 @@ type plPageJSON struct {
 	Blocks []plBlockJSON `json:"blocks"`
 }
 
-type plStatView struct{ Label, Value, Error string }
-
-type plColView struct {
-	Name, Href string
-	Sorted     bool
-	Desc       bool
-	Num        bool // every value of the column is a number
-}
-
-type plCellView struct {
-	Text      string
-	Null, Num bool
-}
-
-// plBlockView is one block ready for the template.
-type plBlockView struct {
-	Type      string
-	Stats     []plStatView
-	Cols      []plColView
-	Rows      [][]plCellView
-	Pager     map[string]any
-	Markdown  template.HTML
-	Text      string
-	Kind      string // banner kind of an alert
-	Error     string
-	Truncated bool
-}
-
-// plPageView is a page of blocks.
+// plPageView is a page of blocks (declarative) or the content region of a ui function.
 type plPageView struct {
 	Ref, ID, Base string
 	PageID, Title string
 	Name          string // plugin name
-	Blocks        []plBlockView
+	Blocks        []*uiNode
 	Err           *Banner
-	Target        string // id of the element the blocks replace (paging)
-	URL           string // the page URL (with ?embed=1 for paging)
+	Target        string      // id of the element the blocks replace (paging)
+	URL           string      // the page URL (with ?embed=1 for paging)
+	UI            *uiRootView // a page drawn by a ui function
 }
 
 // alertKind maps an alert level of the standard to a banner kind.
@@ -139,55 +111,60 @@ func tableParams(i int) (string, string, string) {
 	return "p" + n, "s" + n, "d" + n
 }
 
-// blockViews turns the API blocks into template data. link builds the URL
-// of the same page with other paging or sort for table block i.
-func blockViews(blocks []plBlockJSON, link func(i, page int, sort string, desc bool) string) []plBlockView {
-	out := make([]plBlockView, 0, len(blocks))
+// blockViews turns the blocks of a declarative page into nodes of the
+// shared renderer. link builds the URL of the same page with other paging or
+// sort for table block i.
+func blockViews(blocks []plBlockJSON, link func(i, page int, sort string, desc bool) string, target string) []*uiNode {
+	u := &uiCtx{Decl: true}
+	out := make([]*uiNode, 0, len(blocks))
 	for i, b := range blocks {
-		v := plBlockView{Type: b.Type, Error: b.Error, Truncated: b.Truncated}
+		v := &uiNode{U: u, Type: b.Type, ID: u.newID(), Error: b.Error}
 		switch b.Type {
 		case "stats":
 			for _, it := range b.Items {
-				s := plStatView{Label: it.Label, Error: it.Error}
+				s := uiStat{Label: it.Label, Error: it.Error}
 				if s.Value, _ = fmtValue(it.Value); it.Value == nil && it.Error == "" {
 					s.Value = "-"
 				}
 				v.Stats = append(v.Stats, s)
 			}
 		case "table":
+			t := &uiTable{Empty: "No rows.", Truncated: b.Truncated, Swap: target}
 			for _, c := range b.Columns {
 				desc := b.Sort == c && !b.Desc
-				v.Cols = append(v.Cols, plColView{Name: c, Sorted: b.Sort == c, Desc: b.Sort == c && b.Desc, Href: link(i, 1, c, desc)})
+				t.Cols = append(t.Cols, uiCol{Key: c, Label: c, Sorted: b.Sort == c, Desc: b.Sort == c && b.Desc, Href: link(i, 1, c, desc)})
 			}
 			for _, r := range b.Rows {
-				row := make([]plCellView, len(r))
-				for j, x := range r {
-					t, num := fmtValue(x)
-					if _, isNum := x.(json.Number); isNum {
-						t = x.(json.Number).String() // ids and amounts as stored, no separators
+				row := uiRow{}
+				for _, x := range r {
+					txt, num := fmtValue(x)
+					if n, isNum := x.(json.Number); isNum {
+						txt = n.String() // ids and amounts as stored, no separators
 					}
-					row[j] = plCellView{Text: t, Null: x == nil, Num: num}
+					row.Cells = append(row.Cells, uiCell{Text: txt, Full: txt, Sort: txt, Null: x == nil, Num: num})
 				}
-				v.Rows = append(v.Rows, row)
+				t.Rows = append(t.Rows, row)
 			}
-			for j := range v.Cols {
+			for j := range t.Cols {
 				num, seen := true, false
-				for _, r := range v.Rows {
-					if j < len(r) && !r[j].Null {
-						seen, num = true, num && r[j].Num
+				for _, r := range t.Rows {
+					if j < len(r.Cells) && !r.Cells[j].Null {
+						seen, num = true, num && r.Cells[j].Num
 					}
 				}
-				v.Cols[j].Num = seen && num
+				t.Cols[j].Num = seen && num
 			}
-			page := max(b.Page, 1)
-			v.Pager = map[string]any{"Page": page, "Size": b.PageSize, "Count": len(b.Rows), "HasMore": b.HasMore, "Total": 0,
-				"Prev": link(i, page-1, b.Sort, b.Desc), "Next": link(i, page+1, b.Sort, b.Desc), "Swap": "outerHTML"}
+			t.Paged, t.Page, t.Size, t.Total, t.HasMore = true, max(b.Page, 1), b.PageSize, -1, b.HasMore
+			t.First = (t.Page-1)*t.Size + 1
+			t.Last = t.First + len(t.Rows) - 1
+			t.Prev, t.Next = link(i, t.Page-1, b.Sort, b.Desc), link(i, t.Page+1, b.Sort, b.Desc)
+			v.Table = t
 		case "markdown":
 			v.Markdown = renderMarkdown(b.Text)
 		case "alert":
-			v.Text, v.Kind = b.Text, alertKind(b.Level)
+			v.Text, v.Tone = b.Text, alertKind(b.Level)
 		default:
-			v.Error = "This block type (" + b.Type + ") is not known to this panel."
+			v.Type, v.Text = "invalid", "This block type ("+b.Type+") is not known to this panel."
 		}
 		out = append(out, v)
 	}
@@ -256,7 +233,7 @@ func (c *Ctx) pageView(id, pageID string) *plPageView {
 		}
 		return pv.URL + "?" + v.Encode()
 	}
-	pv.Blocks = blockViews(pg.Blocks, link)
+	pv.Blocks = blockViews(pg.Blocks, link, pv.Target)
 	return pv
 }
 
@@ -272,12 +249,20 @@ func cloneValues(v map[string][]string) map[string][]string {
 // it answers only the blocks.
 func (p *Panel) pluginPage(c *Ctx) {
 	id, pageID := c.R.PathValue("id"), c.R.PathValue("page")
-	pv := c.pageView(id, pageID)
 	if c.Q("embed") == "1" {
-		c.Frag("plugins_page", "pl-blocks", pv)
+		c.Frag("plugins_page", "pl-blocks", c.pageView(id, pageID))
 		return
 	}
 	d, res := c.loadPlugin(id)
+	if res == nil {
+		for _, pg := range d.Manifest.Pages() {
+			if pg.ID == pageID && pg.Function != "" {
+				p.pluginUIPage(c, d, pg)
+				return
+			}
+		}
+	}
+	pv := c.pageView(id, pageID)
 	if res != nil {
 		if res.Status == http.StatusNotFound {
 			c.notFound("Plugin \""+id+"\" is not installed in this project.", "projects/"+c.Proj.Ref+"/plugins")
@@ -306,6 +291,17 @@ func (x *plDetailView) DeclarativePages() []plPage {
 	var out []plPage
 	for _, pg := range x.Pages {
 		if pg.Function == "" {
+			out = append(out, pg)
+		}
+	}
+	return out
+}
+
+// FunctionPages are the pages a ui function draws (not embedded: each view calls the plugin).
+func (x *plDetailView) FunctionPages() []plPage {
+	var out []plPage
+	for _, pg := range x.Pages {
+		if pg.Function != "" {
 			out = append(out, pg)
 		}
 	}

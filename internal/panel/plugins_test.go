@@ -327,7 +327,7 @@ func TestPluginBlocksEscape(t *testing.T) {
 		}
 		return u
 	}
-	pv := &plPageView{Target: "pl-blocks-o", Title: pg.Title, Blocks: blockViews(pg.Blocks, link)}
+	pv := &plPageView{Target: "pl-blocks-o", Title: pg.Title, Blocks: blockViews(pg.Blocks, link, "pl-blocks-o")}
 	var b bytes.Buffer
 	if err := p.pages["plugins_page"].ExecuteTemplate(&b, "pl-blocks", pv); err != nil {
 		t.Fatal(err)
