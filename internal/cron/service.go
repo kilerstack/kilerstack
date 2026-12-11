@@ -5,7 +5,8 @@
 // (cron.job, cron.job_run_details, cron.schedule, cron.unschedule,
 // cron.alter_job, cron.schedule_in_database). This package runs the jobs: one
 // runner per running project reads cron.job, starts due jobs on a connection
-// of the postgres role, and records the result in cron.job_run_details.
+// of the postgres role, and records the result in cron.job_run_details. A job
+// whose username is a plugin login (internal/plugin) runs as that login.
 //
 // Schedules: 5-field cron expressions and "N seconds" (1-59), in UTC. A job
 // that is still running when it is due again is skipped. A job may run at

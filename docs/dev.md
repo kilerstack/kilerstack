@@ -6,7 +6,7 @@
 cmd/kilerstack/          CLI: serve, project create|list|keys|start|stop|delete, token create|list|revoke
 cmd/kilerstack-fnd/      supervisor of the builtin Edge Functions runtime (runs inside the functions image, not on the host)
 images/functions/        Dockerfile of ghcr.io/kilerstack/functions (Deno + kilerstack-fnd); scripts/build-functions-image.sh builds it locally
-internal/cli/          HTTP CLI commands: db push|import, functions deploy|list|config|secrets, backup (register themselves)
+internal/cli/          HTTP CLI commands: db push|import, functions deploy|list|config|secrets, backup, plugin (register themselves)
 internal/config/       env settings, pinned image tags
 internal/names/        every name derived from the product name; KILERSTACK_LEGACY_NAMES; GROWBASE_* env fallback
 internal/dockerx/      docker CLI wrapper (no SDK); refuses names outside ks-<instance>-
@@ -27,12 +27,13 @@ internal/authadmin/    admin API: auth users, SMTP test mail
 internal/authbuiltin/  GoTrue inside this process, one API per project (KILERSTACK_AUTH=builtin); code in third_party/auth
 third_party/           source of other projects (supabase/auth fork), see third_party/README.md
 internal/monitor/      admin API: stats, health, container logs, instance facts
+internal/plugin/       plugins (docs/plugins.md): manifest, lint, package, install lifecycle, plugin logins and grants, admin API
 internal/logbuf/       last log lines of the kilerstack process (Logs > kilerstack)
 e2e/                   supabase-js acceptance tests (Node, node:test)
 scripts/               instance-clean.sh
 ```
 
-Dependencies: stdlib, `pgx/v5`, `golang-jwt/v5`. Do not edit `go.mod` for anything else without a reason.
+Dependencies: stdlib, `pgx/v5`, `golang-jwt/v5`, `gopkg.in/yaml.v3` (plugin manifests). Do not edit `go.mod` for anything else without a reason.
 
 ## Instance, ports, data (read this first)
 
@@ -214,7 +215,8 @@ One file per feature avoids merge conflicts.
 
 Migration rules:
 
-- IDs sort lexicographically. Use `NNNN_name`. Core uses `0000_`. Storage `01xx`, realtime `02xx`, functions `03xx`, cron `04xx`, ops `05xx`.
+- IDs sort lexicographically. Use `NNNN_name`. Core uses `0000_`. Storage `01xx`, realtime `02xx`, functions `03xx`, cron `04xx`, ops `05xx`,
+  dbadmin `06xx`, plugins `07xx`.
 - SQL must be idempotent. It runs as `supabase_admin` in one transaction (many statements are fine).
 - A recorded ID never runs again. Never edit applied SQL; add a new ID.
 - Versions live in the meta DB: `kilerstack_migrations` (template and meta) and `project_migrations` (per project).
@@ -569,3 +571,29 @@ New admin routes (all under `/api/admin/projects/{ref}`, files `internal/dbadmin
 Log detail and Realtime sheets use `?edit=<id>` because the core only knows `sheet`, `new` and `edit` as sheet state.
 Policy POST (`/realtime/policies`) reads the usual editor fields (`name`, `command`, `roles`, `using`, `check`, `behavior`) and refuses `;`, comments and unbalanced quotes in expressions.
 Tests: `cd e2e && node --test panel-db.test.mjs panel-advisors.test.mjs`.
+
+## Plugins (`internal/plugin`)
+
+The standard is [plugins.md](plugins.md), the operator guide [ops.md](ops.md#plugins). Files:
+
+| File | What |
+|---|---|
+| `manifest.go`, `validate.go`, `perm.go`, `semver.go`, `settings.go`, `names.go` | manifest types, strict YAML (unknown keys), every format check, permission parsing and diff, names |
+| `package.go`, `lint.go` | package limits, safe tar.gz extraction, `Load` (lint without a server), `Pack` (CLI) |
+| `login.go`, `grants.go`, `triggers.go`, `dbrun.go` | plugin login, schema, grants and row policies, triggers and cron jobs, SQL run as the login |
+| `store.go`, `sql/0710_plugins_meta.sql` | meta tables `plugins`, `plugin_migrations`, `plugin_settings` |
+| `sql/0700_plugins_guard.sql` | template: event trigger `plugin_trigger_guard`, `net` schema taken from PUBLIC |
+| `install.go`, `update.go`, `lifecycle.go` | install (with rollback), update, disable/enable, uninstall, health, settings, secrets |
+| `admin.go`, `../cli/plugin.go` | admin API and CLI |
+| `backup.go` | the plugin part of backups and the two-pass restore |
+| `service.go` | hooks: functions owner env, cron job login, project start/delete, backup part |
+
+Rules:
+
+- SQL that a plugin wrote never runs on a superuser connection. Use `withLogin` (the plugin login); `withAdmin` is for
+  kilerstack's own DDL (grants, triggers, cron rows, schema), and must never write into plugin tables.
+- Other packages know plugins only through small hooks: `functions.SetOwnerEnv` / `DeployOwned` (owned functions),
+  `cron.SetJobLogin` (a job runs as its login), `backup.RegisterPart` (archive files, dump loading).
+- Tests: `go test ./internal/plugin` (no Docker) and, with the builtin functions runtime,
+  `KILERSTACK_FUNCTIONS=builtin KILERSTACK_FUNCTIONS_IMAGE=<image> node --test plugins.test.mjs` (fixture
+  `e2e/fixtures/plugins/notes-demo`). In container mode the file checks only that install is refused.

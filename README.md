@@ -50,6 +50,11 @@ Edge Functions can run on plain Deno instead of `supabase/edge-runtime`: set `KI
 gets only `SUPABASE_URL`, the anon key and the secrets that name it (`kilerstack functions config <ref> <slug> --isolated`).
 Project backups include the deployed functions.
 
+**Plugins** add one feature to a project (push, remote config, account deletion) as a bundle of SQL migrations, Edge
+Functions, cron jobs, settings and secrets, with a permission list the server enforces: each plugin gets its own
+schema and database login, and its functions run isolated with a network list. `kilerstack plugin lint|install|update|uninstall`;
+see [docs/plugins.md](docs/plugins.md) and [docs/ops.md](docs/ops.md#plugins). Plugin functions need `KILERSTACK_FUNCTIONS=builtin`.
+
 ```sh
 export KILERSTACK_INSTANCE=dev KILERSTACK_PORT_RANGE=8000-8999
 go build -o bin/kilerstack ./cmd/kilerstack
