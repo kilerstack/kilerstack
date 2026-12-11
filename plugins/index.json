@@ -36,6 +36,17 @@
     "size": 20246
   },
   {
+    "id": "feedback",
+    "name": "Feedback",
+    "version": "1.0.0",
+    "summary": "In-app feedback and bug reports with rate limits, triage in the panel and a CSV export.",
+    "permissions": [
+      "read:auth.users(email,id)"
+    ],
+    "sha256": "82e8df7baa5219e4db6e1b8d20e3980baf901c8b33fbf45a49be03086fe2e752",
+    "size": 13012
+  },
+  {
     "id": "jobs",
     "name": "Jobs",
     "version": "1.0.0",

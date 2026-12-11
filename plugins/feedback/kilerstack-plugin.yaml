@@ -1,0 +1,28 @@
+# In-app feedback and bug reports: the app sends them with the anon key or a
+# user's JWT (rate limited per user and per address); the team triages them
+# in the panel.
+schema: 1
+id: feedback
+name: Feedback
+version: 1.0.0
+summary: In-app feedback and bug reports with rate limits, triage in the panel and a CSV export.
+
+permissions:
+  - read:auth.users(id,email)
+
+settings:
+  - { key: categories, label: Categories, type: text, default: "bug,idea,question,other", help: "Comma separated. The app must send one of them." }
+  - { key: max_message, label: Max message length, type: number, default: 4000, min: 1, max: 20000 }
+  - { key: max_body_kb, label: Max request body (KB), type: number, default: 16, min: 1, max: 256 }
+  - { key: per_user_per_hour, label: Reports per user per hour, type: number, default: 10, min: 1, max: 1000 }
+  - { key: per_ip_per_hour, label: Reports per address per hour, type: number, default: 30, min: 1, max: 10000 }
+
+functions:
+  - { slug: submit, verify_jwt: true }
+  - { slug: ui, verify_jwt: false, ui: true }
+
+ui:
+  pages:
+    - { id: reports, title: Feedback, function: ui }
+
+health: test/health.sql
