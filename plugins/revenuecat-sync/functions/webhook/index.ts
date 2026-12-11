@@ -119,15 +119,13 @@ async function apply(tx: postgres.TransactionSql, ev: Event, defaultEnt: string)
 }
 
 Deno.serve(async (req) => {
-  // Read the whole body before any answer: the builtin runtime can fail the next
-  // request when a function answers with the request body unread.
-  const raw = await req.text()
   if (req.method !== 'POST') return reply(405, { error: 'use POST' })
   const secret = Deno.env.get('PLUGIN_REVENUECAT_SYNC_REVENUECAT_WEBHOOK_AUTH') ?? ''
   if (!secret) return reply(503, { error: 'the secret REVENUECAT_WEBHOOK_AUTH is not set' })
   if (!(await sameSecret(stripBearer(req.headers.get('authorization') ?? ''), stripBearer(secret)))) {
     return reply(401, { error: 'the Authorization header does not match REVENUECAT_WEBHOOK_AUTH' })
   }
+  const raw = await req.text()
   if (raw.length > MAX_BODY) return reply(413, { error: 'the body is larger than 256 KB' })
   let body
   try {

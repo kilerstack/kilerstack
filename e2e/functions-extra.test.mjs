@@ -159,6 +159,19 @@ test('imports from https:, jsr: and npm: work with the shared module cache', asy
   assert.deepEqual(await res.json(), { https: 'helloWorld', jsr: '6869', npm: true })
 })
 
+test('a function may answer before it reads the body: 100 POSTs all get its answer', async () => {
+  const sizes = [0, 16, 1 << 10, 64 << 10, 512 << 10, 2 << 20]
+  const one = async (i) => {
+    const res = await call('early', { method: 'POST', body: crypto.randomBytes(sizes[i % sizes.length]) })
+    return `${res.status} ${await res.text()}`
+  }
+  const got = []
+  for (let i = 0; i < 50; i++) got.push(await one(i)) // one after the other: kept-alive connections are reused
+  for (let i = 50; i < 100; i += 10) got.push(...(await Promise.all(Array.from({ length: 10 }, (_, k) => one(i + k)))))
+  const bad = got.filter((g) => g !== '401 unauthorized')
+  assert.deepEqual(bad, [], `${bad.length} of ${got.length} calls did not get the function's answer`)
+})
+
 test('parallel requests all succeed', async () => {
   const rs = await Promise.all(Array.from({ length: 24 }, (_, i) => call('probe', { path: `?i=${i}` }).then((r) => r.json())))
   assert.deepEqual(rs.map((j) => j.params.i), Array.from({ length: 24 }, (_, i) => String(i)))

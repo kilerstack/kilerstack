@@ -26,15 +26,13 @@ function claims(req: Request): Record<string, unknown> {
 const optText = (v: unknown, max: number) => v === undefined || v === null || (typeof v === 'string' && v.length <= max)
 
 Deno.serve(async (req) => {
-  // Read the whole body before any answer: the builtin runtime can fail the next
-  // request when a function answers with the request body unread.
-  const raw = await req.text()
   const c = claims(req)
   if (c.role !== 'authenticated' || typeof c.sub !== 'string' || !UUID.test(c.sub)) {
     return reply(401, { error: 'sign in first: this needs the JWT of a user' })
   }
   if (req.method !== 'POST') return reply(405, { error: 'use POST' })
   let body
+  const raw = await req.text()
   try {
     body = JSON.parse(raw)
   } catch {

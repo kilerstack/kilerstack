@@ -247,6 +247,16 @@ builds `linux/amd64` and `linux/arm64`.
 process keeps running after the response, so the promise runs on (until the idle stop). The Supabase-only APIs `Supabase.ai` and the
 `EdgeRuntime.userWorkers` API are not available.
 
+A function may answer before it reads the request body (for example `return new Response('unauthorized', { status: 401 })`
+before an auth check parses the body). Deno closes the connection after such an answer, and the request still sending the body,
+or the next one on that connection, failed with `502`. So `worker.js` reads and drops the unread body before the answer goes out.
+The answer then leaves after the whole body arrived. The wall clock limit bounds a body that never ends. A body that the function
+started to read, or returned as the response body, is not touched. Read the body before you return the response, or as soon as
+the response stream starts: a body that is still unread when the handler returns is dropped.
+
+The supervisor is not a full duplex proxy: an answer that starts while the body is still being sent (for example
+`new Response(req.body)` with a large body) can break.
+
 ### Limits (builtin)
 
 | Variable | Default | What happens |

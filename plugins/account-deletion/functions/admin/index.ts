@@ -87,12 +87,10 @@ async function run(body: Record<string, unknown>) {
 }
 
 Deno.serve(async (req) => {
-  // Read the whole body before any answer: the builtin runtime can fail the next
-  // request when a function answers with the request body unread.
-  const raw = await req.text()
   if (roleOf(req) !== 'service_role') return reply(403, { error: 'this function needs the service_role key' })
   if (req.method !== 'POST') return reply(405, { error: 'use POST' })
   let body
+  const raw = await req.text()
   try {
     body = JSON.parse(raw)
   } catch {

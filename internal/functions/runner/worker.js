@@ -103,15 +103,37 @@ realServe({ path: sock, onListen() {} }, async (req, info) => {
       duplex: 'half',
     })
   }
+  let res
   try {
-    const res = await handler(forwarded, info)
+    res = await handler(forwarded, info)
     if (!(res instanceof Response)) {
       console.error('The function handler did not return a Response')
-      return json(500, { code: 'WORKER_ERROR', message: 'The function handler did not return a Response' })
+      res = json(500, { code: 'WORKER_ERROR', message: 'The function handler did not return a Response' })
     }
-    return res
   } catch (e) {
     console.error(e?.stack ?? e)
-    return json(500, { code: 'WORKER_ERROR', message: e?.message ?? String(e) })
+    res = json(500, { code: 'WORKER_ERROR', message: e?.message ?? String(e) })
   }
+  await drain(forwarded, res)
+  return res
 })
+
+// A function may answer without reading the request body (an auth check, for
+// example). Deno closes the connection when such an answer is sent while the
+// body is not fully read. The supervisor may still be sending that body, or may
+// reuse the connection for the next request: either request then failed with 502
+// (Go's transport reports the write error, not the answer, and cannot resend a
+// body). So the worker reads and drops the unread body before the answer goes
+// out. Any body the function started to read, or returned as the response body,
+// is left alone, and so is an upgraded request (WebSocket), whose body must not
+// be touched. The wall clock limit bounds a body that never ends.
+async function drain(req, res) {
+  if (res.status === 101) return
+  try {
+    const body = req.body
+    if (!body || req.bodyUsed || body.locked || res.body === body) return
+    await body.pipeTo(new WritableStream())
+  } catch {
+    // the client went away
+  }
+}
