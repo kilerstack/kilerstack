@@ -4,7 +4,7 @@ Status: version 1 of the standard. Phase 1a (the plugin core: manifest, lint, in
 Phase 1b (the panel module "Plugins", declarative pages, the catalog) and Phase 2 (server-driven pages, the component
 catalog, the SDK, `plugin new` and `plugin dev`) are implemented in `internal/plugin`, `internal/panel/plugins_*` and
 `plugins/`; operator guide in [ops.md](ops.md#plugins). Phases: [Roadmap](#roadmap).
-The [first plugins](#first-plugins) ship in `plugins/`.
+The [first plugins](#first-plugins) and the [second wave](#second-wave) ship in `plugins/`.
 
 A plugin adds one feature to a project (push notifications, remote config, account deletion). The user installs it
 from the panel. It does not add Go code to kilerstack: it is a **bundle of things kilerstack already runs**.
@@ -633,6 +633,7 @@ Overview links the pages of a ui function (they are not embedded, because each v
 | **1a. Plugin core** | Manifest, `plugin lint`, install/update/disable/uninstall, plugin login and grants, settings and secrets, triggers, cron, file install, install records in backups, admin API, CLI | done |
 | **1b. Panel and catalog** | Panel "Plugins" screen, declarative pages, catalog index and install by id | done |
 | **First plugins** | `exports` in the manifest; app-config, account-deletion, revenuecat-sync and fcm-push in `plugins/` | done |
+| **Second wave** | Calls between plugins (`requires` grants exports, `optional`), cron jobs that call a function; notification-inbox, jobs, feedback, audit-log, invite-codes, llm-proxy in `plugins/` | done |
 | **2. Server-driven UI** | `ui` function protocol, component catalog, SDK, `plugin new`, `plugin dev`; the first plugins use it | done |
 | **3. Third parties** | Signatures, permission approval flow for updates from outside catalogs, review process | only if needed |
 
@@ -652,5 +653,17 @@ Since version 1.1.0 each has panel pages from a ui function: app-config **Flags*
 account-deletion **Requests**, revenuecat-sync **Subscribers**, fcm-push **Send test** and **Devices**. The operator
 functions (`app-config-admin`, `account-deletion-admin`, `fcm-push-send`) stay for CI with the service_role key.
 
-Second wave: `notification-inbox`, `jobs` (a retrying queue the others can require), `feedback`, `audit-log`,
-`invite-codes`, `llm-proxy`.
+### Second wave
+
+Each has a ui function page and an e2e test (`e2e/plugin-<id>.test.mjs`).
+
+| Plugin | Shows |
+|---|---|
+| **notification-inbox** | A row policy on the caller's JWT claims (forced for the plugin login), app and operator functions, `exports` (`notify`, `unread_count`), an optional `requires` on fcm-push (also_push through `queue_push`) |
+| **jobs** | A queue other plugins require: `exports` (`enqueue`, `claim`, `complete`, `fail`) with `FOR UPDATE SKIP LOCKED`, backoff and dead letters, a cron job that calls the worker function, which pushes jobs to a target with an HMAC signature |
+| **feedback** | An app function for the anon key or a user JWT with body, field and rate limits (per user, per hashed address), triage, CSV; a screenshot is a storage path only (plugins have no storage permission) |
+| **audit-log** | An append-only table with a hash chain and verify, a `write` export, a `SECURITY DEFINER` row trigger for tables an operator adds, retention written to the chain, search and CSV |
+| **invite-codes** | An atomic redeem (one statement checks and counts), one redeem per user, a limit on failed tries, `has_redeemed` for RLS, batches and CSV |
+| **llm-proxy** | A provider key as a plugin secret, one `net:` host, a daily request and token quota per user, a usage log without text, a test prompt |
+
+fcm-push 1.2.0 came with it: the export `queue_push` and the cron function `deliver`.
