@@ -38,6 +38,17 @@ func TestAllowedByScope(t *testing.T) {
 		{ro, "GET", "/api/admin/tokens", false},
 		{ro, "POST", "/api/admin/tokens", false},
 		{ro, "POST", "/api/admin/logout", true},
+		{ro, "GET", "/api/admin/projects/aaaa/plugins", true},
+		{ro, "GET", "/api/admin/projects/aaaa/plugins/fcm-push", true},
+		{ro, "POST", "/api/admin/projects/aaaa/plugins/fcm-push/health", true},
+		{ro, "POST", "/api/admin/projects/aaaa/plugins", false},
+		{ro, "POST", "/api/admin/projects/aaaa/plugins/fcm-push/update", false},
+		{ro, "PUT", "/api/admin/projects/aaaa/plugins/fcm-push/secrets", false},
+		{ro, "GET", "/api/admin/projects/aaaa/plugins/fcm-push/secrets", false},
+		{ro, "PUT", "/api/admin/projects/aaaa/plugins/fcm-push/settings", false},
+		{ro, "POST", "/api/admin/projects/aaaa/plugins/fcm-push/disable", false},
+		{ro, "DELETE", "/api/admin/projects/aaaa/plugins/fcm-push", false},
+		{ro, "POST", "/api/admin/projects/aaaa/plugins/x/health/extra", false},
 
 		{one, "GET", "/api/admin/projects", true},
 		{one, "GET", "/api/admin/projects/aaaa", true},
@@ -52,10 +63,17 @@ func TestAllowedByScope(t *testing.T) {
 		{one, "POST", "/api/admin/tokens", false},
 		{one, "GET", "/api/admin/logs", false},
 		{one, "GET", "/api/admin/session", true},
+		{one, "POST", "/api/admin/projects/aaaa/plugins", true},
+		{one, "PUT", "/api/admin/projects/aaaa/plugins/fcm-push/secrets", true},
+		{one, "DELETE", "/api/admin/projects/aaaa/plugins/fcm-push", true},
+		{one, "POST", "/api/admin/projects/bbbb/plugins", false},
+		{one, "GET", "/api/admin/projects/bbbb/plugins", false},
 
 		{roOne, "POST", "/api/admin/projects/aaaa/sql/exec", true},
 		{roOne, "POST", "/api/admin/projects/bbbb/sql/exec", false},
 		{roOne, "GET", "/api/admin/projects/aaaa/keys", false},
+		{roOne, "POST", "/api/admin/projects/aaaa/plugins/fcm-push/health", true},
+		{roOne, "POST", "/api/admin/projects/bbbb/plugins/fcm-push/health", false},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest(c.method, c.path, nil)
