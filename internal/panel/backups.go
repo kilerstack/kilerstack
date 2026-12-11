@@ -13,14 +13,16 @@ import (
 )
 
 type backupRow struct {
-	ID          int64     `json:"id"`
-	Ref         string    `json:"ref"`
-	ProjectName string    `json:"project_name"`
-	Size        int64     `json:"size"`
-	StorageSize int64     `json:"storage_size"`
-	Kind        string    `json:"kind"`
-	Remote      bool      `json:"remote"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID          int64  `json:"id"`
+	Ref         string `json:"ref"`
+	ProjectName string `json:"project_name"`
+	Size        int64  `json:"size"`
+	StorageSize int64  `json:"storage_size"`
+	// FunctionsSize is the Edge Functions archive (files, rows and settings).
+	FunctionsSize int64     `json:"functions_size"`
+	Kind          string    `json:"kind"`
+	Remote        bool      `json:"remote"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 // ---- backups ----
@@ -104,8 +106,8 @@ func (p *Panel) backupDownload(c *Ctx) {
 		return
 	}
 	target := "/api/admin/backups/" + strconv.FormatInt(id, 10) + "/download"
-	if c.Q("part") == "storage" {
-		target += "?part=storage"
+	if part := c.Q("part"); part == "storage" || part == "functions" {
+		target += "?part=" + part
 	}
 	p.passthrough(c, http.MethodGet, target)
 }

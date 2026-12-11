@@ -14,7 +14,7 @@ import (
 const backupUsage = `  kilerstack backup run <ref> | --all
   kilerstack backup list [<ref>] [--json]
   kilerstack backup restore <id> [--name NAME] [--ref REF] [--jwt-secret SECRET]
-  kilerstack backup download <id> <file> [--storage]
+  kilerstack backup download <id> <file> [--storage|--functions]
   kilerstack backup delete <id>
   kilerstack backup check            try the off-server bucket (write, read, delete a small object)
   kilerstack backup status           are the backups current? (exit 1 when not)
@@ -36,6 +36,7 @@ func runBackup(args []string) error {
 	ref := fs.String("ref", "", "restore: ref of the new project")
 	secret := fs.String("jwt-secret", "", "restore: JWT secret of the new project (default: a new one)")
 	storage := fs.Bool("storage", false, "download: the storage archive instead of the database dump")
+	fnArchive := fs.Bool("functions", false, "download: the Edge Functions archive instead of the database dump")
 	pos, err := parseFlags(fs, rest)
 	if err != nil {
 		return err
@@ -160,6 +161,9 @@ func runBackup(args []string) error {
 		if b.StoragePath != "" {
 			fmt.Printf(" + storage %s", humanSize(b.StorageSize))
 		}
+		if b.FunctionsPath != "" {
+			fmt.Printf(" + functions %s", humanSize(b.FunctionsSize))
+		}
 		fmt.Println()
 		return nil
 	case "list":
@@ -180,17 +184,20 @@ func runBackup(args []string) error {
 			return printJSON(out)
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tPROJECT\tKIND\tCREATED (UTC)\tDATABASE\tSTORAGE\tOFF-SITE")
+		fmt.Fprintln(tw, "ID\tPROJECT\tKIND\tCREATED (UTC)\tDATABASE\tSTORAGE\tFUNCTIONS\tOFF-SITE")
 		for _, b := range out.Backups {
-			st := "-"
+			st, fn := "-", "-"
 			if b.StoragePath != "" {
 				st = humanSize(b.StorageSize)
+			}
+			if b.FunctionsPath != "" {
+				fn = humanSize(b.FunctionsSize)
 			}
 			off := "-"
 			if b.Remote {
 				off = "yes"
 			}
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", b.ID, b.Ref, b.Kind, b.CreatedAt.UTC().Format("2006-01-02 15:04"), humanSize(b.Size), st, off)
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", b.ID, b.Ref, b.Kind, b.CreatedAt.UTC().Format("2006-01-02 15:04"), humanSize(b.Size), st, fn, off)
 		}
 		return tw.Flush()
 	case "restore":
@@ -210,13 +217,19 @@ func runBackup(args []string) error {
 		return nil
 	case "download":
 		if len(pos) != 2 {
-			return errors.New("usage: kilerstack backup download <id> <file> [--storage]")
+			return errors.New("usage: kilerstack backup download <id> <file> [--storage|--functions]")
 		}
 		id, err := strconv.ParseInt(pos[0], 10, 64)
 		if err != nil {
 			return err
 		}
 		path := fmt.Sprintf("/backups/%d/download", id)
+		if *storage && *fnArchive {
+			return errors.New("use --storage or --functions, not both")
+		}
+		if *fnArchive {
+			path += "?part=functions"
+		}
 		if *storage {
 			path += "?part=storage"
 		}

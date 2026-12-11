@@ -22,7 +22,7 @@ import (
 //	POST   /api/admin/projects/{ref}/backups       back up now (?kind=pre-delete marks a backup taken before a delete)
 //	POST   /api/admin/backups/run-all              nightly run now (all projects and the meta DB, then prune)
 //	GET    /api/admin/backups/status               are the backups current? {ok, problems[]}
-//	GET    /api/admin/backups/{id}/download[?part=storage]
+//	GET    /api/admin/backups/{id}/download[?part=storage|functions]
 //	DELETE /api/admin/backups/{id}
 //	POST   /api/admin/backups/{id}/restore         {name, ref?, jwt_secret?} -> new project
 func init() {
@@ -154,12 +154,19 @@ func download(s *Service, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rel := b.Path
-	if r.URL.Query().Get("part") == "storage" {
+	switch r.URL.Query().Get("part") {
+	case "storage":
 		if b.StoragePath == "" {
 			admin.WriteError(w, http.StatusNotFound, "this backup has no storage archive")
 			return
 		}
 		rel = b.StoragePath
+	case "functions":
+		if b.FunctionsPath == "" {
+			admin.WriteError(w, http.StatusNotFound, "this backup has no functions archive")
+			return
+		}
+		rel = b.FunctionsPath
 	}
 	if err := s.ensureLocal(r.Context(), b); err != nil {
 		admin.WriteError(w, http.StatusNotFound, err.Error())
