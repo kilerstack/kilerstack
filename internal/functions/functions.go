@@ -7,10 +7,12 @@
 //	             ->  edge-runtime /<ref>/<slug>     ->  user worker
 //
 // Files live in $KILERSTACK_DATA_DIR/functions/<ref>/ in the supabase/functions
-// layout (<slug>/index.ts, _shared/, deno.json, import_map.json). The
-// project's SUPABASE_* variables and secrets travel with every request in the
-// internal header X-Gb-Env (base64 JSON); the main worker injects them into
-// the user worker and removes the header. No secret is written to disk.
+// layout (<slug>/index.ts, _shared/, deno.json, import_map.json). The env of
+// the function (SUPABASE_* variables and the secrets it may see) travels with
+// every request in the internal header X-Gb-Env (base64 JSON); the main worker
+// injects it into the user worker and removes the header. No secret is
+// written to disk. An isolated function gets only the public SUPABASE_* values
+// and its own secrets; the builtin runtime can also limit its network (X-Gb-Net).
 //
 // The admin API deploys a tar.gz, lists, deletes functions and sets secrets.
 // See README.md in this directory.

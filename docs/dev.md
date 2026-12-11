@@ -6,7 +6,7 @@
 cmd/kilerstack/          CLI: serve, project create|list|keys|start|stop|delete, token create|list|revoke
 cmd/kilerstack-fnd/      supervisor of the builtin Edge Functions runtime (runs inside the functions image, not on the host)
 images/functions/        Dockerfile of ghcr.io/kilerstack/functions (Deno + kilerstack-fnd); scripts/build-functions-image.sh builds it locally
-internal/cli/          HTTP CLI commands: db push|import, functions deploy|list, backup (register themselves)
+internal/cli/          HTTP CLI commands: db push|import, functions deploy|list|config|secrets, backup (register themselves)
 internal/config/       env settings, pinned image tags
 internal/names/        every name derived from the product name; KILERSTACK_LEGACY_NAMES; GROWBASE_* env fallback
 internal/dockerx/      docker CLI wrapper (no SDK); refuses names outside ks-<instance>-
