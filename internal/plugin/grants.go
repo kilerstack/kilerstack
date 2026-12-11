@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kilerstack/kilerstack/internal/pg"
+	"github.com/kilerstack/kilerstack/internal/project"
 )
 
 // tableInfo is what grants need to know about a table of a permission.
@@ -242,4 +243,56 @@ func applyGrants(ctx context.Context, tx pgx.Tx, login, ownSchema string, perms 
 		}
 	}
 	return nil
+}
+
+// Grant is one right the plugin login really has outside its own schema, as
+// the database reports it (the Permissions tab of the panel shows it).
+type Grant struct {
+	Object     string   `json:"object"` // schema.name
+	Kind       string   `json:"kind"`   // table, view, sequence, schema
+	Privileges []string `json:"privileges"`
+	Columns    []string `json:"columns,omitempty"` // column grants: which columns
+}
+
+// grantsOf reads the rights of the plugin login outside its schema from the
+// catalogs: schema USAGE, table and sequence rights, column rights.
+func (s *Service) grantsOf(ctx context.Context, p *project.Project, id string) ([]Grant, error) {
+	login, own := LoginName(p.DBName, id), SchemaName(id)
+	out := []Grant{}
+	err := s.withAdmin(ctx, p, func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `select exists(select from pg_roles where rolname = $1)`, login).Scan(&exists); err != nil || !exists {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+with r as (select oid from pg_roles where rolname = $1)
+select n.nspname, 'schema', array_agg(a.privilege_type order by a.privilege_type), null::text[]
+  from pg_namespace n, aclexplode(n.nspacl) a, r
+ where a.grantee = r.oid and n.nspname <> $2 group by n.nspname
+union all
+select n.nspname || '.' || c.relname,
+       case c.relkind when 'S' then 'sequence' when 'v' then 'view' when 'm' then 'view' else 'table' end,
+       array_agg(a.privilege_type order by a.privilege_type), null
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace, aclexplode(c.relacl) a, r
+ where a.grantee = r.oid and n.nspname <> $2 group by n.nspname, c.relname, c.relkind
+union all
+select n.nspname || '.' || c.relname, 'columns', array_agg(distinct a.privilege_type), array_agg(distinct att.attname::text)
+  from pg_attribute att join pg_class c on c.oid = att.attrelid join pg_namespace n on n.oid = c.relnamespace,
+       aclexplode(att.attacl) a, r
+ where a.grantee = r.oid and n.nspname <> $2 and att.attnum > 0 and not att.attisdropped group by n.nspname, c.relname
+order by 1, 2`, login, own)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var g Grant
+			if err := rows.Scan(&g.Object, &g.Kind, &g.Privileges, &g.Columns); err != nil {
+				return err
+			}
+			out = append(out, g)
+		}
+		return rows.Err()
+	})
+	return out, err
 }

@@ -57,6 +57,7 @@ func (s *Service) Update(ctx context.Context, p *project.Project, id string, pkg
 	}
 	if dryRun {
 		res.DryRun = true
+		res.describe(pkg)
 		res.MissingSecrets, err = s.missingSecrets(ctx, p.Ref, m)
 		return res, err
 	}

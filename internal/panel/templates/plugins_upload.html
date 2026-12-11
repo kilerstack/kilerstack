@@ -1,0 +1,10 @@
+{{define "title"}}Upload a package - Plugins{{end}}
+{{define "main"}}{{with .Data}}
+<nav class="pl-crumb" aria-label="Breadcrumb"><a href="/projects/{{.Ref}}/plugins">Plugins</a><span aria-hidden="true">/</span><b>Upload a package</b></nav>
+{{template "page-head" (dict "Title" "Upload a plugin package" "Desc" "A .tar.gz of a plugin directory, at most 5 MB. You see what it does before anything is installed.")}}
+<form class="card pl-upload" hx-post="{{.Action}}" hx-encoding="multipart/form-data" hx-target="#pl-review" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<div class="field"><label for="pl-file">Package (.tar.gz)</label><input id="pl-file" type="file" name="package" accept=".tar.gz,.tgz,application/gzip" required>
+<div class="hint">Make one with <code>kilerstack plugin pack ./my-plugin</code>. Check it first with <code>kilerstack plugin lint</code>.</div></div>
+<button type="submit" class="btn-primary">{{icon "upload"}}Review package</button></form>
+<div id="pl-review"></div>
+{{end}}{{end}}

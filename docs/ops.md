@@ -257,6 +257,20 @@ kilerstack plugin uninstall notes --project <ref> [--keep-data]
   the plugin's functions see. The functions API refuses `PLUGIN_*` names and refuses to change or delete plugin functions.
 - Two plugins whose ids share an env prefix (`notes` and `notes-demo`) cannot be in the same project.
 
+Catalog (see [plugins.md](plugins.md#install-sources)):
+
+- The catalog built into the binary comes from `plugins/` of the repository.
+- `KILERSTACK_PLUGINS_DIR=<dir>`: a directory with the same layout (`index.json` and one directory per plugin)
+  replaces it. Write its index with `kilerstack plugin index <dir>`.
+- `KILERSTACK_PLUGIN_CATALOG_URL=https://.../index.json`: an extra remote catalog, off by default. Packages are at
+  `<base>/<id>-<version>.tar.gz`. The SHA-256 and size of each package are checked before it is unpacked; a mismatch
+  is refused and nothing is installed. A catalog that cannot be read shows as a warning; the others still work.
+- `kilerstack plugin install --catalog notes@1.2.0 --project <ref>`, or the panel: Plugins > Catalog.
+
+Panel: Plugins (`g x`) lists, installs (catalog or upload), configures, updates, disables and uninstalls plugins,
+and draws their declarative pages. It shows every permission in plain words before install and the permission diff
+before an update.
+
 Admin API (`/api/admin/projects/{ref}/plugins`):
 
 | Route | What |
@@ -270,9 +284,15 @@ Admin API (`/api/admin/projects/{ref}/plugins`):
 | `POST /plugins/{id}/disable`, `/enable` | |
 | `DELETE /plugins/{id}[?keep_data=true]` | 409 with `dependents` when outside objects depend on plugin data |
 | `POST /plugins/{id}/health` | runs the health SQL read-only as the plugin login |
+| `POST /plugins/install-from-catalog[?dry_run=true]` | `{"id": "x", "version": "1.0.0"}` (version optional: the latest); 502 when the package does not match its SHA-256 |
+| `POST /plugins/{id}/update-from-catalog[?approve_permissions=true&dry_run=true]` | `{"version": "..."}`, like update |
+| `POST /plugins/{id}/pages/{page}` | evaluated blocks of a declarative page; body `{"tables": {"1": {"page": 2, "sort": "col", "desc": true}}}` |
+| `GET /api/admin/plugins/catalog[?ref=<ref>]` | one entry per plugin (latest version), its source, the sources' state, `functions_builtin`; with `ref`: installed version, status, `update_available` |
 
-Plugin management is a write. A read-only token can list, read the detail and run the health check; a project token
-manages the plugins of its projects only.
+A dry run (install or update) also returns the manifest and the README.
+
+Plugin management is a write. A read-only token can list, read the detail, run the health check, read the catalog and
+the declarative pages; a project token manages the plugins of its projects only and reads the catalog.
 
 Backups: the plugin schema is in the dump. The functions archive also holds `.kilerstack-plugins.json` (records,
 applied migrations, settings; no secret values) and `.kilerstack-plugins/<id>/` (the package). A restore loads the
@@ -320,6 +340,7 @@ GET  /api/admin/backups[?ref=]                 GET|POST /api/admin/projects/{ref
 POST /api/admin/backups/run-all                GET /api/admin/backups/{id}/download[?part=storage]
 DELETE /api/admin/backups/{id}                 POST /api/admin/backups/{id}/restore  {name, ref?, jwt_secret?}
 GET|POST /api/admin/projects/{ref}/plugins     and /plugins/{id}/...   (see "Plugins")
+GET  /api/admin/plugins/catalog[?ref=]
 ```
 
 ## Tests

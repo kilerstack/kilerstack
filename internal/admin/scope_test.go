@@ -74,6 +74,24 @@ func TestAllowedByScope(t *testing.T) {
 		{roOne, "GET", "/api/admin/projects/aaaa/keys", false},
 		{roOne, "POST", "/api/admin/projects/aaaa/plugins/fcm-push/health", true},
 		{roOne, "POST", "/api/admin/projects/bbbb/plugins/fcm-push/health", false},
+
+		// Catalog (Phase 1b): reading it is a read; installing or updating from it is a write.
+		{ro, "GET", "/api/admin/plugins/catalog", true},
+		{ro, "GET", "/api/admin/plugins/catalog?ref=aaaa", true},
+		{ro, "POST", "/api/admin/projects/aaaa/plugins/install-from-catalog", false},
+		{ro, "POST", "/api/admin/projects/aaaa/plugins/fcm-push/update-from-catalog", false},
+		{ro, "POST", "/api/admin/projects/aaaa/plugins/fcm-push/pages/overview", true},
+		{ro, "POST", "/api/admin/projects/aaaa/plugins/fcm-push/pages/overview/x", false},
+		{roOne, "POST", "/api/admin/projects/aaaa/plugins/x/pages/p", true},
+		{roOne, "POST", "/api/admin/projects/bbbb/plugins/x/pages/p", false},
+		{one, "GET", "/api/admin/plugins/catalog", true},
+		{one, "GET", "/api/admin/plugins/catalog?ref=aaaa", true},
+		{one, "GET", "/api/admin/plugins/catalog?ref=bbbb", false},
+		{one, "POST", "/api/admin/plugins/catalog", false},
+		{one, "POST", "/api/admin/projects/aaaa/plugins/install-from-catalog", true},
+		{one, "POST", "/api/admin/projects/bbbb/plugins/install-from-catalog", false},
+		{roOne, "GET", "/api/admin/plugins/catalog?ref=aaaa", true},
+		{roOne, "POST", "/api/admin/projects/aaaa/plugins/install-from-catalog", false},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest(c.method, c.path, nil)

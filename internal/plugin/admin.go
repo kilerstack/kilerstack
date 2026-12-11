@@ -5,6 +5,7 @@ package plugin
 // detail (no secret values are ever returned) and run the health check.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/kilerstack/kilerstack/internal/admin"
 	"github.com/kilerstack/kilerstack/internal/app"
+	"github.com/kilerstack/kilerstack/internal/functions"
 	"github.com/kilerstack/kilerstack/internal/project"
 )
 
@@ -39,6 +41,10 @@ func init() {
 	route("POST "+base+"/{id}/enable", (*Service).apiEnable)
 	route("DELETE "+base+"/{id}", (*Service).apiUninstall)
 	route("POST "+base+"/{id}/health", (*Service).apiHealth)
+	route("GET /api/admin/plugins/catalog", (*Service).apiCatalog)
+	route("POST "+base+"/install-from-catalog", (*Service).apiInstallFromCatalog)
+	route("POST "+base+"/{id}/update-from-catalog", (*Service).apiUpdateFromCatalog)
+	route("POST "+base+"/{id}/pages/{page}", (*Service).apiPage)
 }
 
 // writeErr maps an error to its HTTP answer.
@@ -94,8 +100,27 @@ func flag(r *http.Request, name string) bool {
 }
 
 // readPackage reads the request body (tar.gz, or multipart with a "package"
-// file) into a staging directory and loads it. The caller removes cleanup.
+// file) into a staging directory and loads it. The caller runs cleanup.
 func (s *Service) readPackage(w http.ResponseWriter, r *http.Request) (*Package, func(), error) {
+	var body io.Reader = http.MaxBytesReader(w, r.Body, MaxPackageBytes+1<<20)
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "multipart/form-data" {
+		r.Body = http.MaxBytesReader(w, r.Body, MaxPackageBytes+1<<20)
+		if err := r.ParseMultipartForm(MaxPackageBytes + 1<<20); err != nil {
+			return nil, nil, pkgErr("bad multipart body: %v", err)
+		}
+		f, _, err := r.FormFile("package")
+		if err != nil {
+			return nil, nil, pkgErr(`multipart body needs a file field "package" (the .tar.gz)`)
+		}
+		defer f.Close()
+		body = f
+	}
+	return s.stagePackage(body)
+}
+
+// stagePackage unpacks a .tar.gz into a staging directory and loads it. File
+// and catalog installs both come through here.
+func (s *Service) stagePackage(body io.Reader) (*Package, func(), error) {
 	stage := filepath.Join(s.dir, ".staging")
 	if err := os.MkdirAll(stage, 0o700); err != nil {
 		return nil, nil, err
@@ -105,21 +130,6 @@ func (s *Service) readPackage(w http.ResponseWriter, r *http.Request) (*Package,
 		return nil, nil, err
 	}
 	cleanup := func() { os.RemoveAll(tmp) }
-	var body io.Reader = http.MaxBytesReader(w, r.Body, MaxPackageBytes+1<<20)
-	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "multipart/form-data" {
-		r.Body = http.MaxBytesReader(w, r.Body, MaxPackageBytes+1<<20)
-		if err := r.ParseMultipartForm(MaxPackageBytes + 1<<20); err != nil {
-			cleanup()
-			return nil, nil, pkgErr("bad multipart body: %v", err)
-		}
-		f, _, err := r.FormFile("package")
-		if err != nil {
-			cleanup()
-			return nil, nil, pkgErr(`multipart body needs a file field "package" (the .tar.gz)`)
-		}
-		defer f.Close()
-		body = f
-	}
 	root, err := ExtractTarGz(body, tmp)
 	if err != nil {
 		cleanup()
@@ -139,10 +149,28 @@ func (s *Service) readPackage(w http.ResponseWriter, r *http.Request) (*Package,
 // listItem is one plugin in the list.
 type listItem struct {
 	*Record
-	Name           string   `json:"name"`
-	Summary        string   `json:"summary"`
-	Functions      []string `json:"functions"`
-	MissingSecrets []string `json:"missing_secrets"`
+	Name           string    `json:"name"`
+	Summary        string    `json:"summary"`
+	Functions      []string  `json:"functions"`
+	MissingSecrets []string  `json:"missing_secrets"`
+	Pages          []PageRef `json:"pages"`
+}
+
+// PageRef names a UI page of a plugin (the panel lists them in its sidebar).
+type PageRef struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Function string `json:"function,omitempty"`
+}
+
+func pageRefs(m *Manifest) []PageRef {
+	out := []PageRef{}
+	if m.UI != nil {
+		for _, p := range m.UI.Pages {
+			out = append(out, PageRef{ID: p.ID, Title: p.Title, Function: p.Function})
+		}
+	}
+	return out
 }
 
 // GET /api/admin/projects/{ref}/plugins
@@ -164,9 +192,9 @@ func (s *Service) apiList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		item := listItem{Record: rec, Name: rec.Manifest.Name, Summary: rec.Manifest.Summary, MissingSecrets: missing,
-			Functions: functionNames(rec.Manifest)}
+			Functions: functionNames(rec.Manifest), Pages: pageRefs(rec.Manifest)}
 		if rec.Orphaned {
-			item.Functions, item.MissingSecrets = []string{}, []string{}
+			item.Functions, item.MissingSecrets, item.Pages = []string{}, []string{}, []PageRef{}
 		}
 		out = append(out, item)
 	}
@@ -305,9 +333,16 @@ func (s *Service) apiDetail(w http.ResponseWriter, r *http.Request) {
 	for _, pm := range m.perms {
 		perms = append(perms, pm.String())
 	}
+	grants := []Grant{}
+	if !rec.Orphaned {
+		if grants, err = s.grantsOf(ctx, p, id); err != nil {
+			s.writeErr(w, err)
+			return
+		}
+	}
 	admin.WriteJSON(w, http.StatusOK, map[string]any{
 		"plugin": rec, "name": m.Name, "summary": m.Summary, "manifest": m, "permissions": perms,
-		"schema": SchemaName(id), "login": LoginName(p.DBName, id),
+		"schema": SchemaName(id), "login": LoginName(p.DBName, id), "grants": grants,
 		"functions": fns, "settings": settings, "secrets": secrets, "missing_secrets": missing, "migrations": migs,
 	})
 }
@@ -418,4 +453,136 @@ func (s *Service) apiHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admin.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "healthy": healthy, "error": msg})
+}
+
+// GET /api/admin/plugins/catalog[?ref=<ref>]
+// One entry per plugin (the latest version). With ref: the installed
+// version, status and update_available of that project.
+func (s *Service) apiCatalog(w http.ResponseWriter, r *http.Request) {
+	all, sources := sharedCatalog().list(r.Context())
+	entries := latest(all)
+	if ref := r.URL.Query().Get("ref"); ref != "" {
+		p, err := s.m.Get(r.Context(), ref)
+		if errors.Is(err, project.ErrNotFound) {
+			admin.WriteError(w, http.StatusNotFound, "project not found")
+			return
+		}
+		if err != nil {
+			s.writeErr(w, err)
+			return
+		}
+		recs, err := s.records(r.Context(), p.Ref)
+		if err != nil {
+			s.writeErr(w, err)
+			return
+		}
+		for i := range entries {
+			e := &entries[i]
+			for _, rec := range recs {
+				if rec.ID != e.ID {
+					continue
+				}
+				e.Status = rec.Status
+				if !rec.Orphaned {
+					e.Installed = rec.Version
+					e.UpdateAvailable = newer(e.Version, rec.Version)
+				}
+			}
+		}
+	}
+	if entries == nil {
+		entries = []CatalogEntry{}
+	}
+	admin.WriteJSON(w, http.StatusOK, map[string]any{"plugins": entries, "sources": sources,
+		"functions_builtin": functions.Builtin(s.m)})
+}
+
+type catalogBody struct {
+	ID      string `json:"id"`
+	Version string `json:"version"`
+}
+
+// catalogPackage reads {id, version?} (id may come from the path) and stages
+// the catalog package after its SHA-256 check.
+func (s *Service) catalogPackage(w http.ResponseWriter, r *http.Request, id string) (*Package, func(), bool) {
+	var b catalogBody
+	if r.ContentLength != 0 && !admin.ReadJSON(w, r, &b) {
+		return nil, nil, false
+	}
+	if id != "" {
+		if b.ID != "" && b.ID != id {
+			admin.WriteError(w, http.StatusBadRequest, "id in the body is not the plugin of the path")
+			return nil, nil, false
+		}
+		b.ID = id
+	}
+	if !ValidID(b.ID) {
+		admin.WriteError(w, http.StatusBadRequest, `send {"id": "<plugin id>", "version": "<optional>"}`)
+		return nil, nil, false
+	}
+	ctx := r.Context()
+	c := sharedCatalog()
+	e, err := c.find(ctx, b.ID, b.Version)
+	if err == nil {
+		var raw []byte
+		if raw, err = c.archive(ctx, e); err == nil {
+			pkg, cleanup, err := s.stagePackage(bytes.NewReader(raw))
+			if err == nil && pkg.Manifest.ID != e.ID {
+				cleanup()
+				err = refuse(502, "catalog entry %s holds plugin %s", e.ID, pkg.Manifest.ID)
+			}
+			if err == nil {
+				return pkg, cleanup, true
+			}
+		}
+	}
+	s.writeErr(w, err)
+	return nil, nil, false
+}
+
+// POST /api/admin/projects/{ref}/plugins/install-from-catalog[?dry_run=true]  {"id": "x", "version": "1.0.0"}
+// The same install as a file install, after the package passed its SHA-256 check.
+func (s *Service) apiInstallFromCatalog(w http.ResponseWriter, r *http.Request) {
+	p := s.project(w, r)
+	if p == nil {
+		return
+	}
+	pkg, cleanup, ok := s.catalogPackage(w, r, "")
+	if !ok {
+		return
+	}
+	defer cleanup()
+	res, err := s.Install(context.WithoutCancel(r.Context()), p, pkg, flag(r, "dry_run"))
+	if err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	status := http.StatusCreated
+	if res.DryRun {
+		status = http.StatusOK
+	}
+	admin.WriteJSON(w, status, res)
+}
+
+// POST /api/admin/projects/{ref}/plugins/{id}/update-from-catalog[?approve_permissions=true&dry_run=true]  {"version": "1.1.0"}
+func (s *Service) apiUpdateFromCatalog(w http.ResponseWriter, r *http.Request) {
+	p := s.project(w, r)
+	if p == nil {
+		return
+	}
+	id, ok := pluginID(w, r)
+	if !ok {
+		return
+	}
+	pkg, cleanup, ok := s.catalogPackage(w, r, id)
+	if !ok {
+		return
+	}
+	defer cleanup()
+	res, err := s.Update(context.WithoutCancel(r.Context()), p, id, pkg, flag(r, "approve_permissions"), flag(r, "dry_run"))
+	if err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	admin.WriteJSON(w, http.StatusOK, res)
 }

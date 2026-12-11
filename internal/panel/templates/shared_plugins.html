@@ -1,0 +1,47 @@
+{{/* Plugins module: partials that several plugin pages use. */}}
+
+{{/* Permission list in plain language with the raw string. Arg: []permLabel */}}
+{{define "pl-perms"}}{{if .}}<ul class="pl-perms">{{range .}}<li class="pl-perm pl-k-{{.Kind}}"><span class="pl-perm-ic" aria-hidden="true">{{if eq .Kind "net"}}{{icon "globe" 16}}{{else if eq .Kind "cron"}}{{icon "clock" 16}}{{else if eq .Kind "write"}}{{icon "edit" 16}}{{else if eq .Kind "trigger"}}{{icon "bolt" 16}}{{else}}{{icon "eye" 16}}{{end}}</span>
+<span class="pl-perm-body"><span class="pl-perm-text">{{.Text}}</span><code class="pl-perm-raw">{{.Raw}}</code></span></li>{{end}}</ul>
+{{else}}<p class="muted">No permissions beyond its own schema.</p>{{end}}{{end}}
+
+{{/* Permission chips on a catalog card. Arg: []permLabel */}}
+{{define "pl-chips"}}{{if .}}<ul class="pl-chips" aria-label="Permissions">{{range .}}<li title="{{.Raw}}">{{.Text}}</li>{{end}}</ul>{{else}}<p class="muted pl-chips-none">Own schema only</p>{{end}}{{end}}
+
+{{/* Status badge. Arg: dict Status, Kind */}}
+{{define "pl-status"}}<span class="badge{{with .Kind}} {{.}}{{end}} pl-status">{{.Status}}</span>{{end}}
+
+{{define "pl-confirm-err"}}{{template "banner" .}}{{end}}
+
+{{/* Review of a package before install or update. Arg: *plReview with Res set. */}}
+{{define "pl-review-body"}}{{$r := .Res}}{{$m := $r.Manifest}}
+{{if .Update}}<section class="pl-sec"><h3>{{if .From}}Version {{.From}} → {{$r.Version}}{{else}}Version {{$r.Version}}{{end}}</h3>
+{{if .NewPerms}}<div class="banner warn" role="status"><b>The new version asks for more permissions.</b><span>Approve them below to update.</span></div>
+{{template "pl-perms" .NewPerms}}{{else}}<p class="muted">No new permissions.</p>{{end}}</section>{{end}}
+<section class="pl-sec"><h3>{{if .Update}}All permissions of the new version{{else}}Permissions{{end}}</h3>
+<p class="muted">The server enforces each one with database grants or the function network list. The plugin also gets full rights in its own schema.</p>
+{{template "pl-perms" .Perms}}</section>
+<div class="pl-grid">
+<section class="pl-sec"><h3>Functions</h3>{{if and $m $m.Functions}}<ul class="pl-list">{{range $m.Functions}}<li><code>{{$r.ID}}-{{.Slug}}</code> <span class="muted">verify_jwt {{if .JWT}}on{{else}}off{{end}}{{if .UI}}, UI{{end}}</span></li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}</section>
+<section class="pl-sec"><h3>Cron jobs</h3>{{if and $m $m.Cron}}<ul class="pl-list">{{range $m.Cron}}<li><code>plugin:{{$r.ID}}:{{.Name}}</code> <span class="muted">{{.Schedule}} (UTC)</span></li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}</section>
+</div>
+<section class="pl-sec"><h3>Triggers</h3>{{if and $m $m.Triggers}}<div class="tbl-wrap"><table><thead><tr><th scope="col">Table</th><th scope="col">Events</th><th scope="col">Runs</th></tr></thead><tbody>
+{{range $m.Triggers}}<tr><td class="mono">{{.Table}}</td><td>{{join .Events ", "}}</td><td class="mono">{{.Run}}</td></tr>{{end}}</tbody></table></div>
+{{else}}<p class="muted">None.</p>{{end}}</section>
+<div class="pl-grid">
+<section class="pl-sec"><h3>Secrets it asks for</h3>{{if .Secrets}}<ul class="pl-list">{{range .Secrets}}<li>{{.Label}} <code>{{.Key}}</code>{{if .Required}} {{template "badge" (dict "Text" "required" "Kind" "warn")}}{{end}}{{with .Help}}<div class="muted">{{.}}</div>{{end}}</li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}</section>
+<section class="pl-sec"><h3>Settings</h3>{{if .Settings}}<ul class="pl-list">{{range .Settings}}<li>{{.Label}} <code>{{.Key}}</code> <span class="muted">{{.Type}}</span>{{with .Help}}<div class="muted">{{.}}</div>{{end}}</li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}</section>
+</div>
+<section class="pl-sec"><h3>Migrations that will run</h3>{{if $r.Migrations}}<ul class="pl-list">{{range $r.Migrations}}<li><code>sql/{{.}}</code></li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}
+{{range $r.Notes}}<p class="muted">{{.}}</p>{{end}}</section>
+{{if .Readme}}<section class="pl-sec"><h3>README</h3><div class="pl-md">{{.Readme}}</div></section>{{end}}
+{{end}}
+
+{{/* The confirm form of a review. Arg: *plReview */}}
+{{define "pl-confirm"}}<form class="pl-confirm" hx-post="{{.Action}}" hx-target="#pl-confirm-err" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="id" value="{{.Res.ID}}"><input type="hidden" name="version" value="{{.Version}}">{{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
+{{if .Update}}{{if .NewPerms}}<div class="check"><input id="pl-approve" type="checkbox" name="approve" value="1"><label for="pl-approve">Approve new permissions</label></div>{{end}}
+<p class="muted">Only new migration files run, in one transaction. A failed migration changes nothing.</p>
+{{else}}<p class="muted">Install is all or nothing: a failure removes everything it made.</p>{{end}}
+<div id="pl-confirm-err" aria-live="polite"></div>
+<button type="submit" class="btn-primary">{{if .Update}}Update to {{.Res.Version}}{{else}}Install {{.Res.Name}}{{end}}</button></form>{{end}}

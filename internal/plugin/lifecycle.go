@@ -234,10 +234,15 @@ func (s *Service) SetSettings(ctx context.Context, p *project.Project, id string
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	// Every bad value is reported, by key, so a form can show each one.
+	var msgs []string
+	fieldErrs := map[string]string{}
 	for _, k := range keys {
 		f, ok := field(rec.Manifest.Settings, k)
 		if !ok {
-			return nil, refuse(400, "%s is not a setting of plugin %s", k, id)
+			fieldErrs[k] = "not a setting of this plugin"
+			msgs = append(msgs, fmt.Sprintf("%s is not a setting of plugin %s", k, id))
+			continue
 		}
 		if changes[k] == nil {
 			delete(stored, k)
@@ -245,9 +250,14 @@ func (s *Service) SetSettings(ctx context.Context, p *project.Project, id string
 		}
 		v, err := ValidateValue(f, changes[k])
 		if err != nil {
-			return nil, refuse(400, "%v", err)
+			fieldErrs[k] = strings.TrimPrefix(err.Error(), k+": ")
+			msgs = append(msgs, err.Error())
+			continue
 		}
 		stored[k] = v
+	}
+	if len(msgs) > 0 {
+		return nil, &userError{status: 400, msg: strings.Join(msgs, "; "), extra: map[string]any{"errors": fieldErrs}}
 	}
 	eff := EffectiveSettings(rec.Manifest, stored)
 	if err := s.ensureLoginFresh(ctx, p, id); err != nil {

@@ -1,0 +1,14 @@
+{{define "title"}}Install plugin - Plugins{{end}}
+{{define "main"}}{{with .Data}}
+<nav class="pl-crumb" aria-label="Breadcrumb"><a href="/projects/{{.Ref}}/plugins/_catalog">Catalog</a><span aria-hidden="true">/</span><b>{{if .Res}}{{.Res.Name}}{{else}}Install{{end}}</b></nav>
+{{if .Res}}{{template "page-head" (dict "Title" (printf "Install %s" .Res.Name) "Desc" .Res.Summary)}}
+<p class="muted pl-meta"><span class="mono">{{.Res.ID}} {{.Res.Version}}</span>{{with .SHA256}} · SHA-256 <span class="mono" title="{{.}}">{{cut . 12}}</span>{{end}}</p>
+{{else}}{{template "page-head" (dict "Title" "Install plugin" "Desc" "")}}{{end}}
+{{template "pl-review" .}}
+{{end}}{{end}}
+
+{{/* Review area: install page and upload page (target #pl-review). */}}
+{{define "pl-review"}}<div id="pl-review" class="pl-review">{{template "banner" .Err}}{{if .Res}}
+{{if eq .Source "upload"}}<div class="pl-review-head"><h2>{{.Res.Name}} <span class="mono muted">{{.Res.ID}} {{.Res.Version}}</span></h2><p>{{.Res.Summary}}</p></div>{{end}}
+{{template "pl-review-body" .}}
+{{template "pl-confirm" .}}{{end}}</div>{{end}}

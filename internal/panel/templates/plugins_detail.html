@@ -1,0 +1,161 @@
+{{define "title"}}{{if .Data.D}}{{.Data.D.Name}}{{else}}Plugin{{end}} - Plugins{{end}}
+{{define "main"}}{{with .Data}}
+<nav class="pl-crumb" aria-label="Breadcrumb"><a href="/projects/{{.Ref}}/plugins">Plugins</a><span aria-hidden="true">/</span><b>{{if .D}}{{.D.Name}}{{else}}{{.ID}}{{end}}</b></nav>
+{{template "banner" $.Banner}}
+{{if .D}}
+{{template "pl-head" .}}
+{{template "tabs" .Tabs}}
+{{template "pl-tab" .}}
+{{end}}
+{{end}}{{end}}
+
+{{define "frag-pl-head"}}{{template "pl-head" .Data}}{{end}}
+{{define "pl-head"}}{{$p := .D.Plugin}}<div id="pl-head" class="pl-head" hx-get="{{.Base}}" hx-trigger="plChanged from:body" hx-target="this" hx-swap="outerHTML">
+<div class="ph-text"><h1>{{.D.Name}}</h1><p class="page-desc">{{.D.Summary}}</p></div>
+<div class="pl-head-meta">{{template "pl-status" (dict "Status" $p.Status "Kind" $p.StatusKind)}}<span class="mono">{{$p.ID}} {{$p.Version}}</span>
+{{if not $p.Orphaned}}<span class="pl-health" title="{{if $p.HealthAt}}checked {{tsp $p.HealthAt}}{{end}}"><span class="dot dot-{{$p.HealthDot}}" aria-hidden="true"></span>{{$p.HealthText}}</span>{{end}}</div>
+</div>{{end}}
+
+{{define "frag-pl-tab"}}{{template "pl-tab" .Data}}{{end}}
+{{define "pl-tab"}}<div id="pl-tab" class="pl-tab">
+{{if eq .Tab "overview"}}{{template "pl-overview" .}}
+{{else if eq .Tab "settings"}}{{template "pl-settings" .Settings}}
+{{else if eq .Tab "secrets"}}{{template "pl-secrets" .Secrets}}
+{{else if eq .Tab "permissions"}}{{template "pl-permissions" .}}
+{{else if eq .Tab "migrations"}}{{template "pl-migrations" .}}
+{{else if eq .Tab "functions"}}{{template "pl-functions" .}}
+{{else if eq .Tab "danger"}}{{template "pl-danger" .}}{{end}}
+</div>{{end}}
+
+{{/* ---- Overview ---- */}}
+{{define "pl-overview"}}{{$p := .D.Plugin}}{{$m := .D.Manifest}}
+{{if $p.Orphaned}}<div class="banner warn" role="status"><b>This plugin is uninstalled; its data is kept.</b><span class="wrap-text">Schema {{.D.Schema}} stays, owned by a role that cannot log in. Install the plugin again to continue from this data, or remove the data in the Danger zone.</span>
+<div class="acts"><a href="/projects/{{.Ref}}/plugins/_catalog/install{{qs "id" .ID}}">Install again</a><a href="{{.Base}}/danger">Danger zone</a></div></div>{{end}}
+{{with $p.Error}}<div class="banner error" role="alert"><b>The plugin reports an error.</b><span class="wrap-text">{{.}}</span></div>{{end}}
+{{if .D.MissingSecrets}}<div class="banner warn" role="status" id="pl-missing"><b>Setup is not finished: {{len .D.MissingSecrets}} required {{plural (len .D.MissingSecrets) "secret is" "secrets are"}} missing.</b><span>{{join .D.MissingSecrets ", "}}</span>
+<div class="acts"><a href="{{.Base}}/secrets">Set secrets</a></div></div>{{end}}
+{{if and .Catalog .Catalog.UpdateAvailable}}<div class="banner" role="status"><b>Version {{.Catalog.Version}} is in the catalog.</b><span>Review its permissions before you update.</span><div class="acts"><a href="{{.Base}}/danger">Review update</a></div></div>{{end}}
+<div class="pl-facts card">
+<dl><div><dt>Status</dt><dd>{{template "pl-status" (dict "Status" $p.Status "Kind" $p.StatusKind)}}</dd></div>
+<div><dt>Version</dt><dd class="mono">{{$p.Version}}</dd></div>
+<div><dt>Installed</dt><dd>{{ts $p.InstalledAt}}</dd></div>
+<div><dt>Last update</dt><dd title="{{$p.UpdatedFull}}">{{$p.Updated}}</dd></div>
+<div><dt>Schema</dt><dd class="mono">{{.D.Schema}}</dd></div>
+<div><dt>Database login</dt><dd class="mono">{{.D.Login}}</dd></div></dl></div>
+{{if not $p.Orphaned}}<section class="pl-sec"><div class="pl-sec-head"><h2>Health</h2>
+{{if $m.Health}}<button type="button" class="btn" hx-post="{{.Base}}/_health" hx-target="#pl-tab" hx-swap="outerHTML" hx-disabled-elt="this">{{icon "refresh"}}Re-check</button>{{end}}</div>
+{{if $m.Health}}<p><span class="pl-health"><span class="dot dot-{{$p.HealthDot}}" aria-hidden="true"></span>{{$p.HealthText}}</span>{{if $p.HealthAt}} <span class="muted">at {{tsp $p.HealthAt}}</span>{{end}}</p>
+{{with $p.HealthError}}<p class="err wrap-text">{{.}}</p>{{end}}
+{{else}}<p class="muted">This plugin has no health check.</p>{{end}}</section>
+{{range .DeclarativePages}}<section class="pl-sec pl-page-embed"><div class="pl-sec-head"><h2>{{.Title}}</h2><a class="btn" href="{{$.Base}}/pages/{{path .ID}}">Open page</a></div>
+<div id="pl-blocks-{{.ID}}" hx-get="{{$.EmbedURL .ID}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML">{{template "skeleton" 3}}</div></section>{{end}}{{end}}
+{{end}}
+
+{{/* ---- Settings ---- */}}
+{{define "pl-settings"}}<form id="pl-settings" class="scard pl-form" hx-post="{{.Base}}/settings" hx-target="#pl-settings" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" novalidate>
+<div class="scard-body"><div class="scard-head"><h3>Settings</h3><p>Stored for this project. The plugin's SQL reads them with <code>setting('key')</code>; its functions get them as environment variables.</p></div>
+{{with .Err}}<div class="err" role="alert" id="pl-settings-err">{{.}}</div>{{end}}
+{{range .Rows}}{{$id := printf "ps-%s" .Key}}<div class="field pl-field{{if .Err}} has-err{{end}}">
+{{if eq .Type "boolean"}}<input type="hidden" name="_bool" value="{{.Key}}"><div class="check"><input id="{{$id}}" type="checkbox" name="{{.Key}}" value="true" {{chk .Checked}}{{if .Err}} aria-invalid="true" aria-describedby="{{$id}}-err"{{end}}><label for="{{$id}}">{{.Label}} <code class="muted">{{.Key}}</code></label></div>
+{{else}}<label for="{{$id}}">{{.Label}} <code class="muted">{{.Key}}</code></label>
+{{if eq .Type "number"}}<input id="{{$id}}" type="number" step="any" name="{{.Key}}" value="{{.Text}}"{{with .Min}} min="{{.}}"{{end}}{{with .Max}} max="{{.}}"{{end}}{{if .Err}} aria-invalid="true" aria-describedby="{{$id}}-err"{{end}}>
+{{else if eq .Type "select"}}<select id="{{$id}}" name="{{.Key}}"{{if .Err}} aria-invalid="true" aria-describedby="{{$id}}-err"{{end}}>{{$v := .Text}}{{range .Options}}<option value="{{.}}" {{sel . $v}}>{{.}}</option>{{end}}</select>
+{{else if eq .Type "json"}}<textarea id="{{$id}}" class="code" name="{{.Key}}" rows="5" spellcheck="false"{{if .Err}} aria-invalid="true" aria-describedby="{{$id}}-err"{{end}}>{{.Text}}</textarea>
+{{else if eq .Type "url"}}<input id="{{$id}}" type="url" name="{{.Key}}" value="{{.Text}}" placeholder="https://"{{if .Err}} aria-invalid="true" aria-describedby="{{$id}}-err"{{end}}>
+{{else}}<input id="{{$id}}" type="text" name="{{.Key}}" value="{{.Text}}" maxlength="4096" autocomplete="off"{{if .Err}} aria-invalid="true" aria-describedby="{{$id}}-err"{{end}}>{{end}}{{end}}
+<div class="hint">{{with .Help}}{{.}} {{end}}{{if or .Min .Max}}Range: {{if .Min}}{{.Min}}{{else}}any{{end}} to {{if .Max}}{{.Max}}{{else}}any{{end}}. {{end}}{{if .Default}}Default: <code>{{.Default}}</code>.{{end}}
+{{if .IsDefault}}<span class="muted">(default)</span>{{else}}<button type="button" class="btn-sm" hx-post="{{$.Base}}/settings/_reset{{qs "key" .Key}}" hx-target="#pl-tab" hx-swap="outerHTML">Reset to default</button>{{end}}</div>
+{{with .Err}}<div class="err" role="alert" id="{{$id}}-err">{{.}}</div>{{end}}
+</div>{{else}}<p class="muted">This plugin has no settings.</p>{{end}}
+</div>{{if .Rows}}<div class="scard-foot"><span class="scard-note">{{if .Saved}}Saved.{{else}}An empty number, URL or JSON field goes back to its default.{{end}}</span><button type="submit" class="btn-primary">Save settings</button></div>{{end}}</form>{{end}}
+
+{{/* ---- Secrets ---- */}}
+{{define "pl-secrets"}}{{$s := .}}
+{{if .Missing}}<div class="banner warn" role="status"><b>Setup is not finished.</b><span>Set the required {{plural (len .Missing) "secret" "secrets"}} {{join .Missing ", "}}. The plugin stays "needs-setup" until then.</span></div>{{end}}
+<p class="muted">Secret values are write-only: they are never shown again, here or in the API. Only this plugin's functions see them.</p>
+{{if .Secrets}}<div class="tbl-wrap visible"><table class="pl-tbl"><thead><tr><th scope="col">Secret</th><th scope="col">Environment name</th><th scope="col">State</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{range .Secrets}}<tr><td>{{.Label}} <code>{{.Key}}</code>{{if .Required}} {{template "badge" (dict "Text" "required" "Kind" "warn")}}{{end}}{{with .Help}}<div class="muted pl-sum">{{.}}</div>{{end}}</td>
+<td class="mono muted">{{.Env}}</td>
+<td>{{if .IsSet}}{{template "badge" (dict "Text" "set" "Kind" "ok")}}{{else}}{{template "badge" (dict "Text" "not set" "Kind" (or (and .Required "warn") ""))}}{{end}}</td>
+<td class="pl-acts"><button type="button" class="btn-sm" hx-get="{{$s.Base}}/_secret-form{{qs "key" .Key}}" hx-target="#pl-tab" hx-swap="outerHTML">{{if .IsSet}}Replace{{else}}Set{{end}}</button>
+{{if .IsSet}}<form hx-post="{{$s.Base}}/secrets/_delete" hx-target="#pl-tab" hx-swap="outerHTML" class="pl-inline"><input type="hidden" name="key" value="{{.Key}}"><button type="submit" class="btn-sm">Remove</button></form>{{end}}</td></tr>
+{{if eq $s.Edit .Key}}<tr class="pl-edit"><td colspan="4"><form class="pl-secret-form" hx-post="{{$s.Base}}/secrets" hx-target="#pl-tab" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<input type="hidden" name="key" value="{{.Key}}"><label for="pl-sv">{{if .IsSet}}New value for{{else}}Value for{{end}} {{.Key}}</label>
+{{if eq .Type "json"}}<textarea id="pl-sv" class="code" name="value" rows="4" autocomplete="off" spellcheck="false" autofocus></textarea>{{else}}<input id="pl-sv" type="password" name="value" autocomplete="new-password" spellcheck="false" autofocus>{{end}}
+{{if eq $s.ErrKey .Key}}<div class="err" role="alert">{{$s.Err}}</div>{{end}}
+<div class="pl-form-acts"><button type="submit" class="btn-primary">Save secret</button><button type="button" hx-get="{{$s.Base}}/secrets"  hx-target="#pl-tab" hx-swap="outerHTML">Cancel</button></div></form></td></tr>{{end}}
+{{end}}</tbody></table></div>
+{{else}}{{template "empty-state" (dict "Icon" "key" "Title" "No secrets" "Text" "This plugin needs no secrets.")}}{{end}}
+{{end}}
+
+{{/* ---- Permissions ---- */}}
+{{define "pl-permissions"}}{{$m := .D.Manifest}}
+<section class="pl-sec"><h2>Permissions of the manifest</h2><p class="muted">What you approved at install. The server turns each one into a database grant or a function network list.</p>
+{{template "pl-perms" .Perms}}</section>
+<section class="pl-sec"><h2>What it really has</h2>
+<p class="muted">Read from the database now. The login {{.D.Login}} also owns schema {{.D.Schema}}.</p>
+{{if .D.Grants}}<div class="tbl-wrap"><table class="pl-tbl"><thead><tr><th scope="col">Object</th><th scope="col">Kind</th><th scope="col">Rights</th><th scope="col">Columns</th></tr></thead><tbody>
+{{range .D.Grants}}<tr><td class="mono">{{.Object}}</td><td>{{.Kind}}</td><td>{{join .Privileges ", "}}</td><td class="mono">{{if .Columns}}{{join .Columns ", "}}{{else if eq .Kind "table" "view"}}<span class="muted">all</span>{{else}}<span class="muted">-</span>{{end}}</td></tr>{{end}}
+</tbody></table></div>{{else}}<p class="muted">No database rights outside its own schema.</p>{{end}}
+<h3 class="pl-h3">Network</h3>
+{{if .Fns}}<div class="tbl-wrap"><table class="pl-tbl"><thead><tr><th scope="col">Function</th><th scope="col">May connect to</th></tr></thead><tbody>
+{{range .Fns}}<tr><td class="mono">{{.Name}}</td><td>{{if .AnyHost}}<span class="st-error">any host</span>{{else if .Hosts}}<span class="mono">{{join .Hosts ", "}}</span>{{else}}<span class="muted">no network</span>{{end}}</td></tr>{{end}}
+</tbody></table></div>{{else}}<p class="muted">The plugin has no functions.</p>{{end}}
+</section>
+<div class="pl-grid">
+<section class="pl-sec"><h3>Triggers</h3>{{if $m.Triggers}}<ul class="pl-list">{{range $m.Triggers}}<li><code>{{.Run}}</code> after {{join .Events ", "}} on <code>{{.Table}}</code></li>{{end}}</ul>{{if .D.Plugin.Disabled}}<p class="muted">Off while the plugin is disabled.</p>{{end}}{{else}}<p class="muted">None.</p>{{end}}</section>
+<section class="pl-sec"><h3>Cron jobs</h3>{{if $m.Cron}}<ul class="pl-list">{{range $m.Cron}}<li><code>plugin:{{$.ID}}:{{.Name}}</code> <span class="muted">{{.Schedule}}</span></li>{{end}}</ul>{{if .D.Plugin.Disabled}}<p class="muted">Off while the plugin is disabled.</p>{{end}}{{else}}<p class="muted">None.</p>{{end}}</section>
+</div>{{end}}
+
+{{/* ---- Migrations ---- */}}
+{{define "pl-migrations"}}{{if .D.Migrations}}<div class="tbl-wrap"><table class="pl-tbl"><thead><tr><th scope="col">File</th><th scope="col">Checksum</th><th scope="col">Applied</th></tr></thead><tbody>
+{{range .D.Migrations}}<tr><td class="mono">sql/{{.File}}</td><td class="mono muted" title="{{.Checksum}}">{{cut .Checksum 12}}</td><td>{{ts .AppliedAt}}</td></tr>{{end}}
+</tbody></table></div>
+<p class="muted">A recorded migration never runs again. An update runs only files with a new name.</p>
+{{else}}{{template "empty-state" (dict "Icon" "database" "Title" "No migrations" "Text" "This plugin has applied no SQL files.")}}{{end}}{{end}}
+
+{{/* ---- Functions ---- */}}
+{{define "pl-functions"}}{{if .Fns}}<div class="tbl-wrap visible"><table class="pl-tbl"><thead><tr><th scope="col">Function</th><th scope="col">verify_jwt</th><th scope="col">URL</th><th scope="col"><span class="sr">Links</span></th></tr></thead><tbody>
+{{range .Fns}}<tr><td><a class="mono" href="/projects/{{$.Ref}}/functions/{{path .Name}}">{{.Name}}</a>{{if .UI}} <span class="badge">UI</span>{{end}}</td>
+<td>{{if .VerifyJWT}}on{{else}}<span class="st-error">off</span>{{end}}</td>
+<td><span class="fn-url"><span class="mono muted" title="{{.URL}}">{{.URL}}</span>{{template "copy-text" .URL}}</span></td>
+<td class="pl-acts"><a class="btn-sm btn" href="/projects/{{$.Ref}}/functions/{{path .Name}}">Details</a><a class="btn-sm btn" href="/projects/{{$.Ref}}/functions/{{path .Name}}/logs">Logs</a></td></tr>{{end}}
+</tbody></table></div>
+<p class="muted">Plugin functions are isolated: they get their own secrets and settings, not the project's, and only the network hosts of the manifest.</p>
+{{else}}{{template "empty-state" (dict "Icon" "bolt" "Title" "No functions" "Text" "This plugin deploys no Edge Functions.")}}{{end}}{{end}}
+
+{{/* ---- Danger zone ---- */}}
+{{define "pl-danger"}}{{$p := .D.Plugin}}
+{{if not $p.Orphaned}}
+<section class="pl-danger card"><div><h3>{{if $p.Disabled}}Enable the plugin{{else}}Disable the plugin{{end}}</h3>
+<p class="muted">{{if $p.Disabled}}Its cron jobs and triggers come back; its functions answer again.{{else}}Cron jobs and triggers are removed and its functions answer 503. The data stays.{{end}}</p></div>
+{{if $p.Disabled}}<button type="button" class="btn" hx-post="{{.Base}}/_enable" hx-target="#pl-tab" hx-swap="outerHTML" hx-disabled-elt="this">Enable</button>
+{{else}}<button type="button" class="btn btn-warn" hx-post="{{.Base}}/_disable" hx-target="#pl-tab" hx-swap="outerHTML" hx-disabled-elt="this">Disable</button>{{end}}</section>
+
+<section class="pl-danger card pl-col"><div><h3>Update</h3>
+<p class="muted">Installed: <span class="mono">{{$p.Version}}</span>.{{if .Catalog}} Catalog: <span class="mono">{{.Catalog.Version}}</span>.{{end}} You see the permission diff before anything changes.</p></div>
+<div class="pl-update-src">{{if and .Catalog .Catalog.UpdateAvailable}}<button type="button" class="btn btn-primary" hx-get="{{.Base}}/_update{{qs "version" .Catalog.Version}}" hx-target="#pl-update-review" hx-swap="outerHTML" hx-disabled-elt="this">Review update to {{.Catalog.Version}}</button>{{else}}<span class="muted">No newer version in the catalog.</span>{{end}}
+<form class="pl-inline-upload" hx-post="{{.Base}}/_update-upload" hx-encoding="multipart/form-data" hx-target="#pl-update-review" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+<label for="pl-ufile">Or update from a file</label><input id="pl-ufile" type="file" name="package" accept=".tar.gz,.tgz,application/gzip" required><button type="submit" class="btn">Review file</button></form></div>
+{{template "pl-update-review" (dict)}}</section>
+{{end}}
+<section class="pl-danger card pl-danger-red"><div><h3>{{if $p.Orphaned}}Remove the kept data{{else}}Uninstall{{end}}</h3>
+<p class="muted">{{if $p.Orphaned}}Drops schema {{.D.Schema}} and its owner role.{{else}}Removes the functions, cron jobs, triggers, grants and secrets. You choose to keep or remove the data.{{end}} A backup of the project is taken first.</p></div>
+<button type="button" class="btn btn-danger" hx-get="{{.Base}}/_uninstall" hx-target="#modal-root" hx-swap="innerHTML">{{if $p.Orphaned}}Remove data...{{else}}Uninstall...{{end}}</button></section>
+{{end}}
+
+{{/* Update review (target #pl-update-review). Arg: *plReview or an empty dict. */}}
+{{define "pl-update-review"}}<div id="pl-update-review" class="pl-review">{{with .Err}}{{template "banner" .}}{{end}}{{with .Res}}{{template "pl-review-body" $}}{{template "pl-confirm" $}}{{end}}</div>{{end}}
+
+{{/* Uninstall dialog with the data choice and the typed id. */}}
+{{define "pl-uninstall-dialog"}}<dialog aria-labelledby="pu-t"><div class="dlg"><h2 id="pu-t">{{if .Orphaned}}Remove the data of {{.ID}}?{{else}}Uninstall {{.ID}}?{{end}}</h2>{{template "pl-uninstall-form" .}}</div></dialog>{{end}}
+{{define "pl-uninstall-form"}}<form id="pl-uninstall-form" hx-post="{{.Base}}/_uninstall" hx-target="#pl-uninstall-form" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+{{if .Orphaned}}<input type="hidden" name="data" value="remove"><input type="hidden" name="orphaned" value="1">
+<p>The plugin is already uninstalled and its data was kept. This drops the schema, its tables and the role that owns them.</p>
+{{else}}<fieldset class="pl-radio"><legend>What happens to the data?</legend>
+<label class="pl-opt"><input type="radio" name="data" value="keep" {{chk .Keep}}><span><b>Keep data</b><br><span class="muted">The schema and its tables stay. A later install of this plugin continues from them.</span></span></label>
+<label class="pl-opt"><input type="radio" name="data" value="remove" {{chk (not .Keep)}}><span><b>Remove data</b><br><span class="muted">Runs the plugin's uninstall SQL, then drops the schema and the plugin login. A foreign key or view outside the plugin stops it.</span></span></label></fieldset>{{end}}
+<p class="muted">A backup of the project is taken before anything changes.</p>
+<div class="field"><label for="pu-c">Type <code>{{.ID}}</code> to confirm</label><input id="pu-c" type="text" name="confirm" data-confirm="{{.ID}}" autocomplete="off" autofocus></div>
+{{with .Err}}<div class="err wrap-text" role="alert">{{.}}</div>{{end}}
+<div class="dlg-actions"><button type="button" data-close>Cancel</button><button type="submit" class="btn-danger" data-confirm-btn disabled>{{if .Orphaned}}Remove data{{else}}Uninstall{{end}}</button></div></form>{{end}}

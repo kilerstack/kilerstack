@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Package limits (docs/plugins.md, "Package layout").
@@ -331,20 +332,41 @@ func checksum(b []byte) string {
 }
 
 // Pack writes a package directory as tar.gz (for the CLI). It refuses what
-// the server would refuse.
+// the server would refuse. The archive is deterministic: sorted entries,
+// fixed times, modes and owners, so its SHA-256 is reproducible.
 func Pack(dir string, w io.Writer) error {
 	files, err := walkPackage(dir)
 	if err != nil {
 		return err
 	}
-	gz := gzip.NewWriter(w)
+	return packFiles(files, func(rel string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+	}, w)
+}
+
+// PackFS is Pack for a package in a file system (the embedded catalog).
+func PackFS(fsys fs.FS, w io.Writer) error {
+	files, err := walkFS(fsys)
+	if err != nil {
+		return err
+	}
+	return packFiles(files, func(rel string) ([]byte, error) { return fs.ReadFile(fsys, rel) }, w)
+}
+
+func packFiles(files []string, read func(string) ([]byte, error), w io.Writer) error {
+	gz, err := gzip.NewWriterLevel(w, gzip.BestCompression)
+	if err != nil {
+		return err
+	}
 	tw := tar.NewWriter(gz)
 	for _, rel := range files {
-		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		b, err := read(rel)
 		if err != nil {
 			return err
 		}
-		if err := tw.WriteHeader(&tar.Header{Name: rel, Mode: 0o644, Size: int64(len(b)), Typeflag: tar.TypeReg}); err != nil {
+		h := &tar.Header{Name: rel, Mode: 0o644, Size: int64(len(b)), Typeflag: tar.TypeReg, ModTime: time.Unix(0, 0),
+			Format: tar.FormatPAX}
+		if err := tw.WriteHeader(h); err != nil {
 			return err
 		}
 		if _, err := tw.Write(b); err != nil {
@@ -355,6 +377,48 @@ func Pack(dir string, w io.Writer) error {
 		return err
 	}
 	return gz.Close()
+}
+
+// walkFS is walkPackage for a file system.
+func walkFS(fsys fs.FS) ([]string, error) {
+	var out []string
+	var total int64
+	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == "." {
+			return nil
+		}
+		if strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		switch {
+		case d.Type()&fs.ModeSymlink != 0:
+			return pkgErr("%s is a link; links are not allowed in a plugin package", p)
+		case d.IsDir():
+			return nil
+		case !d.Type().IsRegular():
+			return pkgErr("%s is not a regular file", p)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if len(out)+1 > MaxPackageFiles {
+			return pkgErr("the package has more than %d files", MaxPackageFiles)
+		}
+		if total += info.Size(); total > MaxPackageBytes {
+			return pkgErr("the package is larger than %d MB", MaxPackageBytes>>20)
+		}
+		out = append(out, p)
+		return nil
+	})
+	sort.Strings(out)
+	return out, err
 }
 
 // copyTree copies a package directory (regular files only) to dst.

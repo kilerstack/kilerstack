@@ -8,7 +8,7 @@ import (
 func TestTemplatesParse(t *testing.T) {
 	p := &Panel{}
 	p.loadTemplates()
-	for _, name := range []string{"projects", "home_overview", "tables", "sql", "auth_users", "auth_config", "auth_providers", "auth_emails", "auth_policies", "storage_files", "storage_settings", "storage_policies", "functions_list", "functions_new", "functions_detail", "functions_secrets", "functions_logs", "database", "extensions_page", "cron_page", "backups_page", "database_graph", "database_tables", "database_functions", "database_triggers", "database_types", "database_indexes", "database_publications", "database_roles", "database_settings", "advisors_page", "advisors_query", "realtime_inspector", "realtime_settings", "realtime_policies", "logs", "settings", "login", "error", "home_rotated"} {
+	for _, name := range []string{"projects", "home_overview", "tables", "sql", "auth_users", "auth_config", "auth_providers", "auth_emails", "auth_policies", "storage_files", "storage_settings", "storage_policies", "functions_list", "functions_new", "functions_detail", "functions_secrets", "functions_logs", "database", "extensions_page", "cron_page", "backups_page", "database_graph", "database_tables", "database_functions", "database_triggers", "database_types", "database_indexes", "database_publications", "database_roles", "database_settings", "advisors_page", "advisors_query", "realtime_inspector", "realtime_settings", "realtime_policies", "logs", "settings", "login", "error", "home_rotated", "plugins_list", "plugins_catalog", "plugins_install", "plugins_upload", "plugins_detail"} {
 		if p.pages[name] == nil {
 			t.Errorf("page %s missing", name)
 		}

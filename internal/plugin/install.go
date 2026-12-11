@@ -29,6 +29,25 @@ type Result struct {
 	Migrations     []string `json:"migrations"` // files that run (ran)
 	MissingSecrets []string `json:"missing_secrets"`
 	Notes          []string `json:"notes,omitempty"`
+	// Dry run only: what the panel shows before the user confirms.
+	Name     string    `json:"name,omitempty"`
+	Summary  string    `json:"summary,omitempty"`
+	Manifest *Manifest `json:"manifest,omitempty"`
+	Readme   string    `json:"readme,omitempty"`
+}
+
+// maxReadme caps the README a dry run returns.
+const maxReadme = 256 << 10
+
+// describe adds the manifest and the README to a dry-run result.
+func (r *Result) describe(pkg *Package) {
+	r.Name, r.Summary, r.Manifest = pkg.Manifest.Name, pkg.Manifest.Summary, pkg.Manifest
+	if b, err := os.ReadFile(filepath.Join(pkg.Dir, "README.md")); err == nil {
+		if len(b) > maxReadme {
+			b = b[:maxReadme]
+		}
+		r.Readme = strings.ToValidUTF8(string(b), "")
+	}
 }
 
 func newResult(m *Manifest, pending []Migration) *Result {
@@ -165,6 +184,7 @@ func (s *Service) Install(ctx context.Context, p *project.Project, pkg *Package,
 	}
 	if dryRun {
 		res.DryRun = true
+		res.describe(pkg)
 		return res, nil
 	}
 

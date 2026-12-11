@@ -1,7 +1,8 @@
 # kilerstack plugins: the standard
 
-Status: version 1 of the standard. Phase 1a (the plugin core: manifest, lint, install lifecycle, admin API, CLI) is
-implemented in `internal/plugin`; operator guide in [ops.md](ops.md#plugins). Phases: [Roadmap](#roadmap).
+Status: version 1 of the standard. Phase 1a (the plugin core: manifest, lint, install lifecycle, admin API, CLI) and
+Phase 1b (the panel module "Plugins", declarative pages, the catalog) are implemented in `internal/plugin`,
+`internal/panel/plugins_*` and `plugins/`; operator guide in [ops.md](ops.md#plugins). Phases: [Roadmap](#roadmap).
 
 A plugin adds one feature to a project (push notifications, remote config, account deletion). The user installs it
 from the panel. It does not add Go code to kilerstack: it is a **bundle of things kilerstack already runs**.
@@ -98,7 +99,7 @@ Rules:
   `N seconds` (1-59), UTC.
 - `ui.pages`: each page has `id`, `title` and either `function` (a function of the manifest) or `blocks`. Block types
   of version 1: `stats` (`items: [{label, sql}]`), `table` (`source`, `columns`, `page_size`), `markdown` (`text`),
-  `alert` (`text`, `level`). Phase 1a validates and stores them; the panel draws them from Phase 1b.
+  `alert` (`text`, `level`: `info`, `warn`, `danger`, `ok`). The panel draws them (see [UI](#ui)).
 
 ## Names a plugin owns
 
@@ -233,7 +234,18 @@ ui:
         - { type: table, source: plugin_fcm_push.log, columns: [sent_at, title, status], page_size: 20 }
 ```
 
-`sql` in a block runs as the plugin login, read-only.
+`sql` in a block runs as the plugin login, read-only. The admin route `POST /api/admin/projects/{ref}/plugins/{id}/pages/{page}`
+evaluates the blocks and answers JSON (`ui: 1`); the panel draws that JSON, and Phase 2 reuses the same drawing for the
+blocks a UI function returns.
+
+- One statement per block that starts with `select`, `with`, `values` or `table` (extended protocol), in a `READ ONLY`
+  transaction that always rolls back, each block in a savepoint (a failing block shows its error; the others still run).
+  30 s timeout. A table shows `page_size` rows (default 20, at most 500) with paging and column sort; a cell is cut at
+  2000 characters, the whole answer at 512 KB.
+- The panel escapes every string of a block and of the SQL results. `markdown` is a safe subset (headings, lists,
+  code, bold, italic, links); other HTML shows as text, and a link is kept only for `https:` and panel paths
+  (`rel="noopener noreferrer"`).
+- A page shows in the plugin's Overview and as a sidebar entry under the plugin.
 
 ### Server-driven pages
 
@@ -264,9 +276,28 @@ return it without the SDK.
 ## Install sources
 
 1. **File:** `kilerstack plugin install ./fcm-push` or a `.tar.gz`, from the CLI or the panel upload.
-2. **Catalog:** `index.json` in the kilerstack repository (`plugins/index.json`), listing id, version, summary and the
-   SHA-256 of each package. The panel catalog page reads it. The package is verified against the hash.
+2. **Catalog:** `index.json` lists `id`, `name`, `version`, `summary`, `permissions`, `sha256` and `size` per plugin.
+   The panel catalog page reads it; `POST .../plugins/install-from-catalog {id, version?}` (CLI `plugin install
+   --catalog <id>[@version]`) installs from it through the same code path as a file install. The package is checked
+   against its SHA-256 and size before anything is unpacked; a mismatch is refused. Sources:
+   - **Built in:** `plugins/` of the kilerstack repository, embedded in the binary (one directory per plugin and
+     `index.json`). A Go test fails when `index.json` does not match the directories.
+   - **Directory:** `KILERSTACK_PLUGINS_DIR` points at a directory with the same layout. It replaces the built-in
+     catalog (tests, development).
+   - **URL:** `KILERSTACK_PLUGIN_CATALOG_URL` names an `index.json` on a web server; the packages are next to it at
+     `<base>/<id>-<version>.tar.gz`. Off by default. 20 s timeout, index at most 1 MB, package at most 5 MB. When an id
+     is in two sources, the higher version wins; the local catalog wins a tie.
 3. **Signatures** (Phase 3): ed25519 signature of the package for third-party catalogs.
+
+The index is generated:
+
+```
+kilerstack plugin pack <dir> [-o file.tar.gz]    deterministic tar.gz (sorted entries, fixed times, modes and owners); prints its SHA-256
+kilerstack plugin index <plugins-dir>            writes <plugins-dir>/index.json from the plugin directories (lints each one)
+```
+
+For a URL catalog, run `plugin index` on the directories and `plugin pack` for each plugin, and publish `index.json`
+with the packages.
 
 ## Client contract
 
@@ -280,7 +311,10 @@ A plugin's `README.md` documents how the app uses it. The usual shapes:
 
 ```
 kilerstack plugin lint <dir|file.tar.gz>                        check the manifest, the layout and the permissions (offline)
+kilerstack plugin pack <dir> [-o file.tar.gz]                   deterministic package and its SHA-256 (offline)
+kilerstack plugin index <plugins-dir>                           write index.json of a catalog directory (offline)
 kilerstack plugin install <dir|file.tar.gz> --project <ref> [--dry-run]
+kilerstack plugin install --catalog <id>[@version] --project <ref> [--dry-run]
 kilerstack plugin list --project <ref>
 kilerstack plugin info <id> --project <ref>
 kilerstack plugin config <id> --project <ref> [--set key=value]... [--reset key]...
@@ -290,9 +324,20 @@ kilerstack plugin disable|enable|health <id> --project <ref>
 kilerstack plugin uninstall <id> --project <ref> [--keep-data]
 ```
 
-Later: `plugin dev` (Phase 2) and install by catalog id (Phase 1b). The admin API mirrors this under
+Later: `plugin dev` (Phase 2). The admin API mirrors this under
 `/api/admin/projects/{ref}/plugins` ([ops.md](ops.md#plugins)). A scoped token with the project can use it; plugin
-management is a write, so a read-only token can only list, read and run the health check.
+management is a write, so a read-only token can only list, read, run the health check, read the catalog and read the
+declarative pages.
+
+## Panel
+
+The rail module **Plugins** (`g x`; command menu "Plugins", "Install plugin") manages the plugins of the open project:
+Installed (status, version, update marker, health), Catalog (cards with the permissions in plain words), Upload a
+package, an install review (every permission in plain words with the raw string, functions, cron jobs, triggers,
+secrets, settings, migrations, README) and a detail page per plugin with the tabs Overview, Settings, Secrets
+(write-only), Permissions (also the grants and network hosts the plugin really has), Migrations, Functions and Danger
+zone (disable/enable, update with the permission diff and "Approve new permissions", uninstall keep/remove with the
+typed id). Install and update need the builtin functions runtime when the plugin has functions.
 
 ## Quality bar
 
@@ -307,8 +352,8 @@ management is a write, so a read-only token can only list, read and run the heal
 |---|---|---|
 | **0. Core prerequisites** | Per-function environment (secrets, withheld service key), per-function network list, functions in backups (install records come with Phase 1) | done |
 | **1a. Plugin core** | Manifest, `plugin lint`, install/update/disable/uninstall, plugin login and grants, settings and secrets, triggers, cron, file install, install records in backups, admin API, CLI | done |
-| **1b. Panel and catalog** | Panel "Plugins" screen, declarative pages, catalog index and install by id | next |
-| **2. Server-driven UI** | `ui` function protocol, component catalog, SDK, `plugin dev` | |
+| **1b. Panel and catalog** | Panel "Plugins" screen, declarative pages, catalog index and install by id | done |
+| **2. Server-driven UI** | `ui` function protocol, component catalog, SDK, `plugin dev` | next |
 | **3. Third parties** | Signatures, permission approval flow for updates from outside catalogs, review process | only if needed |
 
 ## First plugins
