@@ -53,9 +53,6 @@ function entitlementRow(ent: Obj, subs: Obj, now: number) {
 }
 
 Deno.serve(async (req) => {
-  // Read the whole body before any answer: the builtin runtime can fail the next
-  // request when a function answers with the request body unread.
-  const raw = await req.text()
   const c = claims(req)
   if (c.role !== 'authenticated' || typeof c.sub !== 'string' || !UUID.test(c.sub)) {
     return reply(401, { error: 'sign in first: this needs the JWT of a user' })

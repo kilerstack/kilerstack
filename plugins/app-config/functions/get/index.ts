@@ -73,10 +73,8 @@ function userOf(req: Request): string | null {
 }
 
 Deno.serve(async (req) => {
-  // Read the whole body before any answer: the builtin runtime can fail the next
-  // request when a function answers with the request body unread.
-  const raw = await req.text()
   if (req.method !== 'GET' && req.method !== 'POST') return reply(405, { error: 'use GET or POST' })
+  const raw = await req.text()
   let input: Record<string, unknown> = {}
   if (req.method === 'POST') {
     try {

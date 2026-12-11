@@ -9,8 +9,8 @@
       "write:auth.users",
       "cron"
     ],
-    "sha256": "ed2417fa80692b2e07f68e3d56af51a77789d22b26fc16161bb02b5bc65ff975",
-    "size": 7252
+    "sha256": "79266b422e598eed74902146213711d507b97dd091dd5edff9f4fd6f6f0e762b",
+    "size": 7195
   },
   {
     "id": "app-config",
@@ -18,8 +18,8 @@
     "version": "1.0.0",
     "summary": "Force update, maintenance mode, feature flags and remote config values for mobile apps.",
     "permissions": [],
-    "sha256": "73d443b8719bcd595c4a030b7022702f9f024aea1648bddd94c232ef0435e164",
-    "size": 6950
+    "sha256": "2d2843963c9917b788d868bb14a7fc7e33767e952a32919b1746c8581af3f737",
+    "size": 6880
   },
   {
     "id": "fcm-push",
@@ -31,8 +31,8 @@
       "net:oauth2.googleapis.com",
       "cron"
     ],
-    "sha256": "3b5b0aa9acc3d1bec69ccf1e01e6ba6f416104f85457ce47cddb3431d86eccd0",
-    "size": 9354
+    "sha256": "582c271ed6080000fbf31f9bb9e49b31393ce1392f7d9951c618147025a90443",
+    "size": 9290
   },
   {
     "id": "revenuecat-sync",
@@ -43,7 +43,7 @@
       "net:api.revenuecat.com",
       "cron"
     ],
-    "sha256": "a7ae5fd214105f9e17e26aee04799584ea3e5a52370d5fd1db9fd7d8d2ddb33f",
-    "size": 8613
+    "sha256": "ec8fddb05ec7ef207d21f294fd212fa8de13c75f980850762bcffe63c20c2c80",
+    "size": 8547
   }
 ]
