@@ -163,8 +163,11 @@ func tocEntry(line string) (typ, schema, rest string, ok bool) {
 
 // splitTOC sorts the lines of pg_restore -l: lines of a plugin schema (or of
 // the schema itself) go to that plugin, plugin triggers are dropped (they are
-// made again), the rest is the superuser pass.
-func splitTOC(toc string, ids []string) (rest string, perPlugin map[string]string) {
+// made again), the rest is the superuser pass. Row policies outside the plugin
+// schemas (and their comments) go to a last superuser pass (late): a policy
+// of the app can call an exported plugin function, which exists only after
+// the plugin passes.
+func splitTOC(toc string, ids []string) (rest, late string, perPlugin map[string]string) {
 	perPlugin = map[string]string{}
 	schemas := map[string]string{}
 	trig := map[string]*regexp.Regexp{}
@@ -172,7 +175,7 @@ func splitTOC(toc string, ids []string) (rest string, perPlugin map[string]strin
 		schemas[SchemaName(id)] = id
 		trig[id] = regexp.MustCompile(`(^| )` + regexp.QuoteMeta("plugin_"+underscored(id)) + `__[0-9]+( |$)`)
 	}
-	var b strings.Builder
+	var b, l strings.Builder
 	parts := map[string]*strings.Builder{}
 	sc := bufio.NewScanner(strings.NewReader(toc))
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
@@ -200,6 +203,8 @@ func splitTOC(toc string, ids []string) (rest string, perPlugin map[string]strin
 		}
 		switch {
 		case strings.HasPrefix(owner, "skip:"):
+		case owner == "" && ok && (typ == "POLICY" || (typ == "COMMENT" && strings.HasPrefix(rest, "POLICY "))):
+			l.WriteString(line + "\n")
 		case owner != "":
 			if parts[owner] == nil {
 				parts[owner] = &strings.Builder{}
@@ -212,7 +217,7 @@ func splitTOC(toc string, ids []string) (rest string, perPlugin map[string]strin
 	for id, sb := range parts {
 		perPlugin[id] = sb.String()
 	}
-	return b.String(), perPlugin
+	return b.String(), l.String(), perPlugin
 }
 
 // loadDump loads a dump that holds plugin schemas (see the top of the file).
@@ -273,7 +278,7 @@ func loadDump(ctx context.Context, a *app.App, rc *backup.RestoreContext) (bool,
 	if err != nil {
 		return true, err
 	}
-	rest, per := splitTOC(toc, ids)
+	rest, late, per := splitTOC(toc, ids)
 	list, cleanup, err := backup.WriteInContainer(ctx, a, p.Ref+".main.list", []byte(rest))
 	if err != nil {
 		return true, err
@@ -298,6 +303,18 @@ func loadDump(ctx context.Context, a *app.App, rc *backup.RestoreContext) (bool,
 		clean()
 		if err != nil {
 			return true, fmt.Errorf("plugin %s data: %w", id, err)
+		}
+	}
+	// Row policies of the app last: they can call exported plugin functions.
+	if strings.TrimSpace(late) != "" {
+		l, clean, err := backup.WriteInContainer(ctx, a, p.Ref+".late.list", []byte(late))
+		if err != nil {
+			return true, err
+		}
+		err = backup.PgRestore(ctx, a, p.DBName, "", "", "--clean", "--if-exists", "-L", l, rc.DumpInContainer)
+		clean()
+		if err != nil {
+			return true, fmt.Errorf("row policies: %w", err)
 		}
 	}
 	// What the dump granted to the old logins in this database goes.

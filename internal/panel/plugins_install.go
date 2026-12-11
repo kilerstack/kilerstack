@@ -94,7 +94,7 @@ type plReview struct {
 }
 
 func newReview(ref string, res *plResult) *plReview {
-	r := &plReview{Ref: ref, Res: res, Perms: permissionLabels(res.Permissions), NewPerms: permissionLabels(res.NewPermissions)}
+	r := &plReview{Ref: ref, Res: res, Perms: manifestLabels(res.Permissions, res.Exports), NewPerms: permissionLabels(res.NewPermissions)}
 	if res.Readme != "" {
 		r.Readme = renderMarkdown(res.Readme)
 	}

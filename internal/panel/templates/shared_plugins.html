@@ -1,7 +1,7 @@
 {{/* Plugins module: partials that several plugin pages use. */}}
 
 {{/* Permission list in plain language with the raw string. Arg: []permLabel */}}
-{{define "pl-perms"}}{{if .}}<ul class="pl-perms">{{range .}}<li class="pl-perm pl-k-{{.Kind}}"><span class="pl-perm-ic" aria-hidden="true">{{if eq .Kind "net"}}{{icon "globe" 16}}{{else if eq .Kind "cron"}}{{icon "clock" 16}}{{else if eq .Kind "write"}}{{icon "edit" 16}}{{else if eq .Kind "trigger"}}{{icon "bolt" 16}}{{else}}{{icon "eye" 16}}{{end}}</span>
+{{define "pl-perms"}}{{if .}}<ul class="pl-perms">{{range .}}<li class="pl-perm pl-k-{{.Kind}}"><span class="pl-perm-ic" aria-hidden="true">{{if eq .Kind "net"}}{{icon "globe" 16}}{{else if eq .Kind "cron"}}{{icon "clock" 16}}{{else if eq .Kind "write"}}{{icon "edit" 16}}{{else if eq .Kind "trigger"}}{{icon "bolt" 16}}{{else if eq .Kind "export"}}{{icon "sql" 16}}{{else}}{{icon "eye" 16}}{{end}}</span>
 <span class="pl-perm-body"><span class="pl-perm-text">{{.Text}}</span><code class="pl-perm-raw">{{.Raw}}</code></span></li>{{end}}</ul>
 {{else}}<p class="muted">No permissions beyond its own schema.</p>{{end}}{{end}}
 

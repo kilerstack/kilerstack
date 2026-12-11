@@ -34,6 +34,8 @@ cron:
   - { name: prune-tokens, schedule: "0 4 * * *", sql: "select plugin_fcm_push.prune_tokens()" }
 triggers:
   - { table: public.profiles, events: [delete], run: plugin_fcm_push.on_profile_delete }
+exports:
+  - plugin_fcm_push.has_device(uuid)
 ui:
   pages:
     - { id: overview, title: Push, function: ui }
@@ -124,6 +126,12 @@ func TestManifestErrors(t *testing.T) {
 		{"trigger function", replace("run: plugin_fcm_push.on_profile_delete", "run: public.on_profile_delete"), "triggers[0].run", "plugin schema"},
 		{"ui page function", replace("function: ui }", "function: nope }"), "ui.pages[0].function", "not in functions"},
 		{"ui block type", replace("type: stats,", "type: chart,"), "ui.pages[1].blocks[0].type", "not a block type"},
+		{"export other schema", replace("plugin_fcm_push.has_device(uuid)", "public.has_device(uuid)"), "exports[0]", "plugin schema"},
+		{"export no parens", replace("plugin_fcm_push.has_device(uuid)", "plugin_fcm_push.has_device"), "exports[0]", "<schema>.<function>"},
+		{"export quoted", replace("plugin_fcm_push.has_device(uuid)", `'plugin_fcm_push."Has"(uuid)'`), "exports[0]", "<schema>.<function>"},
+		{"export arg name", replace("plugin_fcm_push.has_device(uuid)", `"plugin_fcm_push.has_device(uuid, text = 'x')"`), "exports[0]", "not a type name"},
+		{"export twice", replace("  - plugin_fcm_push.has_device(uuid)\n", "  - plugin_fcm_push.has_device(uuid)\n  - plugin_fcm_push.has_device( uuid )\n"), "exports[1]", "twice"},
+		{"export shape", replace("  - plugin_fcm_push.has_device(uuid)\n", "  - {fn: x}\n"), "", "cannot unmarshal"},
 		{"health path", replace("health: test/health.sql", "health: ../health.sql"), "health", "relative path"},
 		{"bad yaml", "schema: [1\n", "", "not valid YAML"},
 		{"wrong shape", replace(`requires: [{id: jobs, version: ">=1.0.0"}]`, "requires: x"), "requires", "must be a list"},
@@ -159,6 +167,33 @@ func TestPermissionParse(t *testing.T) {
 	}
 }
 
+func TestExports(t *testing.T) {
+	for in, want := range map[string]string{
+		"plugin_x.f()":                                   "plugin_x.f()",
+		"plugin_x.is_premium(uuid,text)":                 "plugin_x.is_premium(uuid, text)",
+		" plugin_x.g( timestamp  with time zone, int[])": "plugin_x.g(timestamp with time zone, int[])",
+		"plugin_x.h(public.my_type)":                     "plugin_x.h(public.my_type)",
+	} {
+		got, err := NormalizeExport("plugin_x", in)
+		if err != nil || got != want {
+			t.Errorf("%q: got %q %v, want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"plugin_y.f()", "plugin_x.f", "plugin_x.f(uuid", "plugin_x.f(uuid) x", "plugin_x.f(a b c d; drop)",
+		"plugin_x.F()", "plugin_x.f(uuid,)", "plugin_x.f(text) returns int"} {
+		if _, err := NormalizeExport("plugin_x", bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	m := parseValid(t, goodManifest)
+	if len(m.Exports) != 1 || m.Exports[0] != "plugin_fcm_push.has_device(uuid)" {
+		t.Fatalf("exports %v", m.Exports)
+	}
+	if r := newResult(m, nil); len(r.Exports) != 1 {
+		t.Fatalf("result exports %v", r.Exports)
+	}
+}
+
 func TestPermissionIncrease(t *testing.T) {
 	old := parseValid(t, goodManifest)
 	same := parseValid(t, goodManifest)
@@ -169,12 +204,17 @@ func TestPermissionIncrease(t *testing.T) {
 		"read:auth.users(id,email)", "read:auth.users(id,email,phone)",
 		"- cron\n", "- cron\n  - net:api.example.com\n  - read:public.orders\n",
 		"events: [delete]", "events: [delete, update]",
+		"  - plugin_fcm_push.has_device(uuid)\n", "  - plugin_fcm_push.has_device(uuid)\n  - plugin_fcm_push.count_devices()\n",
 	).Replace(goodManifest))
 	got := strings.Join(PermissionIncrease(old, more), " ")
-	for _, want := range []string{"read:auth.users(email,id,phone)", "net:api.example.com", "read:public.orders", "trigger:public.profiles(delete,update)"} {
+	for _, want := range []string{"read:auth.users(email,id,phone)", "net:api.example.com", "read:public.orders", "trigger:public.profiles(delete,update)",
+		"export:plugin_fcm_push.count_devices()"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("increase %q misses %q", got, want)
 		}
+	}
+	if strings.Contains(got, "has_device") {
+		t.Errorf("an export the old version had is not new: %q", got)
 	}
 	// Fewer columns or a narrower list is not an increase.
 	less := parseValid(t, strings.Replace(goodManifest, "read:auth.users(id,email)", "read:auth.users(id)", 1))

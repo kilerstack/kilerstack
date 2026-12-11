@@ -189,6 +189,7 @@ test('dry run validates and reports without changing anything', b, async () => {
   assert.deepEqual(r.json.functions, [`${ID}-api`, `${ID}-probe`])
   assert.deepEqual(r.json.migrations, ['001_init.sql'])
   assert.deepEqual(r.json.missing_secrets, ['API_TOKEN'])
+  assert.deepEqual(r.json.exports, [`${SCHEMA}.note_count_for(text)`])
   assert.ok(r.json.permissions.includes('read:auth.users(email,id)'))
   const c = cli('plugin', 'install', pkg(), '--project', proj.ref, '--dry-run')
   assert.equal(c.status, 0, c.out)
@@ -207,6 +208,15 @@ test('a failing install rolls back everything', b, async () => {
       fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('language plpgsql security definer', 'language plpgsql security invoker'))
     }), /SECURITY DEFINER/],
     ['system schema', pkg((dir, edit) => edit('  - cron\n', '  - cron\n  - read:storage.objects\n')), /system schema/],
+    ['invoker export', pkg((dir) => {
+      const f = path.join(dir, 'sql', '001_init.sql')
+      fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('language sql stable security definer', 'language sql stable security invoker'))
+    }), /exports\[0\].*must be SECURITY DEFINER/],
+    ['export without search_path', pkg((dir) => {
+      const f = path.join(dir, 'sql', '001_init.sql')
+      fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('security definer set search_path = plugin_notes_demo, pg_temp as', 'security definer as'))
+    }), /exports\[0\].*must pin search_path/],
+    ['missing export', pkg((dir, edit) => edit('note_count_for(text)', 'note_count_for(uuid)')), /exports\[0\].*does not exist/],
   ]
   for (const [name, dir, msg] of cases) {
     const r = await install(dir)
@@ -245,7 +255,8 @@ test('the plugin login gets exactly the rights of its manifest', b, async () => 
   const denied = ['auth_users_password', 'auth_users_star', 'private_read', 'private_write', 'inbox_update_other_column', 'inbox_delete',
     'storage_read', 'vault_read', 'cron_read', 'net_http', 'create_schema', 'create_in_public', 'create_extension', 'alter_role_superuser',
     'alter_role_bypassrls', 'alter_role_createrole', 'alter_role_other', 'grant_self_service_role', 'set_role_postgres',
-    'invoker_trigger_fn', 'create_trigger_outside', 'other_db', 'meta_db', 'net_other']
+    'invoker_trigger_fn', 'create_trigger_outside', 'other_db', 'meta_db', 'net_other',
+    'export_to_invoker', 'export_unpin', 'export_public_path', 'export_grant_other']
   for (const k of ok) assert.equal(p[k]?.ok, true, `${k}: ${JSON.stringify(p[k])}`)
   for (const k of denied) assert.equal(p[k]?.ok, false, `${k} must fail: ${JSON.stringify(p[k])}`)
   // auth.users has row level security on: the read: permission comes with a policy for the plugin login.
@@ -259,6 +270,9 @@ test('the plugin login gets exactly the rights of its manifest', b, async () => 
   assert.match(p.invoker_trigger_fn.error, /SECURITY DEFINER/)
   assert.match(p.net_other.error, DENIED)
   assert.equal(p.setting_sql.value[0].v, 'hello')
+  for (const k of ['export_to_invoker', 'export_unpin', 'export_public_path', 'export_grant_other']) {
+    assert.match(p[k].error, /callable by the app's roles/, k)
+  }
 })
 
 test('plugin functions get no service key and no other secrets; normal functions never see plugin secrets', b, async () => {
@@ -316,6 +330,47 @@ test('the trigger fires for API callers and the plugin writes through it', b, as
   assert.equal(q(proj.ref, `select source from ${SCHEMA}.notes where body = 'from rest'`), 'trigger')
   assert.equal(q(proj.ref, `select seen_by_plugin from public.plugin_e2e_inbox where body = 'from rest'`), 't')
   assert.equal(q(proj.ref, `select count(*) from pg_trigger where tgname = 'plugin_notes_demo__1'`), '1')
+})
+
+// asRole runs SQL as one of the app's roles, the way PostgREST does.
+const asRole = (ref, role, sql) => execFileSync('docker', ['exec', '-i', DB_CONTAINER, 'psql', '-U', 'supabase_admin', '-d', `p_${ref}`,
+  '-v', 'ON_ERROR_STOP=1', '-qAt'], { input: `set role ${role};\n${sql};\n`, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim()
+const canCall = (ref, role, fn) => q(ref, `select has_function_privilege('${role}', '${fn}', 'execute')`)
+
+test("exports: the app's roles call the exported function and nothing else of the schema", b, async () => {
+  const fnSig = `${SCHEMA}.note_count_for(text)`
+  assert.equal(asRole(proj.ref, 'authenticated', `select ${SCHEMA}.note_count_for('trigger')`), '1')
+  assert.equal(asRole(proj.ref, 'anon', `select ${SCHEMA}.note_count_for('api')`), '0')
+  for (const role of ['anon', 'authenticated', 'service_role']) {
+    assert.equal(canCall(proj.ref, role, fnSig), 't', role)
+    assert.equal(canCall(proj.ref, role, `${SCHEMA}.note_count()`), 'f', `${role}: a function that is not exported`)
+    assert.equal(canCall(proj.ref, role, `${SCHEMA}.restore_probe(text)`), 'f', role)
+    assert.equal(canCall(proj.ref, role, `${SCHEMA}.setting(text)`), 'f', role)
+  }
+  assert.throws(() => asRole(proj.ref, 'authenticated', `select ${SCHEMA}.note_count()`), /permission denied for function note_count/)
+  assert.throws(() => asRole(proj.ref, 'authenticated', `select count(*) from ${SCHEMA}.notes`), /permission denied for table notes/)
+  // An RLS policy of the app wraps the export; PostgREST evaluates it for a real API caller.
+  await psqlReload(proj.ref, `create table public.plugin_e2e_gated (id int primary key);
+    insert into public.plugin_e2e_gated values (1);
+    alter table public.plugin_e2e_gated enable row level security;
+    grant select on public.plugin_e2e_gated to anon, authenticated;
+    create policy gated on public.plugin_e2e_gated for select using (${SCHEMA}.note_count_for('trigger') > 0);`)
+  const rest = async () => {
+    const r = await fetch(`${proj.url}/rest/v1/plugin_e2e_gated?select=id`, { headers: { apikey: proj.anonKey } })
+    assert.equal(r.status, 200, await r.clone().text())
+    return (await r.json()).length
+  }
+  assert.equal(await rest(), 1)
+  // Disable revokes the export (the policy then fails), enable grants it again.
+  assert.equal((await api('POST', `/${ID}/disable`)).status, 200)
+  assert.equal(canCall(proj.ref, 'authenticated', fnSig), 'f')
+  assert.equal(q(proj.ref, `select has_schema_privilege('anon', '${SCHEMA}', 'usage')`), 'f')
+  const denied = await fetch(`${proj.url}/rest/v1/plugin_e2e_gated?select=id`, { headers: { apikey: proj.anonKey } })
+  assert.ok([401, 403].includes(denied.status), `permission denied for schema: ${denied.status}`)
+  await denied.body?.cancel()
+  assert.equal((await api('POST', `/${ID}/enable`)).status, 200)
+  assert.equal(await rest(), 1)
+  psql(proj.ref, 'drop table public.plugin_e2e_gated')
 })
 
 test('cron jobs run as the plugin login and fail on a forbidden table', b, async () => {
@@ -408,16 +463,22 @@ test('token scopes: read-only reads but cannot manage or set secrets; a project 
   assert.equal(own.status, 200, own.text)
 })
 
+const TAGS_SQL = `create table tags (id int primary key);
+create function tag_count() returns bigint
+language sql stable security definer set search_path = plugin_notes_demo, pg_temp as $$ select count(*) from plugin_notes_demo.tags $$;
+`
+
 test('update: new migrations only, permission increase needs approval, a failing update keeps the old version', b, async () => {
   const v11 = pkg((dir, edit) => {
     edit('version: 1.0.0', 'version: 1.1.0')
     edit('  - cron\n', '  - cron\n  - read:public.plugin_e2e_private\n')
-    fs.writeFileSync(path.join(dir, 'sql', '002_tags.sql'), 'create table tags (id int primary key);\n')
+    edit('  - plugin_notes_demo.note_count_for(text)\n', '  - plugin_notes_demo.note_count_for(text)\n  - plugin_notes_demo.tag_count()\n')
+    fs.writeFileSync(path.join(dir, 'sql', '002_tags.sql'), TAGS_SQL)
   })
   let r = await update(v11)
   assert.equal(r.status, 409, r.text)
   assert.equal(r.json.needs_approval, true)
-  assert.deepEqual(r.json.new_permissions, ['read:public.plugin_e2e_private'])
+  assert.deepEqual(r.json.new_permissions, ['read:public.plugin_e2e_private', 'export:plugin_notes_demo.tag_count()'])
   assert.equal((await detail()).plugin.version, '1.0.0')
   // A changed recorded migration is refused.
   const changed = pkg((dir, edit) => {
@@ -434,11 +495,12 @@ test('update: new migrations only, permission increase needs approval, a failing
   assert.equal(q(proj.ref, `select to_regclass('${SCHEMA}.tags') is not null`), 't')
   assert.deepEqual((await detail()).migrations.map((m) => m.file), ['001_init.sql', '002_tags.sql'])
   assert.equal((await probe()).private_read.ok, true, 'the approved permission works')
+  assert.equal(asRole(proj.ref, 'authenticated', `select ${SCHEMA}.tag_count()`), '0', 'the approved export works')
 
   // A failing migration: nothing changes, the old version keeps working.
   const broken = pkg((dir, edit) => {
     edit('version: 1.0.0', 'version: 1.2.0')
-    fs.writeFileSync(path.join(dir, 'sql', '002_tags.sql'), 'create table tags (id int primary key);\n')
+    fs.writeFileSync(path.join(dir, 'sql', '002_tags.sql'), TAGS_SQL)
     fs.writeFileSync(path.join(dir, 'sql', '003_half.sql'), 'create table half (id int);\nselect 1/0;\n')
   })
   r = await update(broken)
@@ -450,15 +512,19 @@ test('update: new migrations only, permission increase needs approval, a failing
   assert.equal(d.plugin.status, 'installed')
   assert.equal((await probe()).private_read.ok, true)
 
-  // 1.2.0 without the extra permission: it is revoked.
+  // 1.2.0 without the extra permission and without exports: both are revoked.
   const v12 = pkg((dir, edit) => {
     edit('version: 1.0.0', 'version: 1.2.0')
-    fs.writeFileSync(path.join(dir, 'sql', '002_tags.sql'), 'create table tags (id int primary key);\n')
+    edit('exports:\n  - plugin_notes_demo.note_count_for(text)\n', '')
+    fs.writeFileSync(path.join(dir, 'sql', '002_tags.sql'), TAGS_SQL)
   })
   r = await update(v12)
   assert.equal(r.status, 200, r.text)
   assert.equal(r.json.version, '1.2.0')
   assert.equal((await probe()).private_read.ok, false, 'a permission the new manifest drops is revoked')
+  for (const fn of [`${SCHEMA}.note_count_for(text)`, `${SCHEMA}.tag_count()`]) {
+    assert.equal(canCall(proj.ref, 'authenticated', fn), 'f', `an export the new manifest drops is revoked: ${fn}`)
+  }
   const older = await update(pkg())
   assert.equal(older.status, 400)
   assert.match(older.json.message, /older than the installed/)
@@ -511,7 +577,8 @@ test('uninstall --keep-data keeps only the schema; a new install continues from 
   const notes = q(proj.ref, `select count(*) from ${SCHEMA}.notes`)
   const v12 = pkg((dir, edit) => {
     edit('version: 1.0.0', 'version: 1.2.0')
-    fs.writeFileSync(path.join(dir, 'sql', '002_tags.sql'), 'create table tags (id int primary key);\n')
+    edit('exports:\n  - plugin_notes_demo.note_count_for(text)\n', '')
+    fs.writeFileSync(path.join(dir, 'sql', '002_tags.sql'), TAGS_SQL)
   })
   const r = await install(v12)
   assert.equal(r.status, 201, r.text)

@@ -29,9 +29,13 @@ var guardSQL string
 //go:embed sql/0710_plugins_meta.sql
 var metaSQL string
 
+//go:embed sql/0720_plugins_exports.sql
+var exportsSQL string
+
 func init() {
 	dbschema.Register(dbschema.Migration{ID: "0700_plugins_guard", Target: dbschema.Template, SQL: guardSQL})
 	dbschema.Register(dbschema.Migration{ID: "0710_plugins_meta", Target: dbschema.Meta, SQL: metaSQL})
+	dbschema.Register(dbschema.Migration{ID: "0720_plugins_exports", Target: dbschema.Template, SQL: exportsSQL})
 	functions.SetOwnerEnv(ownerEnv)
 	cron.SetJobLogin(jobLogin)
 	project.OnProjectStart(func(ctx context.Context, m *project.Manager, p *project.Project) error {

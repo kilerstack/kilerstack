@@ -36,7 +36,8 @@ func quoteList(names []string) string {
 }
 
 // dropTriggers removes every trigger of the plugin (plugin_<_id>__<n>) and
-// the rights the firing roles had on the plugin schema.
+// the rights the firing roles had on the plugin schema: USAGE and EXECUTE on
+// every function, so exported functions are revoked too.
 func dropTriggers(ctx context.Context, tx pgx.Tx, id string) error {
 	rows, err := tx.Query(ctx, `select format('%I on %s', tgname, tgrelid::regclass::text) from pg_trigger
 		where not tgisinternal and tgname ~ ('^' || $1 || '__[0-9]+$')`, "plugin_"+underscored(id))
@@ -136,6 +137,69 @@ func createTriggers(ctx context.Context, tx pgx.Tx, login string, m *Manifest) e
 	}
 	if len(roles) > 0 {
 		if _, err := tx.Exec(ctx, "grant usage on schema "+pg.QuoteIdent(SchemaName(m.ID))+" to "+quoteList(roles)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// exportRoles may call the exported functions of a plugin.
+var exportRoles = []string{"anon", "authenticated", "service_role", "postgres"}
+
+// lockFunctions takes EXECUTE on the plugin's functions away from PUBLIC, now
+// and for functions the login creates later. Roles that get USAGE on the
+// plugin schema (triggers, exports) then reach only the functions granted to
+// them by name.
+func lockFunctions(ctx context.Context, tx pgx.Tx, login, id string) error {
+	schema := pg.QuoteIdent(SchemaName(id))
+	var exists bool
+	if err := tx.QueryRow(ctx, `select exists(select from pg_namespace where nspname = $1)`, SchemaName(id)).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	for _, q := range []string{
+		"revoke execute on all routines in schema " + schema + " from public",
+		"alter default privileges for role " + pg.QuoteIdent(login) + " in schema " + schema + " revoke execute on functions from public",
+	} {
+		if _, err := tx.Exec(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// grantExports checks the exported functions of the manifest and grants them
+// to the roles of the app: USAGE on the plugin schema, EXECUTE on exactly
+// these functions. Each must be a SECURITY DEFINER function owned by the
+// plugin login with a pinned search_path (extensions.plugin_export_problem).
+func grantExports(ctx context.Context, tx pgx.Tx, m *Manifest) error {
+	if len(m.Exports) == 0 {
+		return nil
+	}
+	roles, err := existingRoles(ctx, tx, exportRoles)
+	if err != nil || len(roles) == 0 {
+		return err
+	}
+	var fns []string
+	for i, e := range m.Exports {
+		var sig, problem *string
+		if err := tx.QueryRow(ctx, `select f::regprocedure::text, extensions.plugin_export_problem(f)
+			from (select to_regprocedure($1)::oid as f) x where f is not null`, e).Scan(&sig, &problem); err != nil && err != pgx.ErrNoRows {
+			return err
+		}
+		switch {
+		case sig == nil:
+			return refuse(400, "exports[%d]: function %s does not exist after the migrations; create it in a migration", i, e)
+		case problem != nil:
+			return refuse(400, "exports[%d]: %s %s: an exported function runs for the app's roles and must run with the plugin's "+
+				"rights only (SECURITY DEFINER, owned by the plugin login, set search_path = %s, pg_temp)", i, e, *problem, SchemaName(m.ID))
+		}
+		fns = append(fns, *sig)
+	}
+	if _, err := tx.Exec(ctx, "grant usage on schema "+pg.QuoteIdent(SchemaName(m.ID))+" to "+quoteList(roles)); err != nil {
+		return err
+	}
+	for _, f := range fns {
+		if _, err := tx.Exec(ctx, "grant execute on function "+f+" to "+quoteList(roles)); err != nil {
 			return err
 		}
 	}

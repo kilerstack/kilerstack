@@ -119,6 +119,9 @@ func runPluginLint(args []string) error {
 		for _, p := range m.Perms() {
 			fmt.Println("  permission", p)
 		}
+		for _, e := range m.Exports {
+			fmt.Println("  offers SQL function", e)
+		}
 	} else {
 		for _, p := range ps {
 			fmt.Fprintln(os.Stderr, p.String())
@@ -169,6 +172,7 @@ type pluginResult struct {
 	Functions      []string `json:"functions"`
 	Cron           []string `json:"cron"`
 	Triggers       []string `json:"triggers"`
+	Exports        []string `json:"exports"`
 	Migrations     []string `json:"migrations"`
 	MissingSecrets []string `json:"missing_secrets"`
 	Notes          []string `json:"notes"`
@@ -273,6 +277,9 @@ func printPluginResult(res pluginResult, ref, done string, asJSON bool) error {
 	}
 	for _, f := range res.Functions {
 		fmt.Println("  function", f)
+	}
+	for _, f := range res.Exports {
+		fmt.Println("  offers SQL function", f)
 	}
 	for _, f := range res.Migrations {
 		fmt.Println("  migration", f)

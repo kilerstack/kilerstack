@@ -160,7 +160,7 @@ func (a Permission) covers(b Permission) bool {
 }
 
 // PermissionIncrease lists what the new manifest asks for that the old one
-// did not grant: permissions and triggers. An update with a non-empty list
+// did not grant: permissions, triggers and exported functions. An update with a non-empty list
 // needs the user's approval.
 func PermissionIncrease(old, new *Manifest) []string {
 	var out []string
@@ -186,6 +186,11 @@ func PermissionIncrease(old, new *Manifest) []string {
 		}
 		if !found {
 			out = append(out, "trigger:"+t.Table+"("+strings.Join(t.Events, ",")+")->"+t.Run)
+		}
+	}
+	for _, e := range new.Exports {
+		if !slices.Contains(old.Exports, e) {
+			out = append(out, "export:"+e)
 		}
 	}
 	return out

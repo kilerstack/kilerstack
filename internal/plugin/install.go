@@ -26,6 +26,7 @@ type Result struct {
 	Functions      []string `json:"functions"`
 	Cron           []string `json:"cron"`
 	Triggers       []string `json:"triggers"`
+	Exports        []string `json:"exports"`
 	Migrations     []string `json:"migrations"` // files that run (ran)
 	MissingSecrets []string `json:"missing_secrets"`
 	Notes          []string `json:"notes,omitempty"`
@@ -52,7 +53,8 @@ func (r *Result) describe(pkg *Package) {
 
 func newResult(m *Manifest, pending []Migration) *Result {
 	r := &Result{ID: m.ID, Version: m.Version, Permissions: []string{}, Functions: functionNames(m), Cron: []string{},
-		Triggers: []string{}, Migrations: []string{}, MissingSecrets: []string{}}
+		Triggers: []string{}, Exports: []string{}, Migrations: []string{}, MissingSecrets: []string{}}
+	r.Exports = append(r.Exports, m.Exports...)
 	for _, p := range m.perms {
 		r.Permissions = append(r.Permissions, p.String())
 	}
@@ -268,8 +270,9 @@ func (s *Service) install(ctx context.Context, p *project.Project, pkg *Package,
 	return ran, s.writeRecord(ctx, p.Ref, m, ran, false)
 }
 
-// applyDB makes grants, triggers and cron jobs match a manifest in one
-// superuser transaction. on false: no triggers and no cron jobs (disabled).
+// applyDB makes grants, triggers, exports and cron jobs match a manifest in
+// one superuser transaction. on false: no triggers, exports or cron jobs
+// (disabled).
 func (s *Service) applyDB(ctx context.Context, p *project.Project, login string, m *Manifest, on bool) error {
 	err := s.withAdmin(ctx, p, func(tx pgx.Tx) error {
 		if err := applyGrants(ctx, tx, login, SchemaName(m.ID), m.perms); err != nil {
@@ -278,8 +281,14 @@ func (s *Service) applyDB(ctx context.Context, p *project.Project, login string,
 		if err := dropTriggers(ctx, tx, m.ID); err != nil {
 			return err
 		}
+		if err := lockFunctions(ctx, tx, login, m.ID); err != nil {
+			return err
+		}
 		if on {
 			if err := createTriggers(ctx, tx, login, m); err != nil {
+				return err
+			}
+			if err := grantExports(ctx, tx, m); err != nil {
 				return err
 			}
 		}
