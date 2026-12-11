@@ -15,10 +15,12 @@ import (
 //     tokens). Two POST routes are allowed: .../sql/exec, which then runs in
 //     a read-only transaction as a non-superuser login (dbadmin,
 //     execReadOnly), and .../plugins/<id>/health, which runs the plugin's
-//     check read-only as the plugin login. Plugin install, update, settings,
-//     secrets, disable, enable and uninstall are writes.
+//     check read-only as the plugin login. Plugin install
+//     (file or catalog), update, settings, secrets, disable, enable and
+//     uninstall are writes.
 //   - projects: only /api/admin/projects/<ref>/... of the listed refs, and the
-//     project list (filtered). Global routes (create project, backups by id,
+//     project list (filtered), and the plugin catalog (GET, with no ref or one
+//     of its refs). Other global routes (create project, backups by id,
 //     tokens, instance logs) are refused.
 //
 // A scoped token can never manage tokens, so it cannot make itself a full one.
@@ -64,6 +66,12 @@ func allowedByScope(p *Principal, r *http.Request) (bool, string) {
 	if len(p.Projects) > 0 {
 		if r.Method == http.MethodGet && path == "/api/admin/projects" {
 			return true, "" // the handler lists only the token's projects
+		}
+		if r.Method == http.MethodGet && path == "/api/admin/plugins/catalog" {
+			if ref := r.URL.Query().Get("ref"); ref != "" && !p.CanSeeProject(ref) {
+				return false, "this token cannot reach project " + ref
+			}
+			return true, "" // the catalog itself is not secret
 		}
 		m := projectPathRe.FindStringSubmatch(path)
 		if m == nil {

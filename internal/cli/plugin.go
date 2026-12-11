@@ -3,6 +3,8 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -10,6 +12,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -18,7 +21,10 @@ import (
 )
 
 const pluginUsage = `  kilerstack plugin lint <dir|file.tar.gz> [--json]
+  kilerstack plugin pack <dir> [-o file.tar.gz]
+  kilerstack plugin index <plugins-dir>
   kilerstack plugin install <dir|file.tar.gz> --project <ref> [--dry-run] [--json]
+  kilerstack plugin install --catalog <id>[@version] --project <ref> [--dry-run] [--json]
   kilerstack plugin list --project <ref> [--json]
   kilerstack plugin info <id> --project <ref> [--json]
   kilerstack plugin config <id> --project <ref> [--set key=value]... [--reset key]... [--json]
@@ -39,6 +45,10 @@ func runPlugin(args []string) error {
 	switch args[0] {
 	case "lint":
 		return runPluginLint(rest)
+	case "pack":
+		return runPluginPack(rest)
+	case "index":
+		return runPluginIndex(rest)
 	case "install":
 		return runPluginUpload(rest, false)
 	case "update":
@@ -171,14 +181,19 @@ func runPluginUpload(args []string, update bool) error {
 		verb, done = "update", "updated"
 	}
 	var dry, approve *bool
+	var fromCatalog *string
 	ref, asJSON, pos, err := pluginFlags(verb, args, func(fs *flag.FlagSet) {
 		dry = fs.Bool("dry-run", false, "check only, change nothing")
 		approve = fs.Bool("approve", false, "approve new permissions (update)")
+		fromCatalog = fs.String("catalog", "", "install <id>[@version] from the catalog of the server")
 	})
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 || needProject(ref) != nil {
+	if *fromCatalog != "" && !update && len(pos) == 0 && needProject(ref) == nil {
+		return runPluginCatalogInstall(ref, *fromCatalog, *dry, asJSON)
+	}
+	if len(pos) != 1 || needProject(ref) != nil || *fromCatalog != "" {
 		return fmt.Errorf("usage: kilerstack plugin %s <dir|file.tar.gz> --project <ref>", verb)
 	}
 	body, err := packageBody(pos[0])
@@ -217,6 +232,30 @@ func runPluginUpload(args []string, update bool) error {
 		}
 		return err
 	}
+	return printPluginResult(res, ref, done, asJSON)
+}
+
+// runPluginCatalogInstall installs <id>[@version] from the server's catalog.
+func runPluginCatalogInstall(ref, spec string, dry, asJSON bool) error {
+	id, version, _ := strings.Cut(spec, "@")
+	path := "/projects/" + esc(ref) + "/plugins/install-from-catalog"
+	if dry {
+		path += "?dry_run=true"
+	}
+	c, err := NewClient()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := newCtx(10 * time.Minute)
+	defer cancel()
+	var res pluginResult
+	if err := c.Do(ctx, "POST", path, map[string]string{"id": id, "version": version}, &res); err != nil {
+		return err
+	}
+	return printPluginResult(res, ref, "installed", asJSON)
+}
+
+func printPluginResult(res pluginResult, ref, done string, asJSON bool) error {
 	if asJSON {
 		return printJSON(res)
 	}
@@ -565,5 +604,64 @@ func runPluginUninstall(args []string) error {
 	} else {
 		fmt.Printf("uninstalled %s and removed its data (backup %d)\n", out.ID, out.BackupID)
 	}
+	return nil
+}
+
+// runPluginPack writes the deterministic .tar.gz of a package directory and
+// prints its SHA-256 (the value of index.json).
+func runPluginPack(args []string) error {
+	fs := newFlagSet("plugin pack")
+	out := fs.String("o", "", "output file (default <id>-<version>.tar.gz)")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("usage: kilerstack plugin pack <dir> [-o file.tar.gz]")
+	}
+	if st, err := os.Stat(pos[0]); err != nil || !st.IsDir() {
+		return fmt.Errorf("%s: give a plugin directory", pos[0])
+	}
+	id, version, err := lintedManifest(pos[0])
+	if err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	if err := plugin.Pack(pos[0], &buf); err != nil {
+		return err
+	}
+	name := *out
+	if name == "" {
+		name = id + "-" + version + ".tar.gz"
+	}
+	if err := os.WriteFile(name, buf.Bytes(), 0o644); err != nil {
+		return err
+	}
+	sum := sha256.Sum256(buf.Bytes())
+	fmt.Printf("%s  %s (%d bytes)\n", hex.EncodeToString(sum[:]), name, buf.Len())
+	return nil
+}
+
+// runPluginIndex writes <plugins-dir>/index.json from the plugin directories.
+func runPluginIndex(args []string) error {
+	fs := newFlagSet("plugin index")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("usage: kilerstack plugin index <plugins-dir>")
+	}
+	entries, err := plugin.BuildIndex(os.DirFS(pos[0]))
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(pos[0], plugin.IndexFile), plugin.MarshalIndex(entries), 0o644); err != nil {
+		return err
+	}
+	for _, e := range entries {
+		fmt.Printf("%-24s %-10s %s\n", e.ID, e.Version, e.SHA256)
+	}
+	fmt.Printf("wrote %s (%d plugins)\n", filepath.Join(pos[0], plugin.IndexFile), len(entries))
 	return nil
 }
