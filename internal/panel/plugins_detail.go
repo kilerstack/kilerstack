@@ -97,7 +97,7 @@ func (p *Panel) pluginDetail(c *Ctx) {
 
 func (p *Panel) detailView(c *Ctx, d *plDetail, tab string) *plDetailView {
 	id := d.Plugin.ID
-	x := &plDetailView{Ref: c.Proj.Ref, ID: id, Base: plBase(c.Proj.Ref, id), Tab: tab, D: d, Perms: manifestLabels(d.Permissions, d.Manifest.Exports),
+	x := &plDetailView{Ref: c.Proj.Ref, ID: id, Base: plBase(c.Proj.Ref, id), Tab: tab, D: d, Perms: manifestLabels(d.Permissions, d.Manifest.Exports, d.Manifest.uses()),
 		Pages: d.Manifest.Pages()}
 	var items []any
 	for _, t := range plTabs {

@@ -1,0 +1,38 @@
+# An in-app inbox per user: the app lists messages and marks them read,
+# operators and server code send to one user or a segment. With the setting
+# also_push, a send also queues a push through fcm-push when it is installed.
+schema: 1
+id: notification-inbox
+name: Notification inbox
+version: 1.0.0
+summary: An in-app inbox per user with read state; send to one user or a segment, optionally also as a push through fcm-push.
+
+# Soft link: install works without fcm-push; when it is there, also_push calls its export queue_push.
+requires:
+  - { id: fcm-push, version: ">=1.2.0", optional: true }
+
+permissions:
+  - read:auth.users(id,email)
+  - cron
+
+settings:
+  - { key: retention_days, label: Keep read messages (days), type: number, default: 90, min: 1, max: 3650, help: "The daily job deletes read messages older than this. Unread messages stay." }
+  - { key: also_push, label: Also send a push, type: boolean, default: false, help: "Queue a push for every send through the fcm-push plugin (1.2.0 or later), when it is installed and enabled." }
+
+functions:
+  - { slug: api, verify_jwt: true }
+  - { slug: admin, verify_jwt: true }
+  - { slug: ui, verify_jwt: false, ui: true }
+
+cron:
+  - { name: retention, schedule: "20 3 * * *", sql: "select plugin_notification_inbox.prune()" }
+
+exports:
+  - plugin_notification_inbox.notify(uuid, text, text, jsonb)
+  - plugin_notification_inbox.unread_count()
+
+ui:
+  pages:
+    - { id: inbox, title: Inbox, function: ui }
+
+health: test/health.sql

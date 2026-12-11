@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+- `plugin_fcm_push.queue_push(user_ids uuid[], title text, body text, data jsonb)`, an export: SQL of the app and
+  plugins that list fcm-push in `requires` (notification-inbox) queue a push without the service_role key.
+- The cron job `deliver` (every 10 seconds) calls the new function `fcm-push-deliver`, which sends the queue with the
+  same code as `send`. Only kilerstack calls it (`/functions/v1/fcm-push-deliver` answers 404).
+- Migration `002_outbox.sql`: the table `outbox`; `prune` also deletes outbox rows done for 7 days.
+- An update from 1.1.0 needs the approval of the new export.
+
 ## 1.1.0
 
 - Panel pages from a ui function (`fcm-push-ui`, reachable only from the panel): **Send test** (a user picker, title,

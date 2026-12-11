@@ -29,6 +29,8 @@ func TestPermissionLabels(t *testing.T) {
 		"cron":                                        "Run scheduled jobs",
 		"trigger:public.t(insert,delete)->plugin_x.f": "Run plugin_x.f when rows of public.t change (insert, delete)",
 		"export:plugin_x.is_premium(uuid, text)":      "Offers SQL functions: plugin_x.is_premium(uuid, text) (anon, authenticated and service_role may call it)",
+		"uses:jobs":                                   "Calls the SQL functions plugin jobs offers (its exports)",
+		"uses:fcm-push(optional)":                     "Calls the SQL functions plugin fcm-push offers (its exports), when that plugin is installed",
 	}
 	for raw, want := range cases {
 		l := permissionLabel(raw)

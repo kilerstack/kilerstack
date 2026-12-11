@@ -1,0 +1,40 @@
+# A server-side proxy to an LLM API (Anthropic Messages API by default): the
+# app calls it with the user's JWT, never holds the key, and each user has a
+# daily quota of requests and tokens.
+schema: 1
+id: llm-proxy
+name: LLM proxy
+version: 1.0.0
+summary: Call an LLM from the app without shipping the key, with a daily request and token quota per user and a usage log.
+
+permissions:
+  - net:api.anthropic.com
+  - read:auth.users(id,email)
+  - cron
+
+settings:
+  - { key: base_url, label: Provider URL, type: url, default: "https://api.anthropic.com", help: "Another host also needs a net: permission (a copy of the manifest)." }
+  - { key: allowed_models, label: Allowed models, type: text, default: "claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5", help: "Comma separated. The app may ask only for these." }
+  - { key: default_model, label: Default model, type: text, default: "claude-opus-5-5", help: "Used when the app names no model. Must be in the allowed models." }
+  - { key: max_output_tokens, label: Max output tokens per call, type: number, default: 4096, min: 1, max: 128000 }
+  - { key: max_request_kb, label: Max request body (KB), type: number, default: 32, min: 1, max: 1024 }
+  - { key: requests_per_day, label: Requests per user per day, type: number, default: 50, min: 0, max: 1000000 }
+  - { key: tokens_per_day, label: Tokens per user per day, type: number, default: 50000, min: 0, max: 1000000000, help: "Input and output tokens. Checked before a call, so the last call of a day can go above it." }
+  - { key: refusal_fallback, label: Refusal fallback, type: boolean, default: true, help: "Ask the provider to answer a policy refusal with a fallback model (server-side fallbacks, on the models that accept them)." }
+  - { key: retention_days, label: Keep the usage log (days), type: number, default: 30, min: 1, max: 3650 }
+
+secrets:
+  - { key: API_KEY, label: Provider API key, type: text, required: true, help: "An Anthropic API key (Claude Console > API keys). Only this plugin's functions see it." }
+
+functions:
+  - { slug: chat, verify_jwt: true }
+  - { slug: ui, verify_jwt: false, ui: true }
+
+cron:
+  - { name: retention, schedule: "0 5 * * *", sql: "select plugin_llm_proxy.prune()" }
+
+ui:
+  pages:
+    - { id: usage, title: LLM usage, function: ui }
+
+health: test/health.sql

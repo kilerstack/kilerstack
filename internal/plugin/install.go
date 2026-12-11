@@ -27,6 +27,7 @@ type Result struct {
 	Cron           []string `json:"cron"`
 	Triggers       []string `json:"triggers"`
 	Exports        []string `json:"exports"`
+	Uses           []string `json:"uses"`       // uses:<id>[(optional)]: the plugin calls the exports of these plugins
 	Migrations     []string `json:"migrations"` // files that run (ran)
 	MissingSecrets []string `json:"missing_secrets"`
 	Notes          []string `json:"notes,omitempty"`
@@ -53,14 +54,18 @@ func (r *Result) describe(pkg *Package) {
 
 func newResult(m *Manifest, pending []Migration) *Result {
 	r := &Result{ID: m.ID, Version: m.Version, Permissions: []string{}, Functions: functionNames(m), Cron: []string{},
-		Triggers: []string{}, Exports: []string{}, Migrations: []string{}, MissingSecrets: []string{}}
+		Triggers: []string{}, Exports: []string{}, Uses: m.uses(), Migrations: []string{}, MissingSecrets: []string{}}
 	r.Exports = append(r.Exports, m.Exports...)
 	for _, p := range m.perms {
 		r.Permissions = append(r.Permissions, p.String())
 	}
 	if m.hasPerm(PermCron) {
 		for _, j := range m.Cron {
-			r.Cron = append(r.Cron, CronName(m.ID, j.Name)+" ("+j.Schedule+")")
+			c := CronName(m.ID, j.Name) + " (" + j.Schedule + ")"
+			if j.Function != "" {
+				c += " -> " + FunctionName(m.ID, j.Function)
+			}
+			r.Cron = append(r.Cron, c)
 		}
 	}
 	for i, t := range m.Triggers {
@@ -91,6 +96,9 @@ func (s *Service) precheck(ctx context.Context, p *project.Project, m *Manifest)
 		r, err := s.get(ctx, p.Ref, req.ID)
 		if err != nil {
 			return err
+		}
+		if (r == nil || r.Orphaned) && req.Optional {
+			continue
 		}
 		if r == nil || r.Orphaned {
 			return refuse(400, "the plugin requires plugin %s: install it first", req.ID)
@@ -291,6 +299,9 @@ func (s *Service) applyDB(ctx context.Context, p *project.Project, login string,
 			if err := grantExports(ctx, tx, m); err != nil {
 				return err
 			}
+		}
+		if err := s.syncUses(ctx, tx, p, m, on); err != nil {
+			return err
 		}
 		return setCron(ctx, tx, login, m, on)
 	})

@@ -106,7 +106,7 @@
 </section>
 <div class="pl-grid">
 <section class="pl-sec"><h3>Triggers</h3>{{if $m.Triggers}}<ul class="pl-list">{{range $m.Triggers}}<li><code>{{.Run}}</code> after {{join .Events ", "}} on <code>{{.Table}}</code></li>{{end}}</ul>{{if .D.Plugin.Disabled}}<p class="muted">Off while the plugin is disabled.</p>{{end}}{{else}}<p class="muted">None.</p>{{end}}</section>
-<section class="pl-sec"><h3>Cron jobs</h3>{{if $m.Cron}}<ul class="pl-list">{{range $m.Cron}}<li><code>plugin:{{$.ID}}:{{.Name}}</code> <span class="muted">{{.Schedule}}</span></li>{{end}}</ul>{{if .D.Plugin.Disabled}}<p class="muted">Off while the plugin is disabled.</p>{{end}}{{else}}<p class="muted">None.</p>{{end}}</section>
+<section class="pl-sec"><h3>Cron jobs</h3>{{if $m.Cron}}<ul class="pl-list">{{range $m.Cron}}<li><code>plugin:{{$.ID}}:{{.Name}}</code> <span class="muted">{{.Schedule}}{{if .Function}}, calls {{$.ID}}-{{.Function}}{{end}}</span></li>{{end}}</ul>{{if .D.Plugin.Disabled}}<p class="muted">Off while the plugin is disabled.</p>{{end}}{{else}}<p class="muted">None.</p>{{end}}</section>
 </div>{{end}}
 
 {{/* ---- Migrations ---- */}}

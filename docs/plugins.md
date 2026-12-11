@@ -4,7 +4,7 @@ Status: version 1 of the standard. Phase 1a (the plugin core: manifest, lint, in
 Phase 1b (the panel module "Plugins", declarative pages, the catalog) and Phase 2 (server-driven pages, the component
 catalog, the SDK, `plugin new` and `plugin dev`) are implemented in `internal/plugin`, `internal/panel/plugins_*` and
 `plugins/`; operator guide in [ops.md](ops.md#plugins). Phases: [Roadmap](#roadmap).
-The [first plugins](#first-plugins) ship in `plugins/`.
+The [first plugins](#first-plugins) and the [second wave](#second-wave) ship in `plugins/`.
 
 A plugin adds one feature to a project (push notifications, remote config, account deletion). The user installs it
 from the panel. It does not add Go code to kilerstack: it is a **bundle of things kilerstack already runs**.
@@ -55,7 +55,7 @@ name: Firebase Push
 version: 1.0.0                 # semver
 summary: Send push notifications through Firebase Cloud Messaging.
 kilerstack: ">=0.3.0"          # compatible kilerstack versions
-requires: []                   # other plugins: [{id: jobs, version: ">=1.0.0"}]
+requires: []                   # other plugins: [{id: jobs, version: ">=1.0.0"}], [{id: fcm-push, optional: true}]
 
 permissions:                   # what the plugin may do (see Permissions)
   - read:auth.users(id,email)
@@ -76,6 +76,7 @@ functions:
 
 cron:
   - { name: prune-tokens, schedule: "0 4 * * *", sql: "select plugin_fcm_push.prune_tokens()" }
+  - { name: deliver, schedule: "10 seconds", function: send }   # calls the function instead of SQL
 
 triggers:                      # kilerstack creates these; the plugin cannot create triggers itself
   - { table: auth.users, events: [delete], run: plugin_fcm_push.on_user_delete }
@@ -103,7 +104,10 @@ Rules:
   rule, at most 32 characters. `version` is semver. `kilerstack` and `requires[].version` are ranges: comparators
   (`>=`, `>`, `<=`, `<`, `=`, `^`, `~`) joined by spaces or commas, or `*`.
 - A cron job needs the `cron` permission. Cron `name` is `[a-z][a-z0-9-]{0,39}`; `schedule` is 5 cron fields or
-  `N seconds` (1-59), UTC.
+  `N seconds` (1-59), UTC. A job has `sql` or `function` (a slug of `functions`, not a ui function); see
+  [Cron jobs that call a function](#cron-jobs-that-call-a-function).
+- `requires[]`: `id`, `version` (a range) and `optional`. A required plugin must be installed first; an optional one
+  may be missing. Either way the plugin may call its exports ([Calls between plugins](#calls-between-plugins)).
 - `exports`: at most 20 signatures `<plugin schema>.<function>(<argument types>)`, lower case and unquoted, types
   only (no argument names): `plugin_revenuecat_sync.is_premium(uuid, text)`.
 - `ui.pages`: each page has `id`, `title` and either `function` (a function of the manifest marked `ui: true`) or
@@ -144,9 +148,11 @@ A permission is a string. Version 1 knows these:
 | `net:<host>` | The plugin's functions may connect to this host and no other (Deno `--allow-net`) |
 | `cron` | The plugin may register the cron jobs it lists in the manifest |
 | `exports:` (manifest key) | `USAGE` on the plugin schema and `EXECUTE` on exactly the listed functions for `anon`, `authenticated`, `service_role` and `postgres` (database grants) |
+| `requires:` (manifest key) | The plugin login gets `USAGE` on the schema of each plugin it requires and `EXECUTE` on that plugin's exports, while both are enabled (database grants) |
 
-Not in version 1: storage access, `service_role`, any other schema, creating triggers, running another plugin's
-functions. A plugin that needs one of these waits for a new permission in the standard.
+Not in version 1: storage access, `service_role`, any other schema, creating triggers, calling another plugin's Edge
+Functions or tables (only its exports, through `requires`). A plugin that needs one of these waits for a new permission
+in the standard.
 
 Details of the table permissions:
 
@@ -184,6 +190,39 @@ create policy "premium rows" on public.lessons for select to authenticated
   `ALTER FUNCTION` or `GRANT` that breaks them is refused.
 - Write table names with the schema (`plugin_<_id>.subscriptions`), or end `search_path` with `pg_temp`, so a
   caller's temporary table cannot stand in for a plugin table.
+
+### Calls between plugins
+
+A plugin calls another plugin only through that plugin's exports, and only when its manifest names it in `requires`:
+
+```yaml
+requires:
+  - { id: jobs, version: ">=1.0.0" }        # must be installed first; uninstalling jobs is refused while this one is installed
+  - { id: fcm-push, optional: true }        # used when it is installed
+```
+
+- The login of the plugin gets `USAGE` on the other plugin schema and `EXECUTE` on its exported functions. Tables and
+  other functions stay closed. The grants exist while both plugins are installed and enabled; kilerstack sets them
+  again whenever either one is installed, updated, enabled, disabled or uninstalled. Nothing else is granted between
+  plugin logins.
+- An optional plugin may be missing: check before the call, for example
+  `select to_regprocedure('plugin_fcm_push.queue_push(uuid[], text, text, jsonb)') is not null`, and handle
+  `insufficient_privilege` (the other plugin is disabled).
+- An exported function already runs for any caller, so this grants nothing that `anon` could not call. Write exports
+  with that in mind: check the caller's input, never trust it.
+- The install review and the Permissions tab show each one ("Calls the SQL functions plugin jobs offers"). A new
+  entry in an update needs approval (`uses:<id>` in the permission diff).
+
+### Cron jobs that call a function
+
+SQL cannot send HTTP requests ([check 7](#server-side-checks)). A job that must, for example to deliver queued work,
+calls a function of the plugin instead: `{name: deliver, schedule: "10 seconds", function: worker}`.
+
+- kilerstack calls the function `<id>-<slug>` on the functions runtime with `POST {"cron": "plugin:<id>:<name>"}`,
+  the env, network list and signed headers of the plugin. The cron.job command reads `plugin function <id>-<slug>`.
+- Only kilerstack calls such a function: `/functions/v1/<id>-<slug>` answers 404, like a ui function.
+- A 2xx answer records the run as succeeded, anything else as failed; the run message keeps the start of the answer.
+  One call has 2 minutes. A run that is still going when the next one is due is skipped.
 
 What a plugin function gets in its environment:
 
@@ -594,6 +633,7 @@ Overview links the pages of a ui function (they are not embedded, because each v
 | **1a. Plugin core** | Manifest, `plugin lint`, install/update/disable/uninstall, plugin login and grants, settings and secrets, triggers, cron, file install, install records in backups, admin API, CLI | done |
 | **1b. Panel and catalog** | Panel "Plugins" screen, declarative pages, catalog index and install by id | done |
 | **First plugins** | `exports` in the manifest; app-config, account-deletion, revenuecat-sync and fcm-push in `plugins/` | done |
+| **Second wave** | Calls between plugins (`requires` grants exports, `optional`), cron jobs that call a function; notification-inbox, jobs, feedback, audit-log, invite-codes, llm-proxy in `plugins/` | done |
 | **2. Server-driven UI** | `ui` function protocol, component catalog, SDK, `plugin new`, `plugin dev`; the first plugins use it | done |
 | **3. Third parties** | Signatures, permission approval flow for updates from outside catalogs, review process | only if needed |
 
@@ -613,5 +653,17 @@ Since version 1.1.0 each has panel pages from a ui function: app-config **Flags*
 account-deletion **Requests**, revenuecat-sync **Subscribers**, fcm-push **Send test** and **Devices**. The operator
 functions (`app-config-admin`, `account-deletion-admin`, `fcm-push-send`) stay for CI with the service_role key.
 
-Second wave: `notification-inbox`, `jobs` (a retrying queue the others can require), `feedback`, `audit-log`,
-`invite-codes`, `llm-proxy`.
+### Second wave
+
+Each has a ui function page and an e2e test (`e2e/plugin-<id>.test.mjs`).
+
+| Plugin | Shows |
+|---|---|
+| **notification-inbox** | A row policy on the caller's JWT claims (forced for the plugin login), app and operator functions, `exports` (`notify`, `unread_count`), an optional `requires` on fcm-push (also_push through `queue_push`) |
+| **jobs** | A queue other plugins require: `exports` (`enqueue`, `claim`, `complete`, `fail`) with `FOR UPDATE SKIP LOCKED`, backoff and dead letters, a cron job that calls the worker function, which pushes jobs to a target with an HMAC signature |
+| **feedback** | An app function for the anon key or a user JWT with body, field and rate limits (per user, per hashed address), triage, CSV; a screenshot is a storage path only (plugins have no storage permission) |
+| **audit-log** | An append-only table with a hash chain and verify, a `write` export, a `SECURITY DEFINER` row trigger for tables an operator adds, retention written to the chain, search and CSV |
+| **invite-codes** | An atomic redeem (one statement checks and counts), one redeem per user, a limit on failed tries, `has_redeemed` for RLS, batches and CSV |
+| **llm-proxy** | A provider key as a plugin secret, one `net:` host, a daily request and token quota per user, a usage log without text, a test prompt |
+
+fcm-push 1.2.0 came with it: the export `queue_push` and the cron function `deliver`.

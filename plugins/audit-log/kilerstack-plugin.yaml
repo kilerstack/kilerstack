@@ -1,0 +1,37 @@
+# An append-only audit log with a hash chain. SQL of the app, other plugins
+# (requires: audit-log) and server code write entries; a generic trigger
+# records the row changes of tables you choose (see the README).
+schema: 1
+id: audit-log
+name: Audit log
+version: 1.0.0
+summary: An append-only audit log with a hash chain, a write API, an optional row trigger for chosen tables, search and CSV.
+
+permissions:
+  - read:auth.users(id,email)
+  - cron
+
+settings:
+  - { key: retention_days, label: Keep entries (days), type: number, default: 365, min: 1, max: 36500, help: "The daily job deletes older entries and writes how many to the chain." }
+  - { key: redact_columns, label: Redacted columns, type: text, default: "password,encrypted_password,token,secret", help: "Comma separated column names the row trigger stores as [redacted]." }
+
+functions:
+  - { slug: write, verify_jwt: true }
+  - { slug: ui, verify_jwt: false, ui: true }
+
+cron:
+  - { name: retention, schedule: "50 3 * * *", sql: "select plugin_audit_log.prune()" }
+
+# To record the row changes of a table, add (in a copy of this manifest):
+#   permissions: - read:public.orders
+#   triggers:    - { table: public.orders, events: [insert, update, delete], run: plugin_audit_log.capture }
+
+exports:
+  - plugin_audit_log.write(text, text, jsonb)
+  - plugin_audit_log.write(text, text, jsonb, uuid)
+
+ui:
+  pages:
+    - { id: log, title: Audit log, function: ui }
+
+health: test/health.sql

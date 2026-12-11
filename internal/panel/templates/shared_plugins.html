@@ -1,7 +1,7 @@
 {{/* Plugins module: partials that several plugin pages use. */}}
 
 {{/* Permission list in plain language with the raw string. Arg: []permLabel */}}
-{{define "pl-perms"}}{{if .}}<ul class="pl-perms">{{range .}}<li class="pl-perm pl-k-{{.Kind}}"><span class="pl-perm-ic" aria-hidden="true">{{if eq .Kind "net"}}{{icon "globe" 16}}{{else if eq .Kind "cron"}}{{icon "clock" 16}}{{else if eq .Kind "write"}}{{icon "edit" 16}}{{else if eq .Kind "trigger"}}{{icon "bolt" 16}}{{else if eq .Kind "export"}}{{icon "sql" 16}}{{else}}{{icon "eye" 16}}{{end}}</span>
+{{define "pl-perms"}}{{if .}}<ul class="pl-perms">{{range .}}<li class="pl-perm pl-k-{{.Kind}}"><span class="pl-perm-ic" aria-hidden="true">{{if eq .Kind "net"}}{{icon "globe" 16}}{{else if eq .Kind "cron"}}{{icon "clock" 16}}{{else if eq .Kind "write"}}{{icon "edit" 16}}{{else if eq .Kind "trigger"}}{{icon "bolt" 16}}{{else if eq .Kind "export"}}{{icon "sql" 16}}{{else if eq .Kind "uses"}}{{icon "sql" 16}}{{else}}{{icon "eye" 16}}{{end}}</span>
 <span class="pl-perm-body"><span class="pl-perm-text">{{.Text}}</span><code class="pl-perm-raw">{{.Raw}}</code></span></li>{{end}}</ul>
 {{else}}<p class="muted">No permissions beyond its own schema.</p>{{end}}{{end}}
 
@@ -23,7 +23,7 @@
 {{template "pl-perms" .Perms}}</section>
 <div class="pl-grid">
 <section class="pl-sec"><h3>Functions</h3>{{if and $m $m.Functions}}<ul class="pl-list">{{range $m.Functions}}<li><code>{{$r.ID}}-{{.Slug}}</code> <span class="muted">verify_jwt {{if .JWT}}on{{else}}off{{end}}{{if .UI}}, UI{{end}}</span></li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}</section>
-<section class="pl-sec"><h3>Cron jobs</h3>{{if and $m $m.Cron}}<ul class="pl-list">{{range $m.Cron}}<li><code>plugin:{{$r.ID}}:{{.Name}}</code> <span class="muted">{{.Schedule}} (UTC)</span></li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}</section>
+<section class="pl-sec"><h3>Cron jobs</h3>{{if and $m $m.Cron}}<ul class="pl-list">{{range $m.Cron}}<li><code>plugin:{{$r.ID}}:{{.Name}}</code> <span class="muted">{{.Schedule}} (UTC){{if .Function}}, calls {{$r.ID}}-{{.Function}}{{end}}</span></li>{{end}}</ul>{{else}}<p class="muted">None.</p>{{end}}</section>
 </div>
 <section class="pl-sec"><h3>Triggers</h3>{{if and $m $m.Triggers}}<div class="tbl-wrap"><table><thead><tr><th scope="col">Table</th><th scope="col">Events</th><th scope="col">Runs</th></tr></thead><tbody>
 {{range $m.Triggers}}<tr><td class="mono">{{.Table}}</td><td>{{join .Events ", "}}</td><td class="mono">{{.Run}}</td></tr>{{end}}</tbody></table></div>

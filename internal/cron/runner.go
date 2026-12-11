@@ -330,15 +330,24 @@ func (r *runner) fireDue(ctx context.Context, pool *pgxpool.Pool, now time.Time)
 	}
 }
 
-// runJob runs one job as the postgres role and records the result in
-// cron.job_run_details.
+// runJob runs one job as the postgres role (or the plugin login of the job;
+// a plugin job may call a plugin function instead, see CallFunc) and records
+// the result in cron.job_run_details.
 func (r *runner) runJob(ctx context.Context, pool *pgxpool.Pool, j job) {
 	jctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 
-	conn, err := r.connectJob(jctx, j)
+	var call func(context.Context, string) (string, string)
+	if callFn != nil {
+		call = callFn(r.db, j.Username, j.Name, j.Command)
+	}
+	var conn *pgx.Conn
+	var err error
+	if call == nil {
+		conn, err = r.connectJob(jctx, j)
+	}
 	var pid *int32
-	if err == nil {
+	if err == nil && conn != nil {
 		p := int32(conn.PgConn().PID())
 		pid = &p
 		defer conn.Close(context.WithoutCancel(ctx))
@@ -357,7 +366,10 @@ func (r *runner) runJob(ctx context.Context, pool *pgxpool.Pool, j job) {
 	if ierr != nil {
 		r.log.Warn("cron: cannot record job start", "job", j.ID, "err", ierr)
 	}
-	if err == nil {
+	switch {
+	case call != nil:
+		status, msg = call(jctx, r.ref)
+	case err == nil:
 		status, msg = r.exec(jctx, conn, j.Command)
 	}
 	if status == "failed" {

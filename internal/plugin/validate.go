@@ -205,8 +205,20 @@ func (m *Manifest) validateCron(add addFunc) {
 		if _, err := cron.ParseSchedule(j.Schedule); err != nil {
 			add(key+".schedule", "%q: %v", j.Schedule, err)
 		}
+		if j.Function != "" {
+			i := slices.IndexFunc(m.Functions, func(f Function) bool { return f.Slug == j.Function })
+			switch {
+			case j.SQL != "":
+				add(key, "has sql and function: a job runs one of them")
+			case i < 0:
+				add(key+".function", "%q is not a function of the manifest", j.Function)
+			case m.Functions[i].UI:
+				add(key+".function", "%s is a ui function: a cron job cannot call it", j.Function)
+			}
+			continue
+		}
 		if strings.TrimSpace(j.SQL) == "" || len(j.SQL) > maxCronSQL {
-			add(key+".sql", "is required, at most %d KB", maxCronSQL>>10)
+			add(key+".sql", "is required (or function), at most %d KB", maxCronSQL>>10)
 		}
 	}
 }

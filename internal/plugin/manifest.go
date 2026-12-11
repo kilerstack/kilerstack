@@ -41,10 +41,13 @@ type Manifest struct {
 	perms []Permission // parsed Permissions (Validate fills it)
 }
 
-// Require names another plugin that must be installed first.
+// Require names another plugin that must be installed first. Optional: the
+// plugin installs without it and uses it when it is there. Either way the
+// plugin login may call the exports of that plugin.
 type Require struct {
-	ID      string `yaml:"id" json:"id"`
-	Version string `yaml:"version" json:"version"`
+	ID       string `yaml:"id" json:"id"`
+	Version  string `yaml:"version" json:"version"`
+	Optional bool   `yaml:"optional" json:"optional,omitempty"`
 }
 
 // Field is one setting or secret.
@@ -70,11 +73,13 @@ type Function struct {
 // JWT is verify_jwt with its default (true).
 func (f Function) JWT() bool { return f.VerifyJWT == nil || *f.VerifyJWT }
 
-// CronJob is one cron job, registered as plugin:<id>:<name>.
+// CronJob is one cron job, registered as plugin:<id>:<name>. It runs SQL as
+// the plugin login, or calls a function of the plugin (Function, a slug).
 type CronJob struct {
 	Name     string `yaml:"name" json:"name"`
 	Schedule string `yaml:"schedule" json:"schedule"`
-	SQL      string `yaml:"sql" json:"sql"`
+	SQL      string `yaml:"sql" json:"sql,omitempty"`
+	Function string `yaml:"function" json:"function,omitempty"`
 }
 
 // Trigger is a row trigger kilerstack creates on a table outside the plugin.
@@ -113,6 +118,19 @@ type Block struct {
 type StatItem struct {
 	Label string `yaml:"label" json:"label"`
 	SQL   string `yaml:"sql" json:"sql"`
+}
+
+// uses lists the plugins whose exports this one calls, as uses:<id>[(optional)].
+func (m *Manifest) uses() []string {
+	out := []string{}
+	for _, r := range m.Requires {
+		u := "uses:" + r.ID
+		if r.Optional {
+			u += "(optional)"
+		}
+		out = append(out, u)
+	}
+	return out
 }
 
 // Perms returns the parsed permissions (after Validate).
@@ -200,12 +218,12 @@ var (
 	}}
 	manifestShape = &shape{keys: map[string]*shape{
 		"schema": leaf, "id": leaf, "name": leaf, "version": leaf, "summary": leaf, "kilerstack": leaf,
-		"requires":    {elem: &shape{keys: map[string]*shape{"id": leaf, "version": leaf}}},
+		"requires":    {elem: &shape{keys: map[string]*shape{"id": leaf, "version": leaf, "optional": leaf}}},
 		"permissions": leaf,
 		"settings":    {elem: fieldKeys},
 		"secrets":     {elem: fieldKeys},
 		"functions":   {elem: &shape{keys: map[string]*shape{"slug": leaf, "verify_jwt": leaf, "ui": leaf}}},
-		"cron":        {elem: &shape{keys: map[string]*shape{"name": leaf, "schedule": leaf, "sql": leaf}}},
+		"cron":        {elem: &shape{keys: map[string]*shape{"name": leaf, "schedule": leaf, "sql": leaf, "function": leaf}}},
 		"triggers":    {elem: &shape{keys: map[string]*shape{"table": leaf, "events": leaf, "run": leaf}}},
 		"exports":     leaf,
 		"ui": {keys: map[string]*shape{"pages": {elem: &shape{keys: map[string]*shape{

@@ -38,6 +38,7 @@ func init() {
 	dbschema.Register(dbschema.Migration{ID: "0720_plugins_exports", Target: dbschema.Template, SQL: exportsSQL})
 	functions.SetOwnerEnv(ownerEnv)
 	cron.SetJobLogin(jobLogin)
+	cron.SetJobCall(jobCall)
 	project.OnProjectStart(func(ctx context.Context, m *project.Manager, p *project.Project) error {
 		return shared(m).onStart(ctx, p)
 	})
@@ -167,9 +168,10 @@ func ownerEnv(ctx context.Context, m *project.Manager, p *project.Project, owner
 	for k, v := range EffectiveSettings(r.Manifest, stored) {
 		env[SettingEnv(owner, k)] = ValueText(v)
 	}
+	// ui functions and the functions cron jobs call: only kilerstack calls them.
 	var ui []string
 	for _, f := range r.Manifest.Functions {
-		if f.UI {
+		if f.UI || r.Manifest.cronCalls(f.Slug) {
 			ui = append(ui, FunctionName(owner, f.Slug))
 		}
 	}

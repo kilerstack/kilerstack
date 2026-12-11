@@ -65,7 +65,7 @@ func parsePerm(raw string) (perm, bool) {
 type permLabel struct {
 	Raw  string
 	Text string
-	Kind string // read, write, net, cron, trigger, export, unknown
+	Kind string // read, write, net, cron, trigger, export, uses, unknown
 }
 
 // userColumns names the columns of auth.users in plain words.
@@ -141,6 +141,18 @@ func permissionLabel(raw string) permLabel {
 		}
 		return l
 	}
+	if id, ok := strings.CutPrefix(raw, "uses:"); ok {
+		// uses:<id>[(optional)]: the plugin calls the exports of another plugin
+		id, opt := strings.CutSuffix(id, "(optional)")
+		if id != "" {
+			l.Kind = "uses"
+			l.Text = "Calls the SQL functions plugin " + id + " offers (its exports)"
+			if opt {
+				l.Text += ", when that plugin is installed"
+			}
+		}
+		return l
+	}
 	if fn, ok := strings.CutPrefix(raw, "export:"); ok {
 		// export:<schema.function(types)>: a function the app's roles may call
 		if fn != "" {
@@ -183,10 +195,13 @@ func permissionLabels(raw []string) []permLabel {
 
 // manifestLabels is the permission list of a manifest plus one entry per
 // exported function.
-func manifestLabels(perms, exports []string) []permLabel {
+func manifestLabels(perms, exports, uses []string) []permLabel {
 	out := permissionLabels(perms)
 	for _, e := range exports {
 		out = append(out, permissionLabel("export:"+e))
+	}
+	for _, u := range uses {
+		out = append(out, permissionLabel(u))
 	}
 	return out
 }

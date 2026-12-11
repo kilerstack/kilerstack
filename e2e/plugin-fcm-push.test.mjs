@@ -80,6 +80,8 @@ test('the catalog package installs (dry run); a copy that may reach the mock is 
   assert.equal(dry.status, 200, dry.text)
   assert.deepEqual(dry.json.permissions, ['read:auth.users(email,id)', 'net:fcm.googleapis.com', 'net:oauth2.googleapis.com', 'cron'])
   assert.deepEqual(dry.json.triggers, ['plugin_fcm_push__1: after delete on auth.users -> plugin_fcm_push.on_user_delete'])
+  assert.deepEqual(dry.json.cron, ['plugin:fcm-push:prune (30 4 * * *)', 'plugin:fcm-push:deliver (10 seconds) -> fcm-push-deliver'])
+  assert.deepEqual(dry.json.exports, ['plugin_fcm_push.queue_push(uuid[], text, text, jsonb)'])
   assert.doesNotMatch(fs.readFileSync(path.join('..', 'plugins', ID, 'kilerstack-plugin.yaml'), 'utf8'), /host\.docker|127\.0\.0|localhost/)
   const dir = copyPlugin(work, ID, (m) => m.replace('  - cron\n', `  - cron\n  - net:${mock.host}\n`))
   const r = await ctx.installDir(dir)
@@ -223,6 +225,29 @@ test('at most 500 devices per call', b, async () => {
   assert.equal(r.status, 400)
   assert.match(r.json.error, /more than 500 devices/)
   q(`delete from ${S}.devices where user_id = '${many.id}'`)
+})
+
+test('queue_push (an export) and the cron job deliver, which calls a function that only kilerstack reaches', b, async () => {
+  assert.equal(q(`select command from cron.job where jobname = 'plugin:fcm-push:deliver'`), 'plugin function fcm-push-deliver')
+  assert.equal((await ctx.fn(`${ID}-deliver`, { jwt: proj.serviceKey, body: {} })).status, 404, 'not reachable from outside')
+  for (const [args, msg] of [[`array[]::uuid[], 't', 'b', null`, /user_ids must be/], [`array['${bob.id}']::uuid[], '', 'b', null`, /title is required/],
+    [`array['${bob.id}']::uuid[], 't', 'b', '{"n": 1}'`, /data\.n must be a string/], [`array['${bob.id}']::uuid[], 't', 'b', '{"from": "x"}'`, /reserved/]]) {
+    assert.throws(() => sqlAs(proj.ref, `select ${S}.queue_push(${args})`, 'authenticated'), msg)
+  }
+  const before = fcmCalls().length
+  const id = sqlAs(proj.ref, `select ${S}.queue_push(array['${bob.id}', '${bob.id}']::uuid[], 'Queued', 'from SQL', '{"screen": "inbox"}')`, 'authenticated')
+  assert.equal(q(`select cardinality(user_ids) || '|' || status from ${S}.outbox where id = ${id}`), '1|queued')
+  let st = ''
+  for (let i = 0; i < 60 && st !== 'sent'; i++) {
+    await new Promise((r) => setTimeout(r, 1000))
+    st = q(`select status from ${S}.outbox where id = ${id}`)
+  }
+  assert.equal(st, 'sent', q(`select error from ${S}.outbox where id = ${id}`))
+  const m = JSON.parse(fcmCalls().slice(before).at(-1).body).message
+  assert.deepEqual([m.token, m.notification.title, m.data.screen], ['tok-shared', 'Queued', 'inbox'])
+  const run = q(`select d.status || '|' || d.return_message from cron.job_run_details d join cron.job j on j.jobid = d.jobid
+    where j.jobname = 'plugin:fcm-push:deliver' and d.return_message like '%"sent":1%' order by d.runid desc limit 1`)
+  assert.match(run, /^succeeded\|fcm-push-deliver answered HTTP 200: \{"sent":1,"failed":0\}/)
 })
 
 test('deleting a user removes the devices (trigger on auth.users)', b, async () => {
