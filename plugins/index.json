@@ -20,5 +20,17 @@
     "permissions": [],
     "sha256": "73d443b8719bcd595c4a030b7022702f9f024aea1648bddd94c232ef0435e164",
     "size": 6950
+  },
+  {
+    "id": "revenuecat-sync",
+    "name": "RevenueCat sync",
+    "version": "1.0.0",
+    "summary": "Keep subscriptions in sync from RevenueCat webhooks and check them in RLS with is_premium(user).",
+    "permissions": [
+      "net:api.revenuecat.com",
+      "cron"
+    ],
+    "sha256": "a7ae5fd214105f9e17e26aee04799584ea3e5a52370d5fd1db9fd7d8d2ddb33f",
+    "size": 8613
   }
 ]
