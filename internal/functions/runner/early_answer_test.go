@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // Functions that answer before they read the request body (an auth check, for example).
@@ -147,5 +148,33 @@ func TestBodyReadAfterAnswer(t *testing.T) {
 				t.Fatalf("%s: %d, %d bytes %.40q", slug, resp.StatusCode, len(got), got)
 			}
 		}
+	}
+}
+
+// An upload that never ends to a function that does not read it ends at the
+// wall clock limit, and the worker keeps serving.
+func TestEndlessBodyEndsAtWallClock(t *testing.T) {
+	_, srv := newTestSupervisor(t, func(c *Config) { c.TimeoutMS = 1500 })
+	client := &http.Client{}
+	endless := func() io.Reader {
+		pr, pw := io.Pipe()
+		go func() {
+			chunk := bytes.Repeat([]byte("e"), 4<<10)
+			for {
+				if _, err := pw.Write(chunk); err != nil {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}()
+		return pr
+	}
+	t0 := time.Now()
+	status, body := earlyCall(client, srv.URL, "early", "POST", endless, -1)
+	if status != 546 || time.Since(t0) > 6*time.Second {
+		t.Fatalf("endless body: %d %q after %s", status, body, time.Since(t0))
+	}
+	if status, body := earlyCall(client, srv.URL, "early", "POST", func() io.Reader { return strings.NewReader("x") }, 1); status != 401 {
+		t.Fatalf("after the endless body: %d %q", status, body)
 	}
 }
