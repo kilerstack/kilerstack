@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kilerstack/kilerstack/internal/app"
+	"github.com/kilerstack/kilerstack/internal/backup"
 	"github.com/kilerstack/kilerstack/internal/config"
 	"github.com/kilerstack/kilerstack/internal/cron"
 	"github.com/kilerstack/kilerstack/internal/dbschema"
@@ -39,6 +40,7 @@ func init() {
 	project.OnProjectDelete(func(ctx context.Context, m *project.Manager, p *project.Project) error {
 		return shared(m).onDelete(ctx, p)
 	})
+	backup.RegisterPart(backup.Part{Take: takePart, LoadDump: loadDump, After: afterRestore})
 }
 
 // Service runs plugin operations of one kilerstack process.
