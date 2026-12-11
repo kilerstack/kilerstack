@@ -1,0 +1,42 @@
+# Remote config for mobile apps: force update, maintenance mode, feature flags
+# and config values. The app reads it from one public function.
+schema: 1
+id: app-config
+name: App config
+version: 1.0.0
+summary: Force update, maintenance mode, feature flags and remote config values for mobile apps.
+
+permissions: []
+
+settings:
+  - { key: maintenance_enabled, label: Maintenance mode, type: boolean, default: false, help: The app shows the maintenance message and blocks use. }
+  - { key: maintenance_message, label: Maintenance message, type: text, default: "We are doing maintenance. Please try again soon." }
+  - { key: maintenance_until, label: Maintenance until, type: text, help: "Optional ISO date, for example 2026-12-24T08:00:00Z. After it, maintenance ends by itself." }
+  - { key: ios_min_version, label: iOS minimum version, type: text, help: "Older versions must update, for example 1.4.0." }
+  - { key: ios_recommended_version, label: iOS recommended version, type: text, help: Older versions are asked to update. }
+  - { key: android_min_version, label: Android minimum version, type: text }
+  - { key: android_recommended_version, label: Android recommended version, type: text }
+  - { key: ios_store_url, label: App Store URL, type: url }
+  - { key: android_store_url, label: Play Store URL, type: url }
+  - { key: update_message, label: Update message, type: text, default: "A new version is available." }
+
+functions:
+  - { slug: get, verify_jwt: false }
+  - { slug: admin, verify_jwt: true }
+
+ui:
+  pages:
+    - id: overview
+      title: Overview
+      blocks:
+        - type: stats
+          items:
+            - { label: Maintenance, sql: "select case when plugin_app_config.setting('maintenance_enabled') = 'true' then 'on' else 'off' end" }
+            - { label: Flags, sql: "select count(*) from plugin_app_config.flags" }
+            - { label: iOS minimum, sql: "select coalesce(nullif(plugin_app_config.setting('ios_min_version'), ''), '-')" }
+            - { label: Android minimum, sql: "select coalesce(nullif(plugin_app_config.setting('android_min_version'), ''), '-')" }
+        - { type: markdown, text: "Change settings in the **Settings** tab. Change flags and config values with the `app-config-admin` function (see the README)." }
+        - { type: table, source: plugin_app_config.flags, columns: [name, enabled, rollout_percent, description, updated_at], page_size: 50 }
+        - { type: table, source: plugin_app_config.config, columns: [key, value, description, updated_at], page_size: 50 }
+
+health: test/health.sql

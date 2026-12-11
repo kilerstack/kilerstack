@@ -1,1 +1,11 @@
-[]
+[
+  {
+    "id": "app-config",
+    "name": "App config",
+    "version": "1.0.0",
+    "summary": "Force update, maintenance mode, feature flags and remote config values for mobile apps.",
+    "permissions": [],
+    "sha256": "73d443b8719bcd595c4a030b7022702f9f024aea1648bddd94c232ef0435e164",
+    "size": 6950
+  }
+]
