@@ -41,6 +41,19 @@ func FunctionName(id, slug string) string { return id + "-" + slug }
 // CronName is the cron job name: plugin:<id>:<name>.
 func CronName(id, name string) string { return "plugin:" + id + ":" + name }
 
+// functionCommand starts the cron.job command of a job that calls a plugin
+// function: "plugin function <id>-<slug>". As SQL it is a syntax error, so a
+// copy that some other role runs fails instead of doing something.
+const functionCommand = "plugin function "
+
+// CronCommand is the cron.job command of a job: its SQL, or the function call.
+func CronCommand(id string, j CronJob) string {
+	if j.Function != "" {
+		return functionCommand + FunctionName(id, j.Function)
+	}
+	return j.SQL
+}
+
 // CronPrefix starts the name of every cron job of a plugin.
 func CronPrefix(id string) string { return "plugin:" + id + ":" }
 

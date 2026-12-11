@@ -217,7 +217,7 @@ func setCron(ctx context.Context, tx pgx.Tx, login string, m *Manifest, on bool)
 	}
 	for _, j := range m.Cron {
 		if _, err := tx.Exec(ctx, `insert into cron.job (schedule, command, database, username, jobname, active)
-			values ($1, $2, current_database(), $3, $4, true)`, j.Schedule, j.SQL, login, CronName(m.ID, j.Name)); err != nil {
+			values ($1, $2, current_database(), $3, $4, true)`, j.Schedule, CronCommand(m.ID, j), login, CronName(m.ID, j.Name)); err != nil {
 			return fmt.Errorf("cron job %s: %w", j.Name, err)
 		}
 	}

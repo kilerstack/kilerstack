@@ -121,6 +121,11 @@ func TestManifestErrors(t *testing.T) {
 		{"cron without permission", replace("  - cron\n", ""), "cron", `"cron" permission`},
 		{"cron schedule", replace(`"0 4 * * *"`, `"0 4 * *"`), "cron[0].schedule", "invalid schedule"},
 		{"cron name", replace("name: prune-tokens", "name: Prune"), "cron[0].name", "must match"},
+		{"cron sql and function", replace(`sql: "select plugin_fcm_push.prune_tokens()" }`, `sql: "select 1", function: send }`), "cron[0]", "one of them"},
+		{"cron unknown function", replace(`sql: "select plugin_fcm_push.prune_tokens()" }`, `function: nope }`), "cron[0].function", "not a function"},
+		{"cron ui function", replace(`sql: "select plugin_fcm_push.prune_tokens()" }`, `function: ui }`), "cron[0].function", "ui function"},
+		{"cron no sql", replace(`, sql: "select plugin_fcm_push.prune_tokens()" }`, ` }`), "cron[0].sql", "is required"},
+		{"requires optional key", replace(`version: ">=1.0.0"}]`, `version: ">=1.0.0", optonal: true}]`), "requires[0].optonal", "unknown key"},
 		{"trigger event", replace("events: [delete]", "events: [truncate]"), "triggers[0].events[0]", "insert, update, delete"},
 		{"trigger schema", replace("table: public.profiles,", "table: storage.objects,"), "triggers[0].table", "system schema"},
 		{"trigger function", replace("run: plugin_fcm_push.on_profile_delete", "run: public.on_profile_delete"), "triggers[0].run", "plugin schema"},
@@ -205,15 +210,16 @@ func TestPermissionIncrease(t *testing.T) {
 		"- cron\n", "- cron\n  - net:api.example.com\n  - read:public.orders\n",
 		"events: [delete]", "events: [delete, update]",
 		"  - plugin_fcm_push.has_device(uuid)\n", "  - plugin_fcm_push.has_device(uuid)\n  - plugin_fcm_push.count_devices()\n",
+		`requires: [{id: jobs, version: ">=1.0.0"}]`, `requires: [{id: jobs, version: ">=1.0.0"}, {id: audit-log, optional: true}]`,
 	).Replace(goodManifest))
 	got := strings.Join(PermissionIncrease(old, more), " ")
 	for _, want := range []string{"read:auth.users(email,id,phone)", "net:api.example.com", "read:public.orders", "trigger:public.profiles(delete,update)",
-		"export:plugin_fcm_push.count_devices()"} {
+		"export:plugin_fcm_push.count_devices()", "uses:audit-log"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("increase %q misses %q", got, want)
 		}
 	}
-	if strings.Contains(got, "has_device") {
+	if strings.Contains(got, "has_device") || strings.Contains(got, "uses:jobs") {
 		t.Errorf("an export the old version had is not new: %q", got)
 	}
 	// Fewer columns or a narrower list is not an increase.
@@ -323,4 +329,38 @@ func mustVersion(t *testing.T, s string) Version {
 		t.Fatal(err)
 	}
 	return v
+}
+
+// A cron job may call a function of the plugin; that function is owner-only.
+func TestCronFunction(t *testing.T) {
+	m := parseValid(t, strings.Replace(goodManifest, `sql: "select plugin_fcm_push.prune_tokens()" }`, `function: send }`, 1))
+	if got := CronCommand(m.ID, m.Cron[0]); got != "plugin function fcm-push-send" {
+		t.Fatalf("command %q", got)
+	}
+	if !m.cronCalls("send") || m.cronCalls("ui") {
+		t.Fatal("cronCalls")
+	}
+	if got := CronCommand(m.ID, CronJob{SQL: "select 1"}); got != "select 1" {
+		t.Fatalf("sql command %q", got)
+	}
+	if strings.Join(m.uses(), ",") != "uses:jobs" {
+		t.Fatalf("uses %v", m.uses())
+	}
+	// jobCall takes only a plugin login calling a function of its own plugin.
+	db := "p_abc"
+	login := LoginName(db, "fcm-push")
+	if jobCall(db, login, "plugin:fcm-push:x", "plugin function fcm-push-send") == nil {
+		t.Fatal("own function: not a call")
+	}
+	for _, c := range [][2]string{
+		{"postgres", "plugin function fcm-push-send"},
+		{login, "select 1"},
+		{login, "plugin function jobs-worker"},
+		{LoginName(db, "jobs"), "plugin function fcm-push-send"},
+		{LoginName("p_other", "fcm-push"), "plugin function fcm-push-send"},
+	} {
+		if jobCall(db, c[0], "plugin:fcm-push:x", c[1]) != nil {
+			t.Errorf("%s %q: must not be a function call", c[0], c[1])
+		}
+	}
 }

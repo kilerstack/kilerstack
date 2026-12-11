@@ -64,6 +64,17 @@ var loginFn LoginFunc
 // SetJobLogin installs the LoginFunc. Call it from init().
 func SetJobLogin(f LoginFunc) { loginFn = f }
 
+// CallFunc returns how to run a job that is not SQL (a plugin job that calls
+// a plugin function, internal/plugin), or nil: the command is SQL. The
+// returned func gives the status ("succeeded" or "failed") and the message
+// for cron.job_run_details.
+type CallFunc func(db, username, name, command string) func(ctx context.Context, ref string) (status, msg string)
+
+var callFn CallFunc
+
+// SetJobCall installs the CallFunc. Call it from init().
+func SetJobCall(f CallFunc) { callFn = f }
+
 type service struct {
 	mu      sync.Mutex
 	app     *app.App

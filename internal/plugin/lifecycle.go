@@ -70,6 +70,11 @@ func (s *Service) Uninstall(ctx context.Context, p *project.Project, id string, 
 		return nil, refuse(400, "the data of plugin %s is already kept without the plugin; uninstall without keep_data to remove it", id)
 	}
 	login := LoginName(p.DBName, id)
+	if !rec.Orphaned {
+		if err := s.checkRequiredBy(ctx, p.Ref, id); err != nil {
+			return nil, err
+		}
+	}
 	if !keepData {
 		if err := s.checkDependents(ctx, p, id, login); err != nil {
 			return nil, err
@@ -106,6 +111,9 @@ func (s *Service) Uninstall(ctx context.Context, p *project.Project, id string, 
 			return err
 		}
 		if err := revokeAll(ctx, tx, login, SchemaName(id)); err != nil {
+			return err
+		}
+		if err := s.syncUses(ctx, tx, p, &Manifest{ID: id}, false); err != nil {
 			return err
 		}
 		if keepData {

@@ -106,6 +106,13 @@ type plCron struct {
 	Name     string `json:"name"`
 	Schedule string `json:"schedule"`
 	SQL      string `json:"sql"`
+	Function string `json:"function"`
+}
+
+type plRequire struct {
+	ID       string `json:"id"`
+	Version  string `json:"version"`
+	Optional bool   `json:"optional"`
 }
 
 type plTrigger struct {
@@ -142,6 +149,7 @@ type plManifest struct {
 	Version     string       `json:"version"`
 	Summary     string       `json:"summary"`
 	Kilerstack  string       `json:"kilerstack"`
+	Requires    []plRequire  `json:"requires"`
 	Permissions []string     `json:"permissions"`
 	Settings    []plField    `json:"settings"`
 	Secrets     []plField    `json:"secrets"`
@@ -153,6 +161,19 @@ type plManifest struct {
 		Pages []plPage `json:"pages"`
 	} `json:"ui"`
 	Health string `json:"health"`
+}
+
+// uses lists the plugins whose exports this one calls, as uses:<id>[(optional)].
+func (m *plManifest) uses() []string {
+	var out []string
+	for _, r := range m.Requires {
+		u := "uses:" + r.ID
+		if r.Optional {
+			u += "(optional)"
+		}
+		out = append(out, u)
+	}
+	return out
 }
 
 // Pages are the UI pages of the manifest.
@@ -175,6 +196,7 @@ type plResult struct {
 	Cron           []string    `json:"cron"`
 	Triggers       []string    `json:"triggers"`
 	Exports        []string    `json:"exports"`
+	Uses           []string    `json:"uses"`
 	Migrations     []string    `json:"migrations"`
 	MissingSecrets []string    `json:"missing_secrets"`
 	Notes          []string    `json:"notes"`
