@@ -46,7 +46,9 @@
 {{if $m.Health}}<button type="button" class="btn" hx-post="{{.Base}}/_health" hx-target="#pl-tab" hx-swap="outerHTML" hx-disabled-elt="this">{{icon "refresh"}}Re-check</button>{{end}}</div>
 {{if $m.Health}}<p><span class="pl-health"><span class="dot dot-{{$p.HealthDot}}" aria-hidden="true"></span>{{$p.HealthText}}</span>{{if $p.HealthAt}} <span class="muted">at {{tsp $p.HealthAt}}</span>{{end}}</p>
 {{with $p.HealthError}}<p class="err wrap-text">{{.}}</p>{{end}}
-{{else}}<p class="muted">This plugin has no health check.</p>{{end}}</section>{{end}}
+{{else}}<p class="muted">This plugin has no health check.</p>{{end}}</section>
+{{range .DeclarativePages}}<section class="pl-sec pl-page-embed"><div class="pl-sec-head"><h2>{{.Title}}</h2><a class="btn" href="{{$.Base}}/pages/{{path .ID}}">Open page</a></div>
+<div id="pl-blocks-{{.ID}}" hx-get="{{$.EmbedURL .ID}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML">{{template "skeleton" 3}}</div></section>{{end}}{{end}}
 {{end}}
 
 {{/* ---- Settings ---- */}}

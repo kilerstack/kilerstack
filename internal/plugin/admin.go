@@ -44,6 +44,7 @@ func init() {
 	route("GET /api/admin/plugins/catalog", (*Service).apiCatalog)
 	route("POST "+base+"/install-from-catalog", (*Service).apiInstallFromCatalog)
 	route("POST "+base+"/{id}/update-from-catalog", (*Service).apiUpdateFromCatalog)
+	route("POST "+base+"/{id}/pages/{page}", (*Service).apiPage)
 }
 
 // writeErr maps an error to its HTTP answer.
@@ -148,10 +149,28 @@ func (s *Service) stagePackage(body io.Reader) (*Package, func(), error) {
 // listItem is one plugin in the list.
 type listItem struct {
 	*Record
-	Name           string   `json:"name"`
-	Summary        string   `json:"summary"`
-	Functions      []string `json:"functions"`
-	MissingSecrets []string `json:"missing_secrets"`
+	Name           string    `json:"name"`
+	Summary        string    `json:"summary"`
+	Functions      []string  `json:"functions"`
+	MissingSecrets []string  `json:"missing_secrets"`
+	Pages          []PageRef `json:"pages"`
+}
+
+// PageRef names a UI page of a plugin (the panel lists them in its sidebar).
+type PageRef struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Function string `json:"function,omitempty"`
+}
+
+func pageRefs(m *Manifest) []PageRef {
+	out := []PageRef{}
+	if m.UI != nil {
+		for _, p := range m.UI.Pages {
+			out = append(out, PageRef{ID: p.ID, Title: p.Title, Function: p.Function})
+		}
+	}
+	return out
 }
 
 // GET /api/admin/projects/{ref}/plugins
@@ -173,9 +192,9 @@ func (s *Service) apiList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		item := listItem{Record: rec, Name: rec.Manifest.Name, Summary: rec.Manifest.Summary, MissingSecrets: missing,
-			Functions: functionNames(rec.Manifest)}
+			Functions: functionNames(rec.Manifest), Pages: pageRefs(rec.Manifest)}
 		if rec.Orphaned {
-			item.Functions, item.MissingSecrets = []string{}, []string{}
+			item.Functions, item.MissingSecrets, item.Pages = []string{}, []string{}, []PageRef{}
 		}
 		out = append(out, item)
 	}

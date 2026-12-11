@@ -78,6 +78,7 @@ type plItem struct {
 	Summary        string   `json:"summary"`
 	Functions      []string `json:"functions"`
 	MissingSecrets []string `json:"missing_secrets"`
+	Pages          []plPage `json:"pages"`
 	UpdateTo       string   `json:"-"` // a newer catalog version
 }
 

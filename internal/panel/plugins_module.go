@@ -48,6 +48,7 @@ func init() {
 		r.Proj("POST "+b+"/{id}/_update", p.pluginUpdate)
 		r.Proj("GET "+b+"/{id}/_uninstall", p.pluginUninstallDialog)
 		r.Proj("POST "+b+"/{id}/_uninstall", p.pluginUninstall)
+		r.Proj("GET "+b+"/{id}/pages/{page}", p.pluginPage)
 	})
 }
 
@@ -67,9 +68,16 @@ func pluginsSidebar(c *Ctx) []Group {
 	if bn != nil || len(items) == 0 {
 		return groups
 	}
-	g := Group{Title: "Installed plugins"}
+	// One group per plugin: its detail, then one entry per declarative page.
 	for _, it := range items {
-		g.Items = append(g.Items, Item{Label: it.Name, Path: "/projects/{ref}/plugins/" + pathEsc(it.ID)})
+		base := "/projects/{ref}/plugins/" + pathEsc(it.ID)
+		g := Group{Title: it.Name, Items: []Item{{Label: "Details", Path: base}}}
+		for _, pg := range it.Pages {
+			if pg.Function == "" {
+				g.Items = append(g.Items, Item{Label: pg.Title, Path: base + "/pages/" + pathEsc(pg.ID)})
+			}
+		}
+		groups = append(groups, g)
 	}
-	return append(groups, g)
+	return groups
 }

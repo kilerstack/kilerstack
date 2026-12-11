@@ -2,10 +2,12 @@ package panel
 
 import (
 	"bytes"
+	"encoding/json"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -300,5 +302,60 @@ func TestPanelRoutes(t *testing.T) {
 	r := &Router{P: p}
 	for _, f := range registeredRoutes() {
 		f(r)
+	}
+}
+
+// TestPluginBlocksEscape: strings from the plugin and from SQL never become markup.
+func TestPluginBlocksEscape(t *testing.T) {
+	p := testPanel()
+	hostile := []string{`<script>alert(1)</script>`, `"><img src=x onerror=alert(1)>`, `javascript:alert(1)`}
+	body := []byte(`{"ui":1,"plugin":"x","page":"o","title":"<script>alert(1)</script>","blocks":[
+	 {"type":"stats","items":[{"label":"<script>alert(1)</script>","value":1234567},{"label":"F","value":2.5},{"label":"S","value":"\"><img src=x onerror=alert(1)>"},{"label":"E","value":null,"error":"<b>bad</b>"}]},
+	 {"type":"table","columns":["id","<script>alert(1)</script>"],"rows":[[1,"<script>alert(1)</script>"],[2,"\"><img src=x onerror=alert(1)>"],[3,null]],"page":2,"page_size":3,"has_more":true,"sort":"id","desc":true},
+	 {"type":"markdown","text":"[x](javascript:alert(1)) <script>alert(1)</script> \"><img src=x onerror=alert(1)> [ok](https://example.com)"},
+	 {"type":"alert","level":"danger","text":"\"><img src=x onerror=alert(1)>"},
+	 {"type":"chart"}]}`)
+	pg, err := decodePage(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := func(i, page int, sort string, desc bool) string {
+		u := "/b/pages/o?p" + strconv.Itoa(i) + "=" + strconv.Itoa(page)
+		if sort != "" {
+			u += "&s" + strconv.Itoa(i) + "=" + sort
+		}
+		return u
+	}
+	pv := &plPageView{Target: "pl-blocks-o", Title: pg.Title, Blocks: blockViews(pg.Blocks, link)}
+	var b bytes.Buffer
+	if err := p.pages["plugins_page"].ExecuteTemplate(&b, "pl-blocks", pv); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, h := range hostile[:2] {
+		if strings.Contains(out, h) {
+			t.Errorf("output contains %q as markup", h)
+		}
+	}
+	for _, bad := range []string{"<img", "<script", `href="javascript:`, "<b>bad"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("output contains %q:\n%s", bad, out)
+		}
+	}
+	for _, want := range []string{"1,234,567", "2.5", "&lt;script&gt;alert(1)&lt;/script&gt;", "&#34;&gt;&lt;img src=x onerror=alert(1)&gt;", "NULL",
+		`aria-sort="descending"`, "Rows 4-6", "Prev", "banner pl-alert error", "not known to this panel", `href="https://example.com"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	// The page wrapper escapes the title too.
+	if s := renderMain(t, p, "plugins_page", &plPageView{Title: pg.Title, PageID: "o", Target: "t"}); strings.Contains(s, "<script>alert") {
+		t.Error("page title not escaped")
+	}
+	if alertKind("warn") != "warn" || alertKind("danger") != "error" || alertKind("info") != "" {
+		t.Error("alertKind")
+	}
+	if v, ok := fmtValue(json.Number("12345678901234567890")); v != "12345678901234567890" || !ok {
+		t.Errorf("big number %s", v)
 	}
 }

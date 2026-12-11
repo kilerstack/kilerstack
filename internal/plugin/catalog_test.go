@@ -254,3 +254,29 @@ func TestCatalogLatest(t *testing.T) {
 		t.Fatalf("%+v", out)
 	}
 }
+
+func TestCheckStatementAndCells(t *testing.T) {
+	for _, ok := range []string{"select 1", "  -- c\n with x as (select 1) select * from x", "values (1)", "table plugin_x.t"} {
+		if _, err := checkStatement(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"select 1; select 2", "insert into t values (1)", "commit", "set role postgres", "copy t to stdout", ""} {
+		if _, err := checkStatement(bad); err == nil {
+			t.Errorf("%q must be refused", bad)
+		}
+	}
+	if v, _ := cellValue(int64(5)); v != int64(5) {
+		t.Error("int")
+	}
+	if v, _ := cellValue([16]byte{1}); v != "01000000-0000-0000-0000-000000000000" {
+		t.Errorf("uuid %v", v)
+	}
+	long := strings.Repeat("é", maxCellChars+10)
+	if v, _ := cellValue(long); len([]rune(v.(string))) != maxCellChars+1 {
+		t.Error("cut")
+	}
+	if v, _ := cellValue(map[string]any{"a": 1}); v != `{"a":1}` {
+		t.Errorf("json %v", v)
+	}
+}
