@@ -13,6 +13,7 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY edge ./edge
+COPY plugins ./plugins
 COPY third_party ./third_party
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/kilerstack ./cmd/kilerstack
