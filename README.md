@@ -137,6 +137,12 @@ Supabase client libraries work with kilerstack. There are also small clients wit
 TypeScript, Python, Go, Dart, Swift and Kotlin. None is published to a registry yet.
 Guides: <https://kilerstack.github.io/clients/>.
 
+## Use of generative AI
+
+Most of this code base was written with AI coding assistants, mainly Claude (Anthropic) through Claude Code.
+Commits made with AI help carry a `Co-Authored-By:` trailer that names the model.
+`git log --grep "Co-Authored-By: Claude"` lists them. Documentation and tests can contain AI-written text too.
+
 ## Contributing
 
 Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
