@@ -14,6 +14,7 @@ Plugins:
 | [fcm-push](fcm-push/README.md) | Device tokens and push notifications through Firebase Cloud Messaging (HTTP v1); `queue_push` for SQL and other plugins. |
 | [notification-inbox](notification-inbox/README.md) | An in-app inbox per user (row policy on the JWT claims); send to a user or a segment, optionally also as a push through fcm-push. |
 | [jobs](jobs/README.md) | A retrying job queue with backoff and dead letters: pull with `claim`, or push to a function from a cron worker. Other plugins require it. |
+| [email-campaigns](email-campaigns/README.md) | Offers and news over SMTP to users who agreed: a test mail, an approval, a slow send at most once per person, one-click unsubscribe. |
 | [feedback](feedback/README.md) | In-app feedback and bug reports with rate limits per user and per address, triage and a CSV export. |
 | [audit-log](audit-log/README.md) | An append-only audit log with a hash chain, a write API, an optional row trigger for chosen tables, search and CSV. |
 | [invite-codes](invite-codes/README.md) | Invite and referral codes with use limits, expiry and an atomic redeem per user; `has_redeemed` for RLS. |

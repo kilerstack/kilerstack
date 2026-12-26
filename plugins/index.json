@@ -34,6 +34,20 @@
     "size": 15369
   },
   {
+    "id": "email-campaigns",
+    "name": "Email campaigns",
+    "version": "1.0.0",
+    "summary": "Send offers and news over SMTP to users who agreed, with a test mail, an approval, rate limits and one-click unsubscribe.",
+    "permissions": [
+      "read:auth.users(banned_until,deleted_at,email,email_confirmed_at,id,is_anonymous,raw_user_meta_data)",
+      "write:auth.users(raw_user_meta_data)",
+      "net:smtp-relay.brevo.com",
+      "cron"
+    ],
+    "sha256": "172bf01af8c643a7149909fcb40ad8cb8d4bb159ed7586e1150bc4e4d3053a7a",
+    "size": 28012
+  },
+  {
     "id": "fcm-push",
     "name": "Firebase push",
     "version": "1.2.0",

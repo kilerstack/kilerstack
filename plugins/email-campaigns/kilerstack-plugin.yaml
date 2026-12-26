@@ -1,0 +1,52 @@
+# E-mail campaigns to users who said yes: a draft, a test mail, an approval,
+# then a slow send over SMTP with one-click unsubscribe.
+schema: 1
+id: email-campaigns
+name: Email campaigns
+version: 1.0.0
+summary: Send offers and news over SMTP to users who agreed, with a test mail, an approval, rate limits and one-click unsubscribe.
+
+requires:
+  - { id: revenuecat-sync, optional: true }
+
+permissions:
+  - read:auth.users(id,email,email_confirmed_at,raw_user_meta_data,banned_until,deleted_at,is_anonymous)
+  - write:auth.users(raw_user_meta_data)
+  - net:smtp-relay.brevo.com
+  - cron
+
+settings:
+  - { key: from_name, label: Sender name, type: text, help: "For example the name of the app." }
+  - { key: from_email, label: Sender address, type: text, help: "Its domain must be verified at the mail provider (DKIM)." }
+  - { key: reply_to, label: Reply-to address, type: text }
+  - { key: sender_address, label: Sender name and postal address, type: text, help: "Fills {{sender_address}} in the footer." }
+  - { key: public_url, label: Public API URL of this project, type: url, help: "The unsubscribe links start with it, for example https://<ref>.api.example.com." }
+  - { key: test_address, label: Default address for test mails, type: text }
+  - { key: consent_key, label: Consent key, type: text, default: marketing_email, help: "The key in the user metadata that holds {\"granted\": true}. Nobody without it gets a mail." }
+  - { key: per_minute, label: Mails per minute, type: number, default: 30, min: 1, max: 100 }
+  - { key: per_day, label: Mails per 24 hours, type: number, default: 200, min: 1, max: 100000, help: "Keep it under the limit of your mail plan. Sign-in and password mails share that limit." }
+  - { key: smtp_host, label: SMTP host, type: text, default: smtp-relay.brevo.com, help: "Another host needs a copy of the plugin with its own net: permission." }
+  - { key: smtp_port, label: SMTP port, type: number, default: 2525, min: 1, max: 65535 }
+  - { key: smtp_security, label: SMTP security, type: select, options: [starttls, tls, none], default: starttls, help: "none is for a local test server: it never sends the password." }
+
+secrets:
+  - { key: SMTP_USER, label: SMTP user, type: text, required: true }
+  - { key: SMTP_PASSWORD, label: SMTP password, type: text, required: true }
+
+functions:
+  - { slug: unsubscribe, verify_jwt: false }
+  - { slug: deliver, verify_jwt: false }
+  - { slug: ui, verify_jwt: false, ui: true }
+
+cron:
+  - { name: deliver, schedule: "* * * * *", function: deliver }
+
+triggers:
+  - { table: auth.users, events: [delete], run: plugin_email_campaigns.on_user_delete }
+
+ui:
+  pages:
+    - { id: campaigns, title: Campaigns, function: ui }
+    - { id: blocked, title: Blocked addresses, function: ui }
+
+health: test/health.sql
