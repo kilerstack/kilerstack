@@ -11,7 +11,9 @@ export function decodeQP(s) {
   return s.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
 }
 
-export async function startSmtpSink() {
+// hook(cmd, line, {from, to}) may answer instead of the sink: a reply line, or 'drop' to cut the connection.
+// cmd is EHLO, MAIL, RCPT, DATA, ... and END after the text of a mail.
+export async function startSmtpSink({ hook = () => null } = {}) {
   const messages = []
   const waiters = []
   const server = net.createServer((sock) => {
@@ -32,6 +34,9 @@ export async function startSmtpSink() {
           buf = buf.slice(end + 5)
           const raw = data
           data = null
+          const end2 = hook('END', '', { from, to })
+          if (end2 === 'drop') { sock.destroy(); return }
+          if (end2) { sock.write(end2 + '\r\n'); continue }
           const msg = { from, to: to.slice(), raw, body: decodeQP(raw), at: Date.now() }
           messages.push(msg)
           for (const w of waiters.slice()) if (w.pred(msg)) { waiters.splice(waiters.indexOf(w), 1); w.resolve(msg) }
@@ -43,6 +48,9 @@ export async function startSmtpSink() {
         const line = buf.slice(0, nl)
         buf = buf.slice(nl + 2)
         const cmd = line.slice(0, 4).toUpperCase()
+        const own = hook(cmd, line, { from, to })
+        if (own === 'drop') { sock.destroy(); return }
+        if (own) { sock.write(own + '\r\n'); continue }
         if (cmd === 'EHLO' || cmd === 'HELO') sock.write('250-sink\r\n250 8BITMIME\r\n')
         else if (cmd === 'MAIL') { from = line.replace(/^MAIL FROM:\s*<?([^>\s]*)>?.*$/i, '$1'); to = []; sock.write('250 OK\r\n') }
         else if (cmd === 'RCPT') { to.push(line.replace(/^RCPT TO:\s*<?([^>\s]*)>?.*$/i, '$1')); sock.write('250 OK\r\n') }
