@@ -271,7 +271,11 @@ func copyDir(src, dst string) error {
 		}
 		switch {
 		case info.IsDir():
-			return os.MkdirAll(t, 0o755)
+			if err := os.MkdirAll(t, 0o755); err != nil {
+				return err
+			}
+			// dst comes from MkdirTemp (0700): the runtime runs as another user and must read it.
+			return os.Chmod(t, 0o755)
 		case !info.Mode().IsRegular():
 			return fmt.Errorf("%s is not a regular file", rel)
 		}
