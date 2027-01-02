@@ -1,0 +1,49 @@
+{
+  "version": "v1.0.0",
+  "entity": {
+    "type": "individual",
+    "role": "owner",
+    "name": "Burakhan Ozyol",
+    "email": "burakhanozyol@gmail.com",
+    "description": "Software engineer in Türkiye. Maintains kilerstack alone.",
+    "webpageUrl": {
+      "url": "https://kilerstack.github.io"
+    }
+  },
+  "projects": [
+    {
+      "guid": "kilerstack",
+      "name": "kilerstack",
+      "description": "A self-hosted, multi-project backend in Go that supabase-js talks to without code changes. One Postgres cluster, one database per project, with auth, REST, storage, realtime and edge functions, a web panel, a CLI and a plugin system. Not affiliated with Supabase.",
+      "webpageUrl": {
+        "url": "https://kilerstack.github.io"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/kilerstack/kilerstack"
+      },
+      "licenses": ["spdx:Apache-2.0"],
+      "tags": ["backend", "baas", "golang", "postgres", "self-hosted", "supabase-alternative"]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "github-sponsors",
+        "type": "payment-provider",
+        "description": "GitHub Sponsors. The sponsors page is not enabled yet; this entry is a placeholder."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "open-support",
+        "status": "active",
+        "name": "Open support",
+        "description": "Any amount. Pays for maintenance time on kilerstack.",
+        "amount": 0,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": ["github-sponsors"]
+      }
+    ]
+  }
+}
